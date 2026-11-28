@@ -117,9 +117,11 @@
 		["__CLK_SYS_CLK_SRC__"]="RCC_SYSCLKSource_PLLCLK";
 	};
 	["config/arch/stm32f4/cpu_flags.h"]={
+		["__CPU_CCM_NAME__"]="\"CCM\"";
 		["__CPU_DEFAULT_IRQ_PRIORITY__"]="14";
 		["__CPU_DISABLE_INTER_OF_MCYCLE_INSTR__"]="_YES_";
 		["__CPU_FAMILY__"]="_STM32F4XX_ADVANCEDLINE_";
+		["__CPU_INIT_STACK_RAM_NAME__"]="\"SRAM\"";
 		["__CPU_IRQ_RTOS_APICALL_PRIORITY_VAL__"]="12";
 		["__CPU_IRQ_RTOS_KERNEL_PRIORITY_VAL__"]="15";
 		["__CPU_NAME__"]="STM32F429BIxx";
@@ -128,6 +130,9 @@
 		["__CPU_PREFFERED_FS_RAM__"]="\"SDRAM\", \"PSRAM\", \"SRAM\", \"SRAM1\", \"SRAM2\", \"SRAM3\", \"CCM\"";
 		["__CPU_SERIES__"]="_STM32F429xx";
 		["__CPU_SHOW_AND_CLEAR_RESET_SOURCE__"]="_YES_";
+		["__CPU_SRAM1_NAME__"]="\"SRAM1\"";
+		["__CPU_SRAM2_NAME__"]="\"SRAM2\"";
+		["__CPU_SRAM3_NAME__"]="\"SRAM3\"";
 		["__CPU_VTOR_TAB_POSITION__"]="0x00000";
 		["__CUSTOM_LD_SCRIPT_FILE__"]="\"./config/custom_script.ld\"";
 		["__CUSTOM_LD_SCRIPT__"]="_NO_";

@@ -62,6 +62,18 @@ __CPU_NAME__=POSIX
 #define __CPU_RAM_SIZE_KIB__ 1024
 
 #/*--
+# this:AddWidget("Editline", true, "SRAM name")
+# this:SetToolTip('Default: "SRAM". Preffered RAM lists refer to this name.')
+#--*/
+#define __CPU_SRAM_NAME__ "SRAM"
+
+#/*--
+# this:AddWidget("Editline", true, "Init stack RAM region name")
+# this:SetToolTip('Default: "SRAM". Preffered RAM lists refer to this name.')
+#--*/
+#define __CPU_INIT_STACK_RAM_NAME__ "SRAM"
+
+#/*--
 # this:AddWidget("Editline", false, "Preffered application RAM")
 # this:SetToolTip('Default: "SRAM"')
 #--*/

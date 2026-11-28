@@ -116,7 +116,7 @@ MODULE_NAME(SDMMC);
 /*
  * SDMMC1 supported memories
  */
-static const char *SDMMC1_RAM[] = {"AXISRAM", "SDRAM", "SRAM", "PSRAM", "NOR", NULL};
+static const char *SDMMC1_RAM[] = {__CPU_AXISRAM_NAME__, __CPU_INIT_STACK_RAM_NAME__, "SDRAM", "SRAM", "PSRAM", "NOR", NULL};
 
 /*
  * For IRQ purpose only.

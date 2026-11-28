@@ -222,6 +222,24 @@ __CUSTOM_LD_SCRIPT_FILE__="./custom_linker_script.ld"
 #*/
 
 #/*--
+# this:AddWidget("Editline", true, "SRAM name")
+# this:SetToolTip('Default: "SRAM". Preffered RAM lists refer to this name.')
+#--*/
+#define __CPU_SRAM_NAME__ "SRAM"
+
+#/*--
+# this:AddWidget("Editline", true, "CCM name")
+# this:SetToolTip('Default: "CCM". Preffered RAM lists refer to this name.')
+#--*/
+#define __CPU_CCM_NAME__ "CCM"
+
+#/*--
+# this:AddWidget("Editline", true, "Init stack RAM region name")
+# this:SetToolTip('Default: "SRAM". Preffered RAM lists refer to this name.')
+#--*/
+#define __CPU_INIT_STACK_RAM_NAME__ "SRAM"
+
+#/*--
 # this:AddWidget("Editline", false, "Preffered application RAM")
 # this:SetToolTip('Default: "SDRAM", "PSRAM", "SRAM", "CCM"')
 #--*/

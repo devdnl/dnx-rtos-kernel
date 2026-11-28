@@ -180,7 +180,7 @@ void _cpuctl_init(void)
         _cpuctl_init_CPU_load_counter();
 #endif
 
-        _mm_register_region(&sram, SRAM_HEAP_START, SRAM_HEAP_SIZE, _MM_FLAG__DMA, "SRAM");
+        _mm_register_region(&sram, SRAM_HEAP_START, SRAM_HEAP_SIZE, _MM_FLAG__DMA, __CPU_SRAM_NAME__);
 
 #if __CPU_SHOW_AND_CLEAR_RESET_SOURCE__
         u32_t reset_flags = vreg_and_chip_reset_hw->chip_reset;

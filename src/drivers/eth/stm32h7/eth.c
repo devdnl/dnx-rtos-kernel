@@ -111,7 +111,7 @@ static void get_phy_status(struct eth *hdl, ETHIF_status_t *status);
 MODULE_NAME(ETH);
 
 static struct eth *eth;
-static const char *eth_mem[] = {"SRAM1", "SRAM2", NULL};
+static const char *eth_mem[] = {__CPU_SRAM1_NAME__, __CPU_SRAM2_NAME__, NULL};
 
 #if __ETH_DEVICE__ == KSZ9893R
 static const u8_t PHY_ADDR[] = {1, 2};

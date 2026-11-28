@@ -99,7 +99,8 @@ typedef DMA_Channel_TypeDef DMA_Stream_TypeDef;
 #define USART_SR_TC   USART_ISR_TC
 #define USART_SR_IDLE USART_ISR_IDLE
 #define USART_SR_TXE  USART_ISR_TXE_TXFNF
-#define UART_MEM      ((const char *[]) {"SRAM1", "SRAM2", "SRAM3", "SRAM4", NULL})
+#define UART_MEM \
+        ((const char *[]) {__CPU_SRAM1_NAME__, __CPU_SRAM2_NAME__, __CPU_SRAM3_NAME__, __CPU_SRAM4_NAME__, NULL})
 #endif
 
 /*==============================================================================

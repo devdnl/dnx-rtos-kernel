@@ -295,15 +295,15 @@ void _cpuctl_init(void)
 
         u32_t dma_cache = _MM_FLAG__DMA | _MM_FLAG__CACHE;
 
-        _mm_register_region(&axisram, AXISRAM_HEAP_START, AXISRAM_HEAP_SIZE, dma_cache, "AXISRAM");
+        _mm_register_region(&axisram, AXISRAM_HEAP_START, AXISRAM_HEAP_SIZE, dma_cache, __CPU_AXISRAM_NAME__);
 
         if (DTCM_SIZE > 0) {
-                _mm_register_region(&dtcm, DTCM_START, DTCM_SIZE, 0, "DTCM");
+                _mm_register_region(&dtcm, DTCM_START, DTCM_SIZE, 0, __CPU_DTCM_NAME__);
         }
 
         if (SRAM1_SIZE > 0) {
                 SET_BIT(RCC->AHB2ENR, RCC_AHB2ENR_SRAM1EN);
-                _mm_register_region(&sram1, SRAM1_START, SRAM1_SIZE, dma_cache, "SRAM1");
+                _mm_register_region(&sram1, SRAM1_START, SRAM1_SIZE, dma_cache, __CPU_SRAM1_NAME__);
 
                 mpu.base_address = (uint32_t)SRAM1_START;
                 mpu.size = MPU_blk_to_region_size(SRAM1_SIZE);
@@ -313,7 +313,7 @@ void _cpuctl_init(void)
 
         if (SRAM2_SIZE > 0) {
                 SET_BIT(RCC->AHB2ENR, RCC_AHB2ENR_SRAM2EN);
-                _mm_register_region(&sram2, SRAM2_START, SRAM2_SIZE, dma_cache, "SRAM2");
+                _mm_register_region(&sram2, SRAM2_START, SRAM2_SIZE, dma_cache, __CPU_SRAM2_NAME__);
 
                 mpu.base_address = (uint32_t)SRAM2_START;
                 mpu.size = MPU_blk_to_region_size(SRAM2_SIZE);
@@ -323,7 +323,7 @@ void _cpuctl_init(void)
 
         if (SRAM3_SIZE > 0) {
                 SET_BIT(RCC->AHB2ENR, RCC_AHB2ENR_SRAM3EN);
-                _mm_register_region(&sram3, SRAM3_START, SRAM3_SIZE, dma_cache, "SRAM3");
+                _mm_register_region(&sram3, SRAM3_START, SRAM3_SIZE, dma_cache, __CPU_SRAM3_NAME__);
 
                 mpu.base_address = (uint32_t)SRAM3_START;
                 mpu.size = MPU_blk_to_region_size(SRAM3_SIZE);
@@ -337,7 +337,7 @@ void _cpuctl_init(void)
                  * implicitly allocated to the CPU. As a result, there is no enable bit
                  * allowing the CPU to allocate these memories.
                  */
-                _mm_register_region(&sram4, SRAM4_START, SRAM4_SIZE, dma_cache, "SRAM4");
+                _mm_register_region(&sram4, SRAM4_START, SRAM4_SIZE, dma_cache, __CPU_SRAM4_NAME__);
 
                 mpu.base_address = (uint32_t)SRAM4_START;
                 mpu.size = MPU_blk_to_region_size(SRAM4_SIZE);

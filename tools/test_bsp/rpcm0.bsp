@@ -90,6 +90,7 @@
 		["__CPU_BOOT2_FILE__"]="boot2_w25q080.c";
 		["__CPU_DEFAULT_IRQ_PRIORITY__"]="2";
 		["__CPU_FAMILY__"]="_RP2040_";
+		["__CPU_INIT_STACK_RAM_NAME__"]="\"SRAM\"";
 		["__CPU_IRQ_RTOS_APICALL_PRIORITY_VAL__"]="2";
 		["__CPU_IRQ_RTOS_KERNEL_PRIORITY_VAL__"]="3";
 		["__CPU_LD_BOOT2__"]="_boot2";
@@ -98,6 +99,7 @@
 		["__CPU_PREFFERED_FAST_RAM__"]="\"SRAM\"";
 		["__CPU_PREFFERED_FS_RAM__"]="\"SRAM\"";
 		["__CPU_SHOW_AND_CLEAR_RESET_SOURCE__"]="_YES_";
+		["__CPU_SRAM_NAME__"]="\"SRAM\"";
 		["__CPU_VTOR_TAB_POSITION__"]="0x10000100";
 		["__CUSTOM_LD_SCRIPT_FILE__"]="\"custom_script.ld\"";
 		["__CUSTOM_LD_SCRIPT__"]="_NO_";

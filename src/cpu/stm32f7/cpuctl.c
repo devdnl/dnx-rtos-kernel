@@ -290,9 +290,9 @@ void _cpuctl_init(void)
 
         u32_t ram1_ram2_flags = (__CPU_RAM1_RAM2_CACHE_DISABLE__ ? 0 : _MM_FLAG__CACHE) | _MM_FLAG__DMA;
 
-        _mm_register_region(&sram1, SRAM1_HEAP_START, SRAM1_HEAP_SIZE, ram1_ram2_flags, "SRAM1");
-        _mm_register_region(&sram2, SRAM2_START, SRAM2_SIZE, ram1_ram2_flags, "SRAM2");
-        _mm_register_region(&dtcm, DTCM_START, DTCM_SIZE, _MM_FLAG__DMA, "DTCM");
+        _mm_register_region(&sram1, SRAM1_HEAP_START, SRAM1_HEAP_SIZE, ram1_ram2_flags, __CPU_SRAM1_NAME__);
+        _mm_register_region(&sram2, SRAM2_START, SRAM2_SIZE, ram1_ram2_flags, __CPU_SRAM2_NAME__);
+        _mm_register_region(&dtcm, DTCM_START, DTCM_SIZE, _MM_FLAG__DMA, __CPU_DTCM_NAME__);
 
         if (__CPU_ICACHE_ENABLE__) {
                 _ISR_disable();

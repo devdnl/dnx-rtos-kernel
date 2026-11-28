@@ -86,7 +86,7 @@ void _cpuctl_init(void)
         size_t size = 0;
         void *mem = _host_get_ram(&size);
 
-        _mm_register_region(&ram, mem, size, _MM_FLAG__DMA, "SRAM");
+        _mm_register_region(&ram, mem, size, _MM_FLAG__DMA, __CPU_SRAM_NAME__);
 }
 
 //==============================================================================

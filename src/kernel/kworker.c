@@ -165,7 +165,7 @@ int _kworker_process(int argc, char *argv[])
 {
         UNUSED_ARG2(argc, argv);
 
-        _mm_register_region(&stack_region, STACK_START, STACK_SIZE, _CPUCTL_STACK_REGION_FLAGS, "SRAM");
+        _mm_register_region(&stack_region, STACK_START, STACK_SIZE, _CPUCTL_STACK_REGION_FLAGS, __CPU_INIT_STACK_RAM_NAME__);
 
         _task_get_process_container(_THIS_TASK, &_kworker_proc, NULL);
         _task_set_priority(_THIS_TASK, _PRIORITY_HIGHEST);

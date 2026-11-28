@@ -164,12 +164,12 @@ void _cpuctl_init(void)
         _cpuctl_init_CPU_load_counter();
 #endif
 
-        _mm_register_region(&sram1, SRAM1_HEAP_START, SRAM1_HEAP_SIZE, _MM_FLAG__DMA, "SRAM1");
-        _mm_register_region(&sram2, SRAM2_START, SRAM2_SIZE, _MM_FLAG__DMA, "SRAM2");
-        _mm_register_region(&sram3, SRAM3_START, SRAM3_SIZE, _MM_FLAG__DMA, "SRAM3");
+        _mm_register_region(&sram1, SRAM1_HEAP_START, SRAM1_HEAP_SIZE, _MM_FLAG__DMA, __CPU_SRAM1_NAME__);
+        _mm_register_region(&sram2, SRAM2_START, SRAM2_SIZE, _MM_FLAG__DMA, __CPU_SRAM2_NAME__);
+        _mm_register_region(&sram3, SRAM3_START, SRAM3_SIZE, _MM_FLAG__DMA, __CPU_SRAM3_NAME__);
 
         if (CCM_SIZE > 0) {
-                _mm_register_region(&ccm, CCM_START, CCM_SIZE, 0, "CCM");
+                _mm_register_region(&ccm, CCM_START, CCM_SIZE, 0, __CPU_CCM_NAME__);
         }
 
 #if __CPU_SHOW_AND_CLEAR_RESET_SOURCE__

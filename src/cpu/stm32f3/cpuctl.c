@@ -152,10 +152,10 @@ void _cpuctl_init(void)
         _cpuctl_init_CPU_load_counter();
 #endif
 
-        _mm_register_region(&sram, SRAM_HEAP_START, SRAM_HEAP_SIZE, _MM_FLAG__DMA, "SRAM");
+        _mm_register_region(&sram, SRAM_HEAP_START, SRAM_HEAP_SIZE, _MM_FLAG__DMA, __CPU_SRAM_NAME__);
 
         if (CCM_SIZE > 0) {
-                _mm_register_region(&ccm, CCM_START, CCM_SIZE, 0, "CCM");
+                _mm_register_region(&ccm, CCM_START, CCM_SIZE, 0, __CPU_CCM_NAME__);
         }
 
 #if __CPU_SHOW_AND_CLEAR_RESET_SOURCE__

@@ -136,8 +136,10 @@
 		["__CPU_DCACHE_ENABLE__"]="_YES_";
 		["__CPU_DEFAULT_IRQ_PRIORITY__"]="14";
 		["__CPU_DISABLE_INTER_OF_MCYCLE_INSTR__"]="_YES_";
+		["__CPU_DTCM_NAME__"]="\"DTCM\"";
 		["__CPU_FAMILY__"]="_STM32F7XX_";
 		["__CPU_ICACHE_ENABLE__"]="_YES_";
+		["__CPU_INIT_STACK_RAM_NAME__"]="\"SRAM\"";
 		["__CPU_IRQ_RTOS_APICALL_PRIORITY_VAL__"]="14";
 		["__CPU_IRQ_RTOS_KERNEL_PRIORITY_VAL__"]="15";
 		["__CPU_NAME__"]="STM32F767ZIxx";
@@ -151,6 +153,8 @@
 		["__CPU_SDRAM_SHAREABLE__"]="_NO_";
 		["__CPU_SERIES__"]="_STM32F767xx";
 		["__CPU_SHOW_AND_CLEAR_RESET_SOURCE__"]="_YES_";
+		["__CPU_SRAM1_NAME__"]="\"SRAM1\"";
+		["__CPU_SRAM2_NAME__"]="\"SRAM2\"";
 		["__CPU_VTOR_TAB_POSITION__"]="0x00000";
 		["__CUSTOM_LD_SCRIPT_FILE__"]="\"./config/custom_script.ld\"";
 		["__CUSTOM_LD_SCRIPT__"]="_NO_";
