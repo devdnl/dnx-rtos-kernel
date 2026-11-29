@@ -41,6 +41,7 @@ Brief    General usage DMA driver.
 #define GETSTREAM(DMAD)         (((DMAD) >> 2) & 7)
 
 #define M2M_TRANSFER_TIMEOUT 5000
+#define M2M_STOP_TIMEOUT     100
 
 #if defined(ARCH_stm32f4) || defined(ARCH_stm32f7)
 #define DMA_SxCR_CHSEL_SEL(c) (((c) & 7) << DMA_SxCR_CHSEL_Pos)
@@ -70,7 +71,8 @@ typedef struct {
 
 typedef struct {
         DMA_RT_stream_t stream[STREAM_COUNT];
-        kqueue_t **m2m_queue;
+        kqueue_t *m2m_queue;
+        kmtx_t *m2m_mtx;
         u32_t ID_ctr;
         u8_t major;
         u8_t minor;
@@ -85,6 +87,7 @@ typedef struct {
 ==============================================================================*/
 static void clear_DMA_IRQ_flags(u8_t major, u8_t stream);
 static bool M2M_callback(DMA_Stream_TypeDef *stream, u8_t SR, void *arg);
+static bool M2M_stop(u32_t dmad);
 
 /*==============================================================================
   Local object
@@ -187,11 +190,18 @@ API_MOD_INIT(DMA, void **device_handle, u8_t major, u8_t minor, const void *conf
 
                         /*
                          * Only the DMA2 controller is able (F4,F7)/used (H7) to perform
-                         * memory-to-memory transfers.
-                         * Allocating memory for memory-to-memory queues.
+                         * memory-to-memory transfers. Only one such transfer is
+                         * done at a time.
                          */
                         DMA_RT_t *hdl = &DMA_mem->DMA[1];
-                        err = sys_zalloc(sizeof(kqueue_t *) * STREAM_COUNT, cast(void *, &hdl->m2m_queue));
+                        err = sys_queue_create(1, sizeof(int), &hdl->m2m_queue);
+                        if (!err) {
+                                err = sys_mutex_create(KMTX_TYPE_NORMAL, &hdl->m2m_mtx);
+                                if (err) {
+                                        sys_queue_destroy(hdl->m2m_queue);
+                                }
+                        }
+
                         if (err) {
                                 sys_free(device_handle);
                                 DMA_mem = NULL;
@@ -644,6 +654,8 @@ int _DMA_DDI_transfer(u32_t dmad, _DMA_DDI_config_t *config)
 //==============================================================================
 /**
  * @brief Function start memory-to-memory transfer by using free channel.
+ *        Concurrent calls are serialized: parallel memory-to-memory transfers
+ *        can stall streams of low arbitration priority.
  *
  * @param dst                   destination address.
  * @param src                   source address.
@@ -657,13 +669,18 @@ int _DMA_DDI_memcpy(void *dst, const void *src, size_t size)
         /*
          * Only DMA2 is able to transfer data in memory-to-memory mode.
          */
-        DMA_RT_t *hdl = &DMA_mem->DMA[1];
-        if (!hdl || !dst || !src || !size) {
+        if (!DMA_mem || !dst || !src || !size) {
                 return EINVAL;
         }
 
+        DMA_RT_t *hdl = &DMA_mem->DMA[1];
+
         if (!drv_mem_is_dma_capable(dst) || !drv_mem_is_dma_capable(src)) {
                 return EIO;
+        }
+
+        if (sys_mutex_lock(hdl->m2m_mtx, 2 * M2M_TRANSFER_TIMEOUT) != ESUCC) {
+                return EBUSY;
         }
 
         int err = EBUSY;
@@ -677,17 +694,6 @@ int _DMA_DDI_memcpy(void *dst, const void *src, size_t size)
                 dmad = _DMA_DDI_reserve(_DMA_DDI_DMA2, i);
         }
 #endif
-
-        /* each stream has own queue (stream number is valid only if dmad != 0) */
-        u8_t stream = GETSTREAM(dmad);
-
-        if (dmad && (hdl->m2m_queue[stream] == NULL)) {
-                err = sys_queue_create(1, sizeof(int), &hdl->m2m_queue[stream]);
-                if (err) {
-                        _DMA_DDI_release(dmad);
-                        return err;
-                }
-        }
 
         if (dmad) {
                 _DMA_DDI_config_t config = {0};
@@ -711,7 +717,7 @@ int _DMA_DDI_memcpy(void *dst, const void *src, size_t size)
                 }
 
                 if (config.data_number <= UINT16_MAX) {
-                        config.user_ctx = hdl->m2m_queue[stream];
+                        config.user_ctx = hdl->m2m_queue;
                         config.cb_finish = M2M_callback;
                         config.cb_half = NULL;
                         config.cb_next = NULL;
@@ -734,12 +740,18 @@ int _DMA_DDI_memcpy(void *dst, const void *src, size_t size)
                         config.priority_level = _DMA_DDI_PRIORITY_LEVEL_LOW;
                         config.transfer_direction = _DMA_DDI_TRANSFER_DIRECTION_MEMORY_TO_MEMORY;
 
+                        /* remove result of interrupted transfer */
+                        sys_queue_reset(hdl->m2m_queue);
+
                         err = _DMA_DDI_transfer(dmad, &config);
                         if (!err) {
                                 int ferr = EIO;
-                                err = sys_queue_receive(hdl->m2m_queue[stream], &ferr, M2M_TRANSFER_TIMEOUT);
+                                err = sys_queue_receive(hdl->m2m_queue, &ferr, M2M_TRANSFER_TIMEOUT);
                                 if (!err) {
                                         err = ferr;
+                                } else if (!M2M_stop(dmad)) {
+                                        /* running stream can't be used again */
+                                        dmad = 0;
                                 }
                         }
                 } else {
@@ -749,7 +761,40 @@ int _DMA_DDI_memcpy(void *dst, const void *src, size_t size)
                 _DMA_DDI_release(dmad);
         }
 
+        sys_mutex_unlock(hdl->m2m_mtx);
+
         return err;
+}
+
+//==============================================================================
+/**
+ * @brief  Function stop interrupted memory-to-memory transfer.
+ *
+ * @param  dmad         DMA descriptor
+ *
+ * @return True if stream is disabled, otherwise false.
+ */
+//==============================================================================
+static bool M2M_stop(u32_t dmad)
+{
+        u8_t stream = GETSTREAM(dmad);
+        DMA_Stream_TypeDef *DMA_Stream = DMA_HW[GETMAJOR(dmad)].stream[stream];
+
+        printk("DMA2 S%u: transfer interrupted, %u items left", stream, DMA_Stream->NDTR);
+
+        DMA_mem->DMA[GETMAJOR(dmad)].stream[stream].cb_finish = NULL;
+        DMA_Stream->CR = 0;
+
+        for (u32_t i = 0; (i < M2M_STOP_TIMEOUT) && (DMA_Stream->CR & DMA_SxCR_EN); i++) {
+                sys_sleep_ms(1);
+        }
+
+        if (DMA_Stream->CR & DMA_SxCR_EN) {
+                printk("DMA2 S%u: stream can't be disabled", stream);
+                return false;
+        }
+
+        return true;
 }
 
 //==============================================================================
