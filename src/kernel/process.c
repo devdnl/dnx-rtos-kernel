@@ -133,6 +133,8 @@ enum {
 ==============================================================================*/
 static void process_code(void *mainfn);
 static void thread_code(void *args);
+static bool suspend_if_out_of_syscall(_process_t *proc, tid_t tid);
+static void get_process_container(task_t *taskhdl, _process_t **proc, tid_t *tid);
 static void thread_finish(_process_t *proc, tid_t tid);
 static void release_start_args(task_data_t *task_data, bool lock);
 static void process_destroy_all_resources(_process_t *proc);
@@ -517,12 +519,8 @@ void _process_clean_up_killed_processes(void)
                                                 continue;
                                         }
 
-                                        if (proc->taskdata[tid].curr_syscall != NO_SYSCALL) {
+                                        if (not suspend_if_out_of_syscall(proc, tid)) {
                                                 running = true;
-
-                                        } else {
-                                                _task_suspend(proc->taskdata[tid].task);
-                                                proc->taskdata[tid].running = false;
                                         }
                                 }
 
@@ -806,12 +804,9 @@ void _process_exit(_process_t *proc, int status)
                         running = false;
 
                         /*
-                         * NOTE: process mutex is locked, because thread state is
-                         *       changed with this mutex at kernel space boundary.
-                         *       Scheduler lock is not used, because it does not
-                         *       stop the other CPU core. Without mutex the thread
-                         *       could be suspended just when it enters kernel
-                         *       space (with locked process mutex).
+                         * NOTE: process mutex protects thread list. Thread state
+                         *       at kernel space boundary is changed in critical
+                         *       section, see suspend_if_out_of_syscall().
                          */
                         if (_mutex_lock(process_mtx, _WAIT_FOREVER_MS) != ESUCC) {
                                 running = true;
@@ -836,12 +831,8 @@ void _process_exit(_process_t *proc, int status)
                                         continue;
                                 }
 
-                                if (proc->taskdata[tid].curr_syscall != NO_SYSCALL) {
+                                if (not suspend_if_out_of_syscall(proc, tid)) {
                                         running = true;
-
-                                } else {
-                                        _task_suspend(proc->taskdata[tid].task);
-                                        proc->taskdata[tid].running = false;
                                 }
                         }
 
@@ -1898,9 +1889,8 @@ int _process_thread_kill(_process_t *proc, tid_t tid)
         /*
          * NOTE: thread is destroyed when it is out of the syscall. Thread that
          *       is in the syscall leaves it (waits are canceled) and parks
-         *       itself at kernel space boundary. Thread state is checked with
-         *       locked process mutex, because the same mutex is used when
-         *       thread crosses kernel space boundary (also on other CPU core).
+         *       itself at kernel space boundary, see
+         *       suspend_if_out_of_syscall().
          */
         while (wait) {
                 bool parked = false;
@@ -1913,8 +1903,7 @@ int _process_thread_kill(_process_t *proc, tid_t tid)
                                 return ESUCC;
                         }
 
-                        if (proc->taskdata[tid].curr_syscall == NO_SYSCALL) {
-                                _task_suspend(task);
+                        if (suspend_if_out_of_syscall(proc, tid)) {
                                 thread_finish(proc, tid);
                                 parked = true;
                         }
@@ -2263,6 +2252,60 @@ int _process_thread_join(_process_t *proc, tid_t tid, int *status, u32_t timeout
 
 //==============================================================================
 /**
+ * @brief  Function suspends thread if it is not in a syscall. Caller must lock
+ *         process mutex. Thread changes its state at kernel space boundary in
+ *         critical section (also on other CPU core), so state check and suspend
+ *         are done in critical section too.
+ *
+ * @param  proc         process
+ * @param  tid          thread ID
+ *
+ * @return True if thread was suspended, false if thread is in a syscall.
+ */
+//==============================================================================
+static bool suspend_if_out_of_syscall(_process_t *proc, tid_t tid)
+{
+        bool suspended = false;
+
+        _critical_section_begin();
+        {
+                if (proc->taskdata[tid].curr_syscall == NO_SYSCALL) {
+                        _task_suspend(proc->taskdata[tid].task);
+                        proc->taskdata[tid].running = false;
+                        suspended = true;
+                }
+        }
+        _critical_section_end();
+
+        return suspended;
+}
+
+//==============================================================================
+/**
+ * @brief  Function reads process container and thread ID of task.
+ *
+ * @param  taskhdl      task
+ * @param  proc         process object (can be NULL)
+ * @param  tid          thread ID (can be NULL)
+ */
+//==============================================================================
+static void get_process_container(task_t *taskhdl, _process_t **proc, tid_t *tid)
+{
+        if (proc) {
+                _process_t *p = _task_get_storage_pointer(taskhdl, STORAGE_IDX_PROC);
+                _assert(p);
+                *proc = p;
+        }
+
+        if (tid) {
+                task_data_t *task_data = _task_get_storage_pointer(taskhdl, STORAGE_IDX_TASK_DATA);
+                _assert(task_data);
+                *tid = task_data->id;
+        }
+}
+
+//==============================================================================
+/**
  * @brief  Function marks thread as finished (thread was killed). Slot of
  *         detached thread is released, joinable thread becomes zombie.
  *
@@ -2299,20 +2342,20 @@ static void thread_finish(_process_t *proc, tid_t tid)
 //==============================================================================
 void _task_get_process_container(task_t *taskhdl, _process_t **proc, tid_t *tid)
 {
-        ATOMIC (process_mtx) {
-                taskhdl = taskhdl ? taskhdl : _task_get_handle();
-                _assert(taskhdl);
+        task_t *self = _task_get_handle();
 
-                if (proc) {
-                        _process_t *p = _task_get_storage_pointer(taskhdl, STORAGE_IDX_PROC);
-                        _assert(p);
-                        *proc = p;
-                }
+        if (not taskhdl or (taskhdl == self)) {
+                /*
+                 * NOTE: storage pointers of this task are set only by this task
+                 *       at start, so lock is not needed. This path is used at
+                 *       each syscall.
+                 */
+                _assert(self);
+                get_process_container(self, proc, tid);
 
-                if (tid) {
-                        task_data_t *task_data = _task_get_storage_pointer(taskhdl, STORAGE_IDX_TASK_DATA);
-                        _assert(task_data);
-                        *tid = task_data->id;
+        } else {
+                ATOMIC (process_mtx) {
+                        get_process_container(taskhdl, proc, tid);
                 }
         }
 }
@@ -2766,7 +2809,13 @@ void _process_enter_kernelspace(_process_t *proc, u8_t syscall)
                  */
                 tid_t i = get_own_tid(proc);
 
-                ATOMIC (process_mtx) {
+                /*
+                 * NOTE: critical section is used instead of process mutex,
+                 *       because this function is called at each syscall, see
+                 *       suspend_if_out_of_syscall().
+                 */
+                _critical_section_begin();
+                {
                         proc->taskdata[i].kernelspace = true;
                         proc->taskdata[i].curr_syscall = syscall;
                         proc->taskdata[i].syscalls_ctr++;
@@ -2785,6 +2834,7 @@ void _process_enter_kernelspace(_process_t *proc, u8_t syscall)
                                 proc->taskdata[i].curr_syscall = NO_SYSCALL;
                         }
                 }
+                _critical_section_end();
 
                 if (kill_request) {
                         // thread is parked, kworker can finish the killed process
@@ -2811,13 +2861,15 @@ void _process_exit_kernelspace(_process_t *proc)
 
                 tid_t i = get_own_tid(proc);
 
-                ATOMIC (process_mtx) {
+                _critical_section_begin();
+                {
                         proc->taskdata[i].kernelspace = false;
                         proc->taskdata[i].curr_syscall = NO_SYSCALL;
 
                         kill_request = (proc->flag & PROC_FLAG_KILL) or proc->taskdata[i].kill;
                         proc->taskdata[i].running = !kill_request;
                 }
+                _critical_section_end();
 
                 if (kill_request) {
                         // thread is parked, kworker can finish the killed process
