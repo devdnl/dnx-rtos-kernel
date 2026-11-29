@@ -1,5 +1,6 @@
 # Makefile for GNU make
 CSRC_CORE   += mm/mm.c
 CSRC_CORE   += mm/heap.c
+CSRC_CORE   += mm/heap_tlsf.c
 CSRC_CORE   += mm/shm.c
 HDRLOC_CORE += mm

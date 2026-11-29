@@ -66,6 +66,8 @@
 #include "kernel/printk.h"
 #include <string.h>
 
+#if __OS_HEAP_ALGORITHM__ != 2
+
 /*==============================================================================
   Local symbolic constants/macros
 ==============================================================================*/
@@ -890,6 +892,8 @@ bool _heap_check_consistency(_heap_t *heap)
                 return true;
         }
 }
+
+#endif /* __OS_HEAP_ALGORITHM__ != 2 */
 
 /*==============================================================================
   End of file

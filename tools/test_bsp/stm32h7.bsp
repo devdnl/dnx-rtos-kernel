@@ -1530,6 +1530,7 @@
 		["__OS_ENABLE_STATFS__"]="_YES_";
 		["__OS_ENABLE_SYS_ASSERT__"]="_YES_";
 		["__OS_ENABLE_TIMEMAN__"]="_YES_";
+		["__OS_HEAP_ALGORITHM__"]="2";
 		["__OS_HEAP_OVERFLOW_CHECK__"]="_YES_";
 		["__OS_HEAP_SANITY_CHECK__"]="_YES_";
 		["__OS_HOSTNAME__"]="\"dnxboard\"";

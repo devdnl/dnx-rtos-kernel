@@ -255,6 +255,19 @@ this:SetToolTip("The allocation block size is a minimal memory block that can be
 #define __HEAP_BLOCK_SIZE__ 4
 
 /*--
+this:AddWidget("Combobox", "Heap algorithm")
+this:AddItem("First fit", "1")
+this:AddItem("TLSF", "2")
+this:SetToolTip("Algorithm of kernel heap.\n"..
+                "First fit: the smallest code and memory usage, time of allocation grows with\n"..
+                "number of blocks (fragmented heap).\n"..
+                "TLSF: constant time of allocation and release, less fragmentation, smaller\n"..
+                "block header; control structure at end of each memory region (about 0.5-1.5 KiB),\n"..
+                "bigger code.")
+--*/
+#define __OS_HEAP_ALGORITHM__ 1
+
+/*--
 this:AddWidget("Spinbox", 1, 250, "System log columns")
 this:SetToolTip("This option determine how many characters in row can be stored. " ..
                 "Option is active when system log function is enabled.")
