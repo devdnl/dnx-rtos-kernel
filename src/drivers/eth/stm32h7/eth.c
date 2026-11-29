@@ -188,7 +188,7 @@ API_MOD_INIT(ETH, void **device_handle, u8_t major, u8_t minor, const void *conf
 
                                 if (config) {
                                         hdl->config = *cast(ETHIF_config_t *, config);
-                                        eth->configured = true;
+                                        hdl->configured = true;
                                 }
                         }
                 }
@@ -382,7 +382,7 @@ API_MOD_IOCTL(ETH, void *device_handle, int request, void *arg)
         case IOCTL_ETHIF__CONFIGURE:
                 if (arg) {
                         hdl->config = *cast(ETHIF_config_t *, arg);
-                        eth->configured = true;
+                        hdl->configured = true;
                         err = 0;
                 }
                 break;

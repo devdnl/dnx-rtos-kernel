@@ -256,6 +256,11 @@ void _cpuctl_init(void)
         MPU_region_t mpu = {0};
         uint8_t mpu_region = 0;
 
+        /*
+         * Regions shall not be shareable: exclusive access (LDREX/STREX) to
+         * shareable memory needs global monitor. DMA coherency does not depend
+         * on this attribute.
+         */
         if (__CPU_RAM1_RAM2_CACHE_DISABLE__ == _YES_) {
                 mpu.enable = MPU_REGION_ENABLE;
                 mpu.access_permission = MPU_REGION_FULL_ACCESS;
@@ -264,21 +269,21 @@ void _cpuctl_init(void)
                 mpu.type_ext_field = MPU_TEX_LEVEL1;
                 mpu.is_bufferable = MPU_ACCESS_NOT_BUFFERABLE;
                 mpu.is_cacheable = MPU_ACCESS_NOT_CACHEABLE;
-                mpu.is_shareable = MPU_ACCESS_SHAREABLE;
+                mpu.is_shareable = MPU_ACCESS_NOT_SHAREABLE;
                 mpu.size = MPU_REGION_SIZE_512KiB;
                 mpu.sub_region_disable = 0;
                 mpu.number = mpu_region++;
                 MPU_conf_region(&mpu);
         }
 
-#if __CPU_SDRAM_EXECUTABLE__ || __CPU_SDRAM_CACHEABLE__ || __CPU_SDRAM_SHAREABLE__ || __CPU_SDRAM_BUFFERABLE__
+#if __CPU_SDRAM_EXECUTABLE__ || __CPU_SDRAM_CACHEABLE__ || __CPU_SDRAM_BUFFERABLE__
         mpu.enable = MPU_REGION_ENABLE;
         mpu.access_permission = MPU_REGION_FULL_ACCESS;
         mpu.disable_exec = __CPU_SDRAM_EXECUTABLE__ ? MPU_INSTRUCTION_ACCESS_ENABLE : MPU_INSTRUCTION_ACCESS_DISABLE;
         mpu.type_ext_field = MPU_TEX_LEVEL1;
         mpu.is_bufferable = __CPU_SDRAM_BUFFERABLE__ ? MPU_ACCESS_BUFFERABLE : MPU_ACCESS_NOT_BUFFERABLE;
         mpu.is_cacheable = __CPU_SDRAM_CACHEABLE__ ? MPU_ACCESS_CACHEABLE : MPU_ACCESS_NOT_CACHEABLE;
-        mpu.is_shareable = __CPU_SDRAM_SHAREABLE__ ? MPU_ACCESS_SHAREABLE : MPU_ACCESS_NOT_SHAREABLE;
+        mpu.is_shareable = MPU_ACCESS_NOT_SHAREABLE;
         mpu.sub_region_disable = 0;
         mpu.base_address = 0xC0000000;
         mpu.size = MPU_REGION_SIZE_512MiB;
@@ -774,7 +779,7 @@ void _cpuctl_invalidate_icache(void)
 //==============================================================================
 void _cpuctl_clean_dcache(void)
 {
-#if __DCACHE_PRESENT && __CPU_DCACHE_ENABLE__ && !__CPU_RAM1_RAM2_CACHE_DISABLE__
+#if __DCACHE_PRESENT && __CPU_DCACHE_ENABLE__ && (!__CPU_RAM1_RAM2_CACHE_DISABLE__ || __CPU_SDRAM_CACHEABLE__)
         SCB_CleanDCache();
 #endif
 }
@@ -786,7 +791,7 @@ void _cpuctl_clean_dcache(void)
 //==============================================================================
 void _cpuctl_clean_invalidate_dcache(void)
 {
-#if __DCACHE_PRESENT && __CPU_DCACHE_ENABLE__ && !__CPU_RAM1_RAM2_CACHE_DISABLE__
+#if __DCACHE_PRESENT && __CPU_DCACHE_ENABLE__ && (!__CPU_RAM1_RAM2_CACHE_DISABLE__ || __CPU_SDRAM_CACHEABLE__)
         SCB_CleanInvalidateDCache();
 #endif
 }
@@ -798,7 +803,7 @@ void _cpuctl_clean_invalidate_dcache(void)
 //==============================================================================
 void _cpuctl_invalidate_dcache(void)
 {
-#if __DCACHE_PRESENT && __CPU_DCACHE_ENABLE__ && !__CPU_RAM1_RAM2_CACHE_DISABLE__
+#if __DCACHE_PRESENT && __CPU_DCACHE_ENABLE__ && (!__CPU_RAM1_RAM2_CACHE_DISABLE__ || __CPU_SDRAM_CACHEABLE__)
         SCB_InvalidateDCache();
 #endif
 }
@@ -813,7 +818,7 @@ void _cpuctl_invalidate_dcache(void)
 //==============================================================================
 void _cpuctl_invalidate_dcache_by_addr(void *addr, u32_t size)
 {
-#if __DCACHE_PRESENT && __CPU_DCACHE_ENABLE__ && !__CPU_RAM1_RAM2_CACHE_DISABLE__
+#if __DCACHE_PRESENT && __CPU_DCACHE_ENABLE__ && (!__CPU_RAM1_RAM2_CACHE_DISABLE__ || __CPU_SDRAM_CACHEABLE__)
         SCB_InvalidateDCache_by_Addr(addr, size);
 #else
         (void)addr;
@@ -831,7 +836,7 @@ void _cpuctl_invalidate_dcache_by_addr(void *addr, u32_t size)
 //==============================================================================
 void _cpuctl_clean_dcache_by_addr(void *addr, u32_t size)
 {
-#if __DCACHE_PRESENT && __CPU_DCACHE_ENABLE__ && !__CPU_RAM1_RAM2_CACHE_DISABLE__
+#if __DCACHE_PRESENT && __CPU_DCACHE_ENABLE__ && (!__CPU_RAM1_RAM2_CACHE_DISABLE__ || __CPU_SDRAM_CACHEABLE__)
         SCB_CleanDCache_by_Addr(addr, size);
 #else
         (void)addr;
@@ -849,7 +854,7 @@ void _cpuctl_clean_dcache_by_addr(void *addr, u32_t size)
 //==============================================================================
 void _cpuctl_clean_invalidate_dcache_by_addr(void *addr, u32_t size)
 {
-#if __DCACHE_PRESENT && __CPU_DCACHE_ENABLE__ && !__CPU_RAM1_RAM2_CACHE_DISABLE__
+#if __DCACHE_PRESENT && __CPU_DCACHE_ENABLE__ && (!__CPU_RAM1_RAM2_CACHE_DISABLE__ || __CPU_SDRAM_CACHEABLE__)
         SCB_CleanInvalidateDCache_by_Addr(addr, size);
 #else
         (void)addr;

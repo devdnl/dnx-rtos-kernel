@@ -150,7 +150,6 @@
 		["__CPU_SDRAM_BUFFERABLE__"]="_NO_";
 		["__CPU_SDRAM_CACHEABLE__"]="_NO_";
 		["__CPU_SDRAM_EXECUTABLE__"]="_NO_";
-		["__CPU_SDRAM_SHAREABLE__"]="_NO_";
 		["__CPU_SERIES__"]="_STM32F767xx";
 		["__CPU_SHOW_AND_CLEAR_RESET_SOURCE__"]="_YES_";
 		["__CPU_SRAM1_NAME__"]="\"SRAM1\"";

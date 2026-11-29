@@ -382,16 +382,6 @@ __CPU_SDRAM_CACHEABLE__=_NO_
 #*/
 
 #/*--
-# this:AddWidget("Combobox", "Shareable SDRAM (C0000000h-DFFFFFFFh)")
-# this:AddItem("No", "_NO_")
-# this:AddItem("Yes", "_YES_")
-#--*/
-#define __CPU_SDRAM_SHAREABLE__ _NO_
-#/*
-__CPU_SDRAM_SHAREABLE__=_NO_
-#*/
-
-#/*--
 # this:AddWidget("Combobox", "Bufferable SDRAM (C0000000h-DFFFFFFFh)")
 # this:AddItem("No", "_NO_")
 # this:AddItem("Yes", "_YES_")

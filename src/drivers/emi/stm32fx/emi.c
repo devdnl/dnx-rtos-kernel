@@ -81,6 +81,12 @@ Brief    External Memory Interface
 
 #define FMC_BCRx_RESET_VALUE 0x000030D2
 
+#if (defined(ARCH_stm32f7) or defined(ARCH_stm32h7)) and (__CPU_SDRAM_CACHEABLE__ == _YES_)
+#define SDRAM_REGION_FLAGS (_MM_FLAG__DMA | _MM_FLAG__CACHE)
+#else
+#define SDRAM_REGION_FLAGS _MM_FLAG__DMA
+#endif
+
 #define SDRAM_BENCH_BURST (8 * sizeof(u32_t))
 #define SDRAM_BENCH_CHUNK (64 * 1024)
 
@@ -504,6 +510,18 @@ static void sdram_benchmark(void *address, size_t size)
 
 //==============================================================================
 /**
+ * @brief  Forces next reads to be done from SDRAM, not from data cache or
+ *         write buffer.
+ */
+//==============================================================================
+static void sdram_sync(void)
+{
+        sys_dcache_flush(NULL, 0);
+        __DSB();
+}
+
+//==============================================================================
+/**
  * @brief  Pseudo-random sequence generator (xorshift32).
  *
  * @param  x            previous value (not 0)
@@ -538,6 +556,8 @@ static int sdram_test_lines(void *address, size_t size)
         for (u32_t bit = 1; bit != 0; bit <<= 1) {
                 mem[0] = bit;
                 mem[1] = ~bit;
+                sdram_sync();
+
                 if ((mem[0] != bit) or (mem[1] != ~bit)) {
                         dev_dbg2(0, 0, "data line error, pattern %08lXh", bit);
                         return EFAULT;
@@ -549,6 +569,8 @@ static int sdram_test_lines(void *address, size_t size)
         for (size_t offset = 1; offset < words; offset <<= 1) {
                 mem[offset] = offset;
         }
+
+        sdram_sync();
 
         if (mem[0] != 0) {
                 dev_dbg2(0, 0, "address line error @ %p", mem);
@@ -589,6 +611,8 @@ static int sdram_test_byte_lanes(void *address)
 
         mem16[2] = 0x5A01;
         mem16[3] = 0xA502;
+
+        sdram_sync();
 
         if ((mem32[0] != 0x13121110) or (mem32[1] != 0xA5025A01)) {
                 dev_dbg2(0, 0, "byte access error @ %p", address);
@@ -635,6 +659,8 @@ static int sdram_verify_random(void *address, size_t size, u32_t invert)
         const u32_t *mem = address;
         u32_t x = SDRAM_TEST_SEED;
         u32_t buf[SDRAM_BENCH_BURST / sizeof(u32_t)];
+
+        sdram_sync();
 
         for (size_t n = 0; n < (size / SDRAM_BENCH_BURST); n++) {
 
@@ -935,7 +961,7 @@ static int sdram_init(void)
         err2 = sdram_test((void *)mem_addr2, mem_size2);
 #endif
         if (!err2) {
-                err1 = register_heap_regions(mem_addr2, mem_size2, __EMI_SDRAM_2_REGIONS__);
+                err2 = register_heap_regions(mem_addr2, mem_size2, __EMI_SDRAM_2_REGIONS__);
         }
 #endif
 
@@ -997,7 +1023,7 @@ static int register_heap_regions(u32_t mem_addr, size_t mem_size, const char *op
         u32_t reg_size = 0;
 
         const char *REGION_TYPE[] = {"HEAP", "NOHEAP"};
-        const u32_t REGION_FLAGS[] = {_MM_FLAG__DMA, _MM_FLAG__DMA | _MM_FLAG__NOHEAP};
+        const u32_t REGION_FLAGS[] = {SDRAM_REGION_FLAGS, SDRAM_REGION_FLAGS | _MM_FLAG__NOHEAP};
 
         for (size_t i = 0; not err and (i < ARRAY_SIZE(REGION_TYPE)); i++) {
 

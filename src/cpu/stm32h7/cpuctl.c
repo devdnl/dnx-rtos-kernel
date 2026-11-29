@@ -279,7 +279,10 @@ void _cpuctl_init(void)
         /*
          * NOTE:
          * SRAM1, SRAM2, SRAM3 and SRAM4 are generally used by drivers. In this
-         * case MPU disables cache functionality in this regions.
+         * case MPU disables cache functionality in this regions. Regions shall not
+         * be shareable: exclusive access (LDREX/STREX) to shareable memory needs
+         * global monitor, which is not implemented (bus fault). DMA coherency
+         * does not depend on this attribute.
          */
         MPU_disable();
         MPU_region_t mpu;
@@ -289,7 +292,7 @@ void _cpuctl_init(void)
         mpu.type_ext_field = MPU_TEX_LEVEL1;
         mpu.is_bufferable = MPU_ACCESS_NOT_BUFFERABLE;
         mpu.is_cacheable = MPU_ACCESS_NOT_CACHEABLE;
-        mpu.is_shareable = MPU_ACCESS_SHAREABLE;
+        mpu.is_shareable = MPU_ACCESS_NOT_SHAREABLE;
         mpu.sub_region_disable = 0;
         uint8_t mpu_region = 0;
 
@@ -345,14 +348,14 @@ void _cpuctl_init(void)
                 MPU_conf_region(&mpu);
         }
 
-#if __CPU_SDRAM_EXECUTABLE__ || __CPU_SDRAM_CACHEABLE__ || __CPU_SDRAM_SHAREABLE__ || __CPU_SDRAM_BUFFERABLE__
+#if __CPU_SDRAM_EXECUTABLE__ || __CPU_SDRAM_CACHEABLE__ || __CPU_SDRAM_BUFFERABLE__
         mpu.enable = MPU_REGION_ENABLE;
         mpu.access_permission = MPU_REGION_FULL_ACCESS;
         mpu.disable_exec = __CPU_SDRAM_EXECUTABLE__ ? MPU_INSTRUCTION_ACCESS_ENABLE : MPU_INSTRUCTION_ACCESS_DISABLE;
         mpu.type_ext_field = MPU_TEX_LEVEL1;
         mpu.is_bufferable = __CPU_SDRAM_BUFFERABLE__ ? MPU_ACCESS_BUFFERABLE : MPU_ACCESS_NOT_BUFFERABLE;
         mpu.is_cacheable = __CPU_SDRAM_CACHEABLE__ ? MPU_ACCESS_CACHEABLE : MPU_ACCESS_NOT_CACHEABLE;
-        mpu.is_shareable = __CPU_SDRAM_SHAREABLE__ ? MPU_ACCESS_SHAREABLE : MPU_ACCESS_NOT_SHAREABLE;
+        mpu.is_shareable = MPU_ACCESS_NOT_SHAREABLE;
         mpu.sub_region_disable = 0;
         mpu.base_address = 0xC0000000;
         mpu.size = MPU_REGION_SIZE_512MiB;
@@ -987,8 +990,8 @@ static void MPU_conf_region(MPU_region_t *mpu_region)
                         ((uint32_t)mpu_region->size << MPU_RASR_SIZE_Pos) |
                         ((uint32_t)mpu_region->enable << MPU_RASR_ENABLE_Pos);
 
-                printk("CPU: DCACHE disabled for MPU region %u [%lXh-%lXh]", mpu_region->number,
-                        mpu_region->base_address,
+                printk("CPU: DCACHE %s for MPU region %u [%lXh-%lXh]",
+                        mpu_region->is_cacheable ? "enabled" : "disabled", mpu_region->number, mpu_region->base_address,
                         mpu_region->base_address + MPU_region_size_to_blk(mpu_region->size) - 1);
         } else {
                 MPU->RBAR = 0x00;

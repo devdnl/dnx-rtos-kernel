@@ -113,6 +113,8 @@ struct opened_file_info {
         node_t *child;        //!< opened node
         node_t *parent;       //!< base of opened node (NULL: node removed from directory)
         bool remove_at_close; //!< file to remove after close
+        data_chain_t *chain;  //!< last accessed chain of regular file (NULL: none)
+        size_t chain_idx;     //!< index of last accessed chain
 };
 
 /** main memory structure */
@@ -135,9 +137,10 @@ static int get_node(const char *path, node_t *startnode, i32_t deep, i32_t *item
 static uint get_path_deep(const char *path);
 static int add_node_to_open_files_list(struct RAMFS *hdl, node_t *parent, node_t *child);
 static void clear_regular_file(struct RAMFS *hdl, node_t *node);
-static int write_regular_file(struct RAMFS *hdl, node_t *node, const u8_t *src, size_t count, fpos_t fpos,
-        size_t *wrcnt);
-static int read_regular_file(node_t *node, u8_t *dst, size_t count, fpos_t fpos, size_t *rdcnt);
+static int write_regular_file(struct RAMFS *hdl, struct opened_file_info *file, const u8_t *src, size_t count,
+        fpos_t fpos, size_t *wrcnt);
+static int read_regular_file(struct opened_file_info *file, u8_t *dst, size_t count, fpos_t fpos, size_t *rdcnt);
+static data_chain_t *get_start_chain(struct opened_file_info *file, size_t *depth);
 static int copy_basename(struct RAMFS *hdl, const char *path, char **name);
 static int release_tree(struct RAMFS *hdl);
 static size_t mem_cost(size_t size);
@@ -1178,7 +1181,7 @@ API_FS_WRITE(ramfs, void *fs_handle, void *fhdl, const u8_t *src, size_t count, 
                 } else if (S_ISREG(node->mode)) {
                         err = sys_mutex_lock(hdl->resource_mtx, MTX_TIMEOUT);
                         if (!err) {
-                                err = write_regular_file(hdl, node, src, count, *fpos, wrcnt);
+                                err = write_regular_file(hdl, opened_file, src, count, *fpos, wrcnt);
                                 sys_mutex_unlock(hdl->resource_mtx);
                         }
                 }
@@ -1232,7 +1235,7 @@ API_FS_READ(ramfs, void *fs_handle, void *fhdl, u8_t *dst, size_t count, fpos_t 
                 } else if (S_ISREG(node->mode)) {
                         err = sys_mutex_lock(hdl->resource_mtx, MTX_TIMEOUT);
                         if (!err) {
-                                err = read_regular_file(node, dst, count, *fpos, rdcnt);
+                                err = read_regular_file(opened_file, dst, count, *fpos, rdcnt);
                                 sys_mutex_unlock(hdl->resource_mtx);
                         }
                 }
@@ -1674,6 +1677,14 @@ static void clear_regular_file(struct RAMFS *hdl, node_t *node)
 {
         data_chain_t *chain = node->data.data_chain_t;
 
+        /* positions remembered by opened files point to released memory */
+        sys_llist_foreach (struct opened_file_info *, file, hdl->opended_files) {
+                if (file->child == node) {
+                        file->chain = NULL;
+                        file->chain_idx = 0;
+                }
+        }
+
         while (chain) {
                 data_chain_t *next = chain->next;
                 mem_free(hdl, cast(void **, &chain), sizeof(data_chain_t));
@@ -1686,9 +1697,33 @@ static void clear_regular_file(struct RAMFS *hdl, node_t *node)
 
 //==============================================================================
 /**
+ * @brief Function find chain from which the selected chain is searched. Position
+ *        remembered by opened file is used if possible, so sequential access
+ *        does not search the list from the beginning each time.
+ *
+ * @param file                  opened file
+ * @param depth                 in: index of selected chain
+ *                              out: number of chains between returned and selected
+ *
+ * @return Chain to start from (NULL if file is empty).
+ */
+//==============================================================================
+static data_chain_t *get_start_chain(struct opened_file_info *file, size_t *depth)
+{
+        if (file->chain and (file->chain_idx <= *depth)) {
+                *depth -= file->chain_idx;
+                return file->chain;
+        }
+
+        return file->child->data.data_chain_t;
+}
+
+//==============================================================================
+/**
  * @brief Function write data to regular file.
  *
- * @param node                  node to write
+ * @param hdl                   file system handle (memory accounting)
+ * @param file                  opened file to write
  * @param src                   source buffer
  * @param count                 number of bytes to write
  * @param fpos                  file seek
@@ -1701,8 +1736,8 @@ static void clear_regular_file(struct RAMFS *hdl, node_t *node)
  * @retval One of errno value (errno.h)
  */
 //==============================================================================
-static int write_regular_file(struct RAMFS *hdl, node_t *node, const u8_t *src, size_t count, fpos_t fpos,
-        size_t *wrcnt)
+static int write_regular_file(struct RAMFS *hdl, struct opened_file_info *file, const u8_t *src, size_t count,
+        fpos_t fpos, size_t *wrcnt)
 {
         if (count == 0) {
                 return ESUCC;
@@ -1710,9 +1745,11 @@ static int write_regular_file(struct RAMFS *hdl, node_t *node, const u8_t *src, 
 
         int err = ESUCC;
         size_t wrcnt_start = *wrcnt;
-        data_chain_t *chain = node->data.data_chain_t;
-        size_t depth = fpos / DATA_CHAIN_SIZE;
-        size_t seek = fpos - (depth * DATA_CHAIN_SIZE);
+        node_t *node = file->child;
+        size_t idx = fpos / DATA_CHAIN_SIZE;
+        size_t seek = fpos - (idx * DATA_CHAIN_SIZE);
+        size_t depth = idx;
+        data_chain_t *chain = get_start_chain(file, &depth);
 
         if (chain == NULL) {
                 err = mem_zalloc(hdl, sizeof(data_chain_t), cast(void **, &chain));
@@ -1733,6 +1770,9 @@ static int write_regular_file(struct RAMFS *hdl, node_t *node, const u8_t *src, 
 
         // at position
         while (!err && count) {
+                file->chain = chain;
+                file->chain_idx = idx;
+
                 size_t tocpy = min(DATA_CHAIN_SIZE - seek, count);
                 memcpy(&chain->buf[seek], src, tocpy);
                 src += tocpy;
@@ -1747,11 +1787,12 @@ static int write_regular_file(struct RAMFS *hdl, node_t *node, const u8_t *src, 
                         }
 
                         chain = chain->next;
+                        idx++;
                 }
         }
 
-        // calculate file size
-        if (depth == 0) {
+        // calculate file size (not changed if nothing was written)
+        if (*wrcnt > wrcnt_start) {
                 node->size = max(node->size, fpos);
         }
 
@@ -1767,7 +1808,7 @@ static int write_regular_file(struct RAMFS *hdl, node_t *node, const u8_t *src, 
 /**
  * @brief Function read data from regular file.
  *
- * @param node                  node to read
+ * @param file                  opened file to read
  * @param dst                   destination buffer
  * @param count                 number of bytes to read
  * @param fpos                  file seek
@@ -1776,18 +1817,23 @@ static int write_regular_file(struct RAMFS *hdl, node_t *node, const u8_t *src, 
  * @retval One of errno value (errno.h)
  */
 //==============================================================================
-static int read_regular_file(node_t *node, u8_t *dst, size_t count, fpos_t fpos, size_t *rdcnt)
+static int read_regular_file(struct opened_file_info *file, u8_t *dst, size_t count, fpos_t fpos, size_t *rdcnt)
 {
         int err = ESUCC;
 
-        data_chain_t *chain = node->data.data_chain_t;
-        size_t depth = fpos / DATA_CHAIN_SIZE;
-        size_t seek = fpos - (depth * DATA_CHAIN_SIZE);
+        node_t *node = file->child;
+        size_t idx = fpos / DATA_CHAIN_SIZE;
+        size_t seek = fpos - (idx * DATA_CHAIN_SIZE);
+        size_t depth = idx;
+        data_chain_t *chain = get_start_chain(file, &depth);
 
         for (; chain && depth; chain = chain->next, depth--)
                 ;
 
         while (chain && count && fpos < node->size) {
+                file->chain = chain;
+                file->chain_idx = idx;
+
                 size_t tocpy = min(DATA_CHAIN_SIZE - seek, count);
                 tocpy = min(tocpy, node->size - fpos);
 
@@ -1799,6 +1845,7 @@ static int read_regular_file(node_t *node, u8_t *dst, size_t count, fpos_t fpos,
                 seek = 0;
 
                 chain = chain->next;
+                idx++;
         }
 
         return err;
