@@ -85,7 +85,7 @@ this:AddWidget("Combobox", "SDRAM: Burst read mode")
 this:AddItem("Disable", "0")
 this:AddItem("Enable", "1")
 --*/
-#define __EMI_SDRAM_RBURST__ 1
+#define __EMI_SDRAM_RBURST__ 0
 
 /*--
 this:AddWidget("Combobox", "SDRAM: SDRAM clock period")

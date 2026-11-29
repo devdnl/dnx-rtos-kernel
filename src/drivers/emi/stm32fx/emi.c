@@ -940,6 +940,8 @@ static int sdram_init(void)
                 * (8 << (__EMI_SDRAM_1_MWID__))             // Bus width
                 / (8);                                      // Bits per byte
 
+        drv_mem_set_sdram_region((void *)mem_addr1, mem_size1);
+
 #if __EMI_SDRAM_TEST_ENABLE__ == _YES_
         err1 = sdram_test((void *)mem_addr1, mem_size1);
 #endif
@@ -956,6 +958,8 @@ static int sdram_init(void)
                 * (2 << (__EMI_SDRAM_2_NB__))               // Banks (2 or 4)
                 * (8 << (__EMI_SDRAM_2_MWID__))             // Bus width
                 / (8);                                      // Bits per byte
+
+        drv_mem_set_sdram_region((void *)mem_addr2, mem_size2);
 
 #if __EMI_SDRAM_TEST_ENABLE__ == _YES_
         err2 = sdram_test((void *)mem_addr2, mem_size2);

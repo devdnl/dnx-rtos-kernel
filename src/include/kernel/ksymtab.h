@@ -266,7 +266,8 @@
         X(_IRQ_DDI_detach) \
         /* drivers (driver.h) */ \
         X(drv_module_instance_init) \
-        X(drv_module_instance_release)
+        X(drv_module_instance_release) \
+        X(drv_mem_set_sdram_region)
 
 /*
  * Optional symbols (driver interfaces) with fallback used when the driver is

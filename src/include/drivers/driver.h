@@ -612,6 +612,22 @@ extern int drv_mem_register_region(void *start, size_t size, u32_t flags, const 
 
 //==============================================================================
 /**
+ * @brief  Function configures memory protection (cache policy) of SDRAM bank.
+ *         Function shall be called by the memory controller driver after SDRAM
+ *         initialization and before memory is accessed.
+ *
+ * On CPUs which do not need such configuration the function does nothing.
+ *
+ * @note Function can be used only by driver code.
+ *
+ * @param  start        bank start address
+ * @param  size         size of connected memory (power of 2)
+ */
+//==============================================================================
+extern void drv_mem_set_sdram_region(void *start, size_t size);
+
+//==============================================================================
+/**
  * @brief  Function checks if memory is cacheable.
  *
  * @note Function can be used only by driver code.

@@ -121,6 +121,25 @@ int drv_mem_register_region(void *start, size_t size, u32_t flags, const char *n
 
 //==============================================================================
 /**
+ * @brief  Function configures memory protection of SDRAM bank.
+ *
+ * On CPUs which do not need such configuration the function does nothing.
+ *
+ * @param  start        bank start address
+ * @param  size         size of connected memory
+ */
+//==============================================================================
+void drv_mem_set_sdram_region(void *start, size_t size)
+{
+#if defined(ARCH_stm32f7) || defined(ARCH_stm32h7)
+        _cpuctl_set_sdram_mpu_region((u32_t)start, size);
+#else
+        UNUSED_ARG2(start, size);
+#endif
+}
+
+//==============================================================================
+/**
  * @brief  Function checks if memory is cacheable.
  *
  * @param ptr       memory to examine

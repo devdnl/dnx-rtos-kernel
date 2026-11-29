@@ -146,6 +146,8 @@
 #define MPU_REGION_NUMBER6 ((uint8_t)0x06U)
 #define MPU_REGION_NUMBER7 ((uint8_t)0x07U)
 
+#define SDRAM_BANKS 2
+
 /*==============================================================================
   Local types, enums definitions
 ==============================================================================*/
@@ -204,6 +206,8 @@ extern void *__dtcm_size;
 static _mm_region_t sram1;
 static _mm_region_t sram2;
 static _mm_region_t dtcm;
+
+static u8_t sdram_mpu_region; //!< first MPU region of SDRAM banks
 
 // Variable is used to prevent reseting last RAM cell at reset cycle. Variable
 // is written just before restart procedure.
@@ -276,20 +280,17 @@ void _cpuctl_init(void)
                 MPU_conf_region(&mpu);
         }
 
-#if __CPU_SDRAM_EXECUTABLE__ || __CPU_SDRAM_CACHEABLE__ || __CPU_SDRAM_BUFFERABLE__
-        mpu.enable = MPU_REGION_ENABLE;
-        mpu.access_permission = MPU_REGION_FULL_ACCESS;
-        mpu.disable_exec = __CPU_SDRAM_EXECUTABLE__ ? MPU_INSTRUCTION_ACCESS_ENABLE : MPU_INSTRUCTION_ACCESS_DISABLE;
-        mpu.type_ext_field = MPU_TEX_LEVEL1;
-        mpu.is_bufferable = __CPU_SDRAM_BUFFERABLE__ ? MPU_ACCESS_BUFFERABLE : MPU_ACCESS_NOT_BUFFERABLE;
-        mpu.is_cacheable = __CPU_SDRAM_CACHEABLE__ ? MPU_ACCESS_CACHEABLE : MPU_ACCESS_NOT_CACHEABLE;
-        mpu.is_shareable = MPU_ACCESS_NOT_SHAREABLE;
-        mpu.sub_region_disable = 0;
-        mpu.base_address = 0xC0000000;
-        mpu.size = MPU_REGION_SIZE_512MiB;
-        mpu.number = mpu_region++;
-        MPU_conf_region(&mpu);
-#endif
+        /*
+         * SDRAM regions (one per bank) are configured by EMI driver, which knows
+         * the size of memory. Until then SDRAM address space is Device memory
+         * (default memory map), so it is not accessed speculatively.
+         */
+        sdram_mpu_region = mpu_region;
+        mpu.enable = MPU_REGION_DISABLE;
+        for (int i = 0; i < SDRAM_BANKS; i++) {
+                mpu.number = mpu_region++;
+                MPU_conf_region(&mpu);
+        }
 
         MPU_enable(MPU_PRIVILEGED_DEFAULT);
 
@@ -769,6 +770,41 @@ void _cpuctl_invalidate_icache(void)
 {
 #if __ICACHE_PRESENT && __CPU_ICACHE_ENABLE__
         SCB_InvalidateICache();
+#endif
+}
+
+//==============================================================================
+/**
+ * @brief  Function sets MPU region of SDRAM bank according to CPU configuration.
+ *         Region covers only physical memory: speculative access to cacheable
+ *         area without memory behind shall be avoided.
+ *
+ * @param  addr         bank address (0xC0000000 or 0xD0000000)
+ * @param  size         size of memory (power of 2)
+ */
+//==============================================================================
+void _cpuctl_set_sdram_mpu_region(u32_t addr, size_t size)
+{
+#if __CPU_SDRAM_EXECUTABLE__ || __CPU_SDRAM_CACHEABLE__ || __CPU_SDRAM_BUFFERABLE__
+        MPU_region_t mpu;
+        mpu.enable = MPU_REGION_ENABLE;
+        mpu.access_permission = MPU_REGION_FULL_ACCESS;
+        mpu.disable_exec = __CPU_SDRAM_EXECUTABLE__ ? MPU_INSTRUCTION_ACCESS_ENABLE : MPU_INSTRUCTION_ACCESS_DISABLE;
+        mpu.type_ext_field = MPU_TEX_LEVEL1;
+        mpu.is_bufferable = __CPU_SDRAM_BUFFERABLE__ ? MPU_ACCESS_BUFFERABLE : MPU_ACCESS_NOT_BUFFERABLE;
+        mpu.is_cacheable = __CPU_SDRAM_CACHEABLE__ ? MPU_ACCESS_CACHEABLE : MPU_ACCESS_NOT_CACHEABLE;
+        mpu.is_shareable = MPU_ACCESS_NOT_SHAREABLE;
+        mpu.sub_region_disable = 0;
+        mpu.base_address = addr;
+        mpu.size = __builtin_ctz(size) - 1; // log2(size) - 1
+        mpu.number = sdram_mpu_region + ((addr >= 0xD0000000) ? 1 : 0);
+
+        __DMB();
+        MPU_conf_region(&mpu);
+        __DSB();
+        __ISB();
+#else
+        UNUSED_ARG2(addr, size);
 #endif
 }
 

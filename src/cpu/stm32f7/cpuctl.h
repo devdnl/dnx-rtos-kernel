@@ -93,6 +93,9 @@ extern void _cpuctl_init_CPU_load_counter(void);
 extern u32_t _cpuctl_get_CPU_load_counter_delta(void);
 #endif
 
+/* memory protection */
+extern void _cpuctl_set_sdram_mpu_region(u32_t addr, size_t size);
+
 /* cache management functions */
 extern void _cpuctl_clean_dcache(void);
 extern void _cpuctl_invalidate_icache(void);
