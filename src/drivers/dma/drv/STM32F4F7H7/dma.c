@@ -609,18 +609,22 @@ int _DMA_DDI_transfer(u32_t dmad, _DMA_DDI_config_t *config)
                         NVIC_SetPriority(IRQn, config->IRQ_priority);
                         NVIC_EnableIRQ(IRQn);
 
-                        RT_stream->flush_cache = (drv_mem_is_cacheable((void *)config->memory_address[0]) ||
+                        bool mem_cacheable = (drv_mem_is_cacheable((void *)config->memory_address[0]) ||
                                 drv_mem_is_cacheable((void *)config->memory_address[1]));
 
-                        if (RT_stream->flush_cache) {
+                        bool m2p = (config->transfer_direction == _DMA_DDI_TRANSFER_DIRECTION_MEMORY_TO_PERIPHERAL);
+                        bool m2m = (config->transfer_direction == _DMA_DDI_TRANSFER_DIRECTION_MEMORY_TO_MEMORY);
 
-                                if ((config->transfer_direction == _DMA_DDI_TRANSFER_DIRECTION_MEMORY_TO_PERIPHERAL) ||
-                                        (config->transfer_direction == _DMA_DDI_TRANSFER_DIRECTION_MEMORY_TO_MEMORY)) {
+                        /* in M2M mode the source buffer is set as peripheral address */
+                        bool clean_required = (m2p && mem_cacheable) ||
+                                (m2m && (mem_cacheable || drv_mem_is_cacheable((void *)config->peripheral_address)));
 
-                                        sys_dcache_clean(NULL, 0);
-                                        RT_stream->flush_cache = false;
-                                }
+                        if (clean_required) {
+                                sys_dcache_clean(NULL, 0);
                         }
+
+                        /* memory written by DMA must be invalidated after transfer */
+                        RT_stream->flush_cache = mem_cacheable && !m2p;
 
 #if defined(ARCH_stm32h7)
                         DMAMUX_Channel_TypeDef *channel = DMA_HW[GETMAJOR(dmad)].channel[GETSTREAM(dmad)];
@@ -665,15 +669,17 @@ int _DMA_DDI_memcpy(void *dst, const void *src, size_t size)
         int err = EBUSY;
 
         u32_t dmad = 0;
-        u8_t stream = 0;
 
-        for (; (stream < STREAM_COUNT) && (dmad == 0); stream++) {
 #if defined(ARCH_stm32h7)
-                dmad = _DMA_DDI_reserve(_DMA_DDI_DMA2);
+        dmad = _DMA_DDI_reserve(_DMA_DDI_DMA2);
 #else
-                dmad = _DMA_DDI_reserve(_DMA_DDI_DMA2, stream);
-#endif
+        for (u8_t i = 0; (i < STREAM_COUNT) && (dmad == 0); i++) {
+                dmad = _DMA_DDI_reserve(_DMA_DDI_DMA2, i);
         }
+#endif
+
+        /* each stream has own queue (stream number is valid only if dmad != 0) */
+        u8_t stream = GETSTREAM(dmad);
 
         if (dmad && (hdl->m2m_queue[stream] == NULL)) {
                 err = sys_queue_create(1, sizeof(int), &hdl->m2m_queue[stream]);
@@ -709,7 +715,8 @@ int _DMA_DDI_memcpy(void *dst, const void *src, size_t size)
                         config.cb_finish = M2M_callback;
                         config.cb_half = NULL;
                         config.cb_next = NULL;
-                        config.release = true;
+                        /* stream is released by this function, after the result is received */
+                        config.release = false;
                         config.peripheral_address = cast(u32_t, src);
                         config.memory_address[0] = cast(u32_t, dst);
                         config.IRQ_priority = __CPU_DEFAULT_IRQ_PRIORITY__;

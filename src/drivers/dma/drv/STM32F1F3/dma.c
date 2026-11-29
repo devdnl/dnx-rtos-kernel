@@ -611,7 +611,8 @@ int _DMA_DDI_memcpy(void *dst, const void *src, size_t size)
                         config.cb_finish = M2M_callback;
                         config.cb_half = NULL;
                         config.cb_next = NULL;
-                        config.release = true;
+                        /* channel is released by this function, after the result is received */
+                        config.release = false;
                         config.peripheral_address = cast(u32_t, src);
                         config.memory_address = cast(u32_t, dst);
                         config.IRQ_priority = __CPU_DEFAULT_IRQ_PRIORITY__;
