@@ -182,7 +182,6 @@ static _process_t *release_process_list;
 static _process_t *zombie_process_list;
 static _process_t *active_process[_CPUCTL_CORE_NUM];
 static kmtx_t *process_mtx;
-static kmtx_t *kworker_mtx;
 static shared_dchain_t shared_desctab;
 static u16_t shared_desc_tag;
 static appset_table_t appset_base;
@@ -260,10 +259,6 @@ int _process_create(const char *cmd, const _process_attr_t *attr, pid_t *pid)
 {
         if (!process_mtx) {
                 _assert(_mutex_create(KMTX_TYPE_RECURSIVE, &process_mtx) == ESUCC);
-        }
-
-        if (!kworker_mtx) {
-                _assert(_mutex_create(KMTX_TYPE_RECURSIVE, &kworker_mtx) == ESUCC);
         }
 
         if (!cmd) {
@@ -1653,23 +1648,24 @@ u8_t _process_get_max_threads(_process_t *proc)
 int _process_register_resource(_process_t *proc, res_header_t *resource)
 {
         if (is_proc_valid(proc)) {
-                kmtx_t *mtx = (proc == _kworker_proc) ? kworker_mtx : process_mtx;
-
                 resource->proc = proc;
                 resource->next = NULL;
                 resource->prev = NULL;
 
-                ATOMIC (mtx) {
-                        if (proc->res_list == NULL) {
-                                proc->res_list = resource;
-                        } else {
-                                resource->next = proc->res_list;
-                                proc->res_list->prev = resource;
-                                proc->res_list = resource;
-                        }
+                // short list operation: scheduler lock is much cheaper than mutex
+                _kernel_scheduler_lock();
 
-                        proc->res_list_size++;
+                if (proc->res_list == NULL) {
+                        proc->res_list = resource;
+                } else {
+                        resource->next = proc->res_list;
+                        proc->res_list->prev = resource;
+                        proc->res_list = resource;
                 }
+
+                proc->res_list_size++;
+
+                _kernel_scheduler_unlock();
 
                 return ESUCC;
         } else {
@@ -1702,26 +1698,26 @@ int _process_release_resource(_process_t *proc, res_header_t *resource, res_type
                 return ENOENT;
         }
 
-        kmtx_t *mtx = (proc == _kworker_proc) ? kworker_mtx : process_mtx;
+        _kernel_scheduler_lock();
 
-        ATOMIC (mtx) {
-                if (resource->prev) {
-                        resource->prev->next = resource->next;
-                }
-
-                if (resource->next) {
-                        resource->next->prev = resource->prev;
-                }
-
-                if (proc->res_list == resource) {
-                        proc->res_list = resource->next;
-                }
-
-                resource->next = NULL;
-                resource->prev = NULL;
-
-                proc->res_list_size--;
+        if (resource->prev) {
+                resource->prev->next = resource->next;
         }
+
+        if (resource->next) {
+                resource->next->prev = resource->prev;
+        }
+
+        if (proc->res_list == resource) {
+                proc->res_list = resource->next;
+        }
+
+        resource->next = NULL;
+        resource->prev = NULL;
+
+        proc->res_list_size--;
+
+        _kernel_scheduler_unlock();
 
         int err = resource_destroy(resource);
         if (err) {
@@ -2507,15 +2503,6 @@ bool _process_is_consistent(bool isr)
         if (!sanity_ok) {
                 if (not isr) {
                         _printk("Invalid process mutex!");
-                }
-                goto end;
-        }
-
-        f = (void *)kworker_mtx;
-        sanity_ok = (f->self == f) && (f->type == RES_TYPE_MUTEX);
-        if (!sanity_ok) {
-                if (not isr) {
-                        _printk("Invalid kworker mutex!");
                 }
                 goto end;
         }
@@ -3551,6 +3538,8 @@ static void process_get_stat(_process_t *proc, _process_stat_t *stat)
                 }
         }
 
+        _kernel_scheduler_lock();
+
         foreach_resource (res, proc->res_list) {
                 switch (res->type) {
                 case RES_TYPE_FILE:
@@ -3587,6 +3576,8 @@ static void process_get_stat(_process_t *proc, _process_stat_t *stat)
                         break;
                 }
         }
+
+        _kernel_scheduler_unlock();
 
         dchain_t *chain = &proc->desctab;
         while (chain) {
