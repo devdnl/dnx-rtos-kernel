@@ -82,6 +82,13 @@
 
 #define is_tid_in_range(proc, tid) (tid < __OS_PROCESS_MAX_THREADS__)
 
+/*
+ * Check without heap range search, only for process container read from storage
+ * of the calling task (not for pointers received from outside).
+ */
+#define is_own_proc_valid(proc) \
+        ((proc) && ((proc)->header.self == (proc)) && ((proc)->header.type == RES_TYPE_PROCESS))
+
 #define PROC_FLAG_DETACHED (1 << 0)
 #define PROC_FLAG_KWORKER  (1 << 1)
 #define PROC_FLAG_KILL     (1 << 2)
@@ -2798,9 +2805,8 @@ end:
 //==============================================================================
 void _process_get_syscall_context(_process_t **proc, tid_t *tid)
 {
-        task_t *self = _task_get_handle();
-        _process_t *p = _task_get_storage_pointer(self, STORAGE_IDX_PROC);
-        task_data_t *task_data = _task_get_storage_pointer(self, STORAGE_IDX_TASK_DATA);
+        _process_t *p = _task_get_storage_pointer(_THIS_TASK, STORAGE_IDX_PROC);
+        task_data_t *task_data = _task_get_storage_pointer(_THIS_TASK, STORAGE_IDX_TASK_DATA);
 
         _assert(p and task_data and is_tid_in_range(p, task_data->id));
 
@@ -2822,7 +2828,7 @@ void _process_enter_kernelspace(_process_t *proc, tid_t tid, u8_t syscall)
         extern struct _process *_kworker_proc;
 
         // NOTE: kernel worker process is never released, its validity is not checked
-        if (is_proc_valid(proc) and _kworker_proc) {
+        if (is_own_proc_valid(proc) and _kworker_proc) {
 
                 bool kill_request = false;
 
@@ -2874,11 +2880,7 @@ void _process_enter_kernelspace(_process_t *proc, tid_t tid, u8_t syscall)
 //==============================================================================
 void _process_exit_kernelspace(_process_t *proc, tid_t tid)
 {
-        /*
-         * NOTE: process was validated at kernel space entry and cannot be released
-         *       while its thread is running, so heap range is not checked again.
-         */
-        if (proc and (proc->header.type == RES_TYPE_PROCESS)) {
+        if (is_own_proc_valid(proc)) {
                 bool kill_request = false;
 
                 _critical_section_begin();

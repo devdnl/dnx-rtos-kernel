@@ -1708,7 +1708,13 @@ static int syscall_processgetpid(syscallrq_t *rq)
 {
         GETARG(pid_t *, pid);
 
-        return _process_get_pid(GETPROCESS(), pid);
+        // NOTE: own process of the caller, heap range check is not needed
+        if (pid) {
+                *pid = GETPROCESS()->pid;
+                return ESUCC;
+        }
+
+        return EINVAL;
 }
 
 //==============================================================================

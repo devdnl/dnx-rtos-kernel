@@ -97,9 +97,7 @@ extern void _task_set_priority(task_t *, const int);
 extern int _task_get_free_stack(task_t *);
 extern void _task_yield(void);
 extern void _task_yield_from_ISR(bool);
-extern task_t *_task_get_handle(void);
 extern void _task_set_storage_pointer(task_t *, u8_t, void *);
-extern void *_task_get_storage_pointer(task_t *, u8_t);
 extern void _task_pin_core(task_t *taskhdl, u32_t core_mask);
 extern int _semaphore_create(size_t, size_t, ksem_t **);
 extern int _semaphore_destroy(ksem_t *);
@@ -131,8 +129,6 @@ extern int _queue_receive_peek(kqueue_t *, void *, u32_t);
 extern int _queue_get_number_of_items(kqueue_t *, size_t *);
 extern int _queue_get_number_of_items_from_ISR(kqueue_t *, size_t *);
 extern int _queue_get_space_available(kqueue_t *, size_t *);
-extern void _critical_section_begin(void);
-extern void _critical_section_end(void);
 extern void _ISR_disable(void);
 extern void _ISR_enable(void);
 extern void _sleep_ms(u32_t);
@@ -140,6 +136,57 @@ extern void _sleep_ms(u32_t);
 /*==============================================================================
   Exported inline functions
 ==============================================================================*/
+/*
+ * NOTE: functions used at each syscall are inline, so only the FreeRTOS function
+ *       is called.
+ */
+
+//==============================================================================
+/**
+ * @brief  Function return current task handle object address.
+ *
+ * @return Current task handle.
+ */
+//==============================================================================
+static inline task_t *_task_get_handle(void)
+{
+        return xTaskGetCurrentTaskHandle();
+}
+
+//==============================================================================
+/**
+ * @brief  Function return task storage pointer.
+ *
+ * @param  taskhdl      task handle (NULL for current task)
+ * @param  index        storage index
+ *
+ * @return Storage pointer.
+ */
+//==============================================================================
+static inline void *_task_get_storage_pointer(task_t *taskhdl, u8_t index)
+{
+        return pvTaskGetThreadLocalStoragePointer(taskhdl, index);
+}
+
+//==============================================================================
+/**
+ * @brief  Function enter to critical section.
+ */
+//==============================================================================
+static inline void _critical_section_begin(void)
+{
+        taskENTER_CRITICAL();
+}
+
+//==============================================================================
+/**
+ * @brief  Function exit from critical section.
+ */
+//==============================================================================
+static inline void _critical_section_end(void)
+{
+        taskEXIT_CRITICAL();
+}
 
 #ifdef __cplusplus
 }

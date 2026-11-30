@@ -467,20 +467,6 @@ void _task_yield_from_ISR(bool yield)
 
 //==============================================================================
 /**
- * @brief Function return current task handle object address
- *
- * @param None
- *
- * @return current task handle
- */
-//==============================================================================
-task_t *_task_get_handle(void)
-{
-        return xTaskGetCurrentTaskHandle();
-}
-
-//==============================================================================
-/**
  * @brief Function set task tag
  *
  * @param[in] taskhdl           task handle (NULL for current task)
@@ -493,20 +479,6 @@ void _task_set_storage_pointer(task_t *taskhdl, u8_t index, void *ptr)
 {
 
         vTaskSetThreadLocalStoragePointer(taskhdl, index, ptr);
-}
-
-//==============================================================================
-/**
- * @brief Function return task tag
- *
- * @param[in] *taskhdl          task handle (NULL for current task)
- *
- * @return task tag
- */
-//==============================================================================
-void *_task_get_storage_pointer(task_t *taskhdl, u8_t index)
-{
-        return pvTaskGetThreadLocalStoragePointer(taskhdl, index);
 }
 
 //==============================================================================
@@ -1390,34 +1362,6 @@ int _queue_get_space_available(kqueue_t *queue, size_t *items)
                 printk("Invalid queue object @ %p", queue);
                 return EINVAL;
         }
-}
-
-//==============================================================================
-/**
- * @brief Function enter to critical section
- *
- * @param None
- *
- * @return None
- */
-//==============================================================================
-void _critical_section_begin(void)
-{
-        taskENTER_CRITICAL();
-}
-
-//==============================================================================
-/**
- * @brief Function exit from critical section
- *
- * @param None
- *
- * @return None
- */
-//==============================================================================
-void _critical_section_end(void)
-{
-        taskEXIT_CRITICAL();
 }
 
 //==============================================================================
