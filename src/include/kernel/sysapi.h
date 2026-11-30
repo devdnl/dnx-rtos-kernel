@@ -226,8 +226,8 @@ extern "C" {
 
 /** assertion (active when system assertions are enabled) */
 #if (__OS_ENABLE_SYS_ASSERT__ > 0) || defined(DOXYGEN)
-#define sys_assert(x)          sys_assert_hook(x, NULL)
-#define sys_assert_msg(x, msg) sys_assert_hook(x, msg)
+#define sys_assert(x)          sys_assert_msg(x, NULL)
+#define sys_assert_msg(x, msg) (__builtin_expect(!!(x), 1) ? (void)0 : sys_assert_hook(false, msg))
 #else
 #define sys_assert(x)          ((void)(x))
 #define sys_assert_msg(x, msg) ((void)(x))

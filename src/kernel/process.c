@@ -135,6 +135,7 @@ static void process_code(void *mainfn);
 static void thread_code(void *args);
 static bool suspend_if_out_of_syscall(_process_t *proc, tid_t tid);
 static void get_process_container(task_t *taskhdl, _process_t **proc, tid_t *tid);
+static void clean_up_killed_processes(void);
 static void thread_finish(_process_t *proc, tid_t tid);
 static void release_start_args(task_data_t *task_data, bool lock);
 static void process_destroy_all_resources(_process_t *proc);
@@ -150,7 +151,6 @@ static bool process_move_list(_process_t *proc, _process_t **list_from, _process
 static void process_remove_from_list(_process_t *proc, _process_t **list);
 static bool process_release(_process_t *proc, task_t *exit_task);
 static void process_orphan_children(_process_t *parent);
-static tid_t get_own_tid(_process_t *proc);
 static int get_pid(pid_t *pid);
 static void destroy_all_tasks(_process_t *proc, bool with_zero);
 
@@ -469,7 +469,7 @@ finish:
  * the zombie list. Only parent can remove zombie process.
  */
 //==============================================================================
-void _process_clean_up_killed_processes(void)
+static __attribute__((noinline)) void clean_up_killed_processes(void)
 {
         if (terminate_process_list) {
 
@@ -573,6 +573,19 @@ void _process_clean_up_killed_processes(void)
                                 }
                         }
                 }
+        }
+}
+
+//==============================================================================
+/**
+ * Function clean up killed processes if there are any. Called at each syscall,
+ * so the check is done without stack frame of the clean up function.
+ */
+//==============================================================================
+void _process_clean_up_killed_processes(void)
+{
+        if (terminate_process_list or destroy_process_list) {
+                clean_up_killed_processes();
         }
 }
 
@@ -2776,25 +2789,42 @@ end:
 
 //==============================================================================
 /**
- * @brief  Function mark thread that enter kernel space.
+ * @brief  Function reads process container and thread ID of the calling thread.
+ *         Lightweight version of _task_get_process_container() for syscalls.
  *
- * @param  proc         process
+ * @param  proc         process container
+ * @param  tid          thread ID
  */
 //==============================================================================
-void _process_enter_kernelspace(_process_t *proc, u8_t syscall)
+void _process_get_syscall_context(_process_t **proc, tid_t *tid)
+{
+        task_t *self = _task_get_handle();
+        _process_t *p = _task_get_storage_pointer(self, STORAGE_IDX_PROC);
+        task_data_t *task_data = _task_get_storage_pointer(self, STORAGE_IDX_TASK_DATA);
+
+        _assert(p and task_data and is_tid_in_range(p, task_data->id));
+
+        *proc = p;
+        *tid = task_data->id;
+}
+
+//==============================================================================
+/**
+ * @brief  Function mark thread that enter kernel space.
+ *
+ * @param  proc         process of the calling thread
+ * @param  tid          thread ID of the calling thread
+ * @param  syscall      syscall number
+ */
+//==============================================================================
+void _process_enter_kernelspace(_process_t *proc, tid_t tid, u8_t syscall)
 {
         extern struct _process *_kworker_proc;
 
-        if (is_proc_valid(proc) and is_proc_valid(_kworker_proc)) {
+        // NOTE: kernel worker process is never released, its validity is not checked
+        if (is_proc_valid(proc) and _kworker_proc) {
 
                 bool kill_request = false;
-
-                /*
-                 * NOTE: own thread is used instead of active thread of the process,
-                 *       because on multi-core CPU the other thread of the process
-                 *       can be the last switched in thread.
-                 */
-                tid_t i = get_own_tid(proc);
 
                 /*
                  * NOTE: critical section is used instead of process mutex,
@@ -2803,13 +2833,13 @@ void _process_enter_kernelspace(_process_t *proc, u8_t syscall)
                  */
                 _critical_section_begin();
                 {
-                        proc->taskdata[i].kernelspace = true;
-                        proc->taskdata[i].curr_syscall = syscall;
-                        proc->taskdata[i].syscalls_ctr++;
+                        proc->taskdata[tid].kernelspace = true;
+                        proc->taskdata[tid].curr_syscall = syscall;
+                        proc->taskdata[tid].syscalls_ctr++;
                         _kworker_proc->taskdata[0].syscalls_ctr++;
 
-                        kill_request = (proc->flag & PROC_FLAG_KILL) or proc->taskdata[i].kill;
-                        proc->taskdata[i].running = !kill_request;
+                        kill_request = (proc->flag & PROC_FLAG_KILL) or proc->taskdata[tid].kill;
+                        proc->taskdata[tid].running = !kill_request;
 
                         if (kill_request) {
                                 /*
@@ -2817,8 +2847,8 @@ void _process_enter_kernelspace(_process_t *proc, u8_t syscall)
                                  *       must not be visible as being in kernel space,
                                  *       otherwise the process clean up waits forever.
                                  */
-                                proc->taskdata[i].kernelspace = false;
-                                proc->taskdata[i].curr_syscall = NO_SYSCALL;
+                                proc->taskdata[tid].kernelspace = false;
+                                proc->taskdata[tid].curr_syscall = NO_SYSCALL;
                         }
                 }
                 _critical_section_end();
@@ -2838,23 +2868,26 @@ void _process_enter_kernelspace(_process_t *proc, u8_t syscall)
 /**
  * @brief  Function mark thread that exit kernel space.
  *
- * @param  proc         process
+ * @param  proc         process of the calling thread
+ * @param  tid          thread ID of the calling thread
  */
 //==============================================================================
-void _process_exit_kernelspace(_process_t *proc)
+void _process_exit_kernelspace(_process_t *proc, tid_t tid)
 {
-        if (is_proc_valid(proc)) {
+        /*
+         * NOTE: process was validated at kernel space entry and cannot be released
+         *       while its thread is running, so heap range is not checked again.
+         */
+        if (proc and (proc->header.type == RES_TYPE_PROCESS)) {
                 bool kill_request = false;
-
-                tid_t i = get_own_tid(proc);
 
                 _critical_section_begin();
                 {
-                        proc->taskdata[i].kernelspace = false;
-                        proc->taskdata[i].curr_syscall = NO_SYSCALL;
+                        proc->taskdata[tid].kernelspace = false;
+                        proc->taskdata[tid].curr_syscall = NO_SYSCALL;
 
-                        kill_request = (proc->flag & PROC_FLAG_KILL) or proc->taskdata[i].kill;
-                        proc->taskdata[i].running = !kill_request;
+                        kill_request = (proc->flag & PROC_FLAG_KILL) or proc->taskdata[tid].kill;
+                        proc->taskdata[tid].running = !kill_request;
                 }
                 _critical_section_end();
 
@@ -3277,26 +3310,6 @@ static bool process_move_list(_process_t *proc, _process_t **list_from, _process
         }
 
         return moved;
-}
-
-//==============================================================================
-/**
- * @brief  Function return thread ID of the calling thread.
- *
- * @param  proc         process of the calling thread
- *
- * @return Thread ID.
- */
-//==============================================================================
-static tid_t get_own_tid(_process_t *proc)
-{
-        task_data_t *task_data = _task_get_storage_pointer(_task_get_handle(), STORAGE_IDX_TASK_DATA);
-
-        if (task_data and is_tid_in_range(proc, task_data->id)) {
-                return task_data->id;
-        }
-
-        return _process_get_active_thread(proc, false);
 }
 
 //==============================================================================

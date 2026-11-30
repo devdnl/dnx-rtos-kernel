@@ -146,7 +146,7 @@ extern void _task_switched_in(void *, void *, void *);
 
 #if __OS_ENABLE_SYS_ASSERT__ > 0
 extern void _assert_hook(bool assert, const char *msg);
-#define configASSERT(x) _assert_hook(x, __func__)
+#define configASSERT(x) (__builtin_expect(!!(x), 1) ? (void)0 : _assert_hook(0, __func__))
 #endif
 
 #endif /* FREERTOS_CONFIG_H */

@@ -71,8 +71,7 @@
 #define GETTHREAD(_tid)      _process_thread_get_container(GETPROCESS(), _tid)
 #define UNUSED_RQ()          UNUSED_ARG1(rq)
 
-#define is_proc_valid(proc)        (_mm_is_object_in_heap(proc) && ((res_header_t *)proc)->type == RES_TYPE_PROCESS)
-#define is_tid_in_range(proc, tid) (tid < _process_get_max_threads(proc))
+#define is_proc_valid(proc) (_mm_is_object_in_heap(proc) && ((res_header_t *)proc)->type == RES_TYPE_PROCESS)
 
 #define STDIN_FD  0
 #define STDOUT_FD 1
@@ -645,9 +644,7 @@ int syscall_entry(syscall_t syscall, va_list args)
                         .args = args,
                 };
 
-                _task_get_process_container(_THIS_TASK, &syscallrq.client_proc, &syscallrq.client_thread);
-                _assert(syscallrq.client_proc);
-                _assert(is_tid_in_range(syscallrq.client_proc, syscallrq.client_thread));
+                _process_get_syscall_context(&syscallrq.client_proc, &syscallrq.client_thread);
 
                 err = syscall_do(&syscallrq);
                 if (err) {
@@ -681,9 +678,9 @@ static int syscall_do(void *rq)
         }
 #endif
 
-        _process_enter_kernelspace(sysrq->client_proc, sysrq->syscall_no);
+        _process_enter_kernelspace(sysrq->client_proc, sysrq->client_thread, sysrq->syscall_no);
         int err = syscalltab[sysrq->syscall_no](sysrq);
-        _process_exit_kernelspace(sysrq->client_proc);
+        _process_exit_kernelspace(sysrq->client_proc, sysrq->client_thread);
 
         return err;
 }

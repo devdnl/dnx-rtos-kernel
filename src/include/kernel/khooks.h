@@ -39,8 +39,12 @@ extern "C" {
   Exported symbolic constants/macros
 ==============================================================================*/
 #if __OS_ENABLE_SYS_ASSERT__ > 0
-#define _assert(x)          _assert_hook(x, NULL)
-#define _assert_msg(x, msg) _assert_hook(x, msg)
+/*
+ * Condition is checked inline and the hook is called only when assertion fails,
+ * because assertions are used in often executed paths (e.g. syscalls).
+ */
+#define _assert(x)          _assert_msg(x, NULL)
+#define _assert_msg(x, msg) (__builtin_expect(!!(x), 1) ? (void)0 : _assert_hook(false, msg))
 #else
 #define _assert(x)          (void)(x)
 #define _assert_msg(x, msg) (void)(x)
