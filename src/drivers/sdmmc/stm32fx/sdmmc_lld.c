@@ -583,7 +583,9 @@ int _SDMMC_LLD__card_init(SDMMC_t *hdl)
 int _SDMMC_LLD__wait_ready(SDMMC_t *hdl)
 {
         lld_t *lld = hdl->lld;
-        clock_t timeout = sys_get_uptime_ms() + max(hdl->config.card_timeout / 10, 100);
+
+        /* programming of a block can take up to 250 ms (SD specification), garbage collection of the card more */
+        clock_t timeout = sys_get_uptime_ms() + hdl->config.card_timeout;
 
         while (sys_get_uptime_ms() < timeout) {
 

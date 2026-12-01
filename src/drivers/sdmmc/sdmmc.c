@@ -213,6 +213,12 @@ API_MOD_WRITE(SDMMC, void *device_handle, const u8_t *src, size_t count, fpos_t 
                 err = _SDMMC_LLD__wait_ready(hdl);
                 if (err) {
                         dev_dbg(hdl, "card busy at write transfer");
+
+                        if (i >= REINIT_ATTEMPT) {
+                                card_initialize(hdl);
+                        }
+
+                        continue;
                 }
 
                 err = _SDMMC_LLD__write(hdl, src, block_address, blocks);
@@ -267,6 +273,12 @@ API_MOD_READ(SDMMC, void *device_handle, u8_t *dst, size_t count, fpos_t *fpos, 
                 err = _SDMMC_LLD__wait_ready(hdl);
                 if (err) {
                         dev_dbg(hdl, "card busy at read transfer");
+
+                        if (i >= REINIT_ATTEMPT) {
+                                card_initialize(hdl);
+                        }
+
+                        continue;
                 }
 
                 err = _SDMMC_LLD__read(hdl, dst, block_address, blocks);
