@@ -124,6 +124,7 @@ static int packet_receive(struct eth *hdl, ETHIF_packet_t *pkt);
 static int packet_send(struct eth *hdl, const ETHIF_packet_t *pkt);
 static void update_dropped_rx_frames(struct eth *hdl);
 static int configure_PHY(struct eth *hdl);
+static void set_MAC_link_mode(struct eth *hdl, enum ETHIF_speed speed, enum ETHIF_duplex duplex);
 static void get_phy_status(struct eth *hdl, ETHIF_status_t *status);
 
 /*==============================================================================
@@ -659,6 +660,9 @@ static int eth_flush(struct eth *hdl)
                         empty_bufs = 0;
 
                         for (int i = 0; i < __ETH_TXBUFNB__; i++) {
+                                // OWN bit is cleared by DMA
+                                sys_dcache_invalidate((uint32_t *)&hdl->DMA_tx_desc[i], sizeof(ETH_DMADescTypeDef));
+
                                 if (not(hdl->DMA_tx_desc[i].Status & ETH_DMATXDESC_OWN)) {
                                         empty_bufs++;
                                 }
@@ -685,10 +689,10 @@ static int eth_flush(struct eth *hdl)
  * @param  pkt          packet
  */
 //==============================================================================
-static void clear_packet_checksum(uint8_t *pkt)
+static bool clear_packet_checksum(uint8_t *pkt)
 {
         if (!pkt || pkt[12] != 0x08 || pkt[13] != 0x00) {
-                return;
+                return false;
         }
 
         // IPv4 checksum
@@ -696,10 +700,10 @@ static void clear_packet_checksum(uint8_t *pkt)
         ip[10] = 0;
         ip[11] = 0;
 
-        // fragmented datagram: hardware does not insert L4 checksum (calculated by
-        // software), next fragments contain only payload (MF flag or fragment offset)
+        // fragmented datagram (MF flag or fragment offset): L4 checksum is calculated
+        // by software, next fragments contain only payload
         if ((ip[6] & 0x3F) || ip[7]) {
-                return;
+                return true;
         }
 
         uint32_t ip_len = (ip[0] & 0x0F) * 4;
@@ -717,6 +721,8 @@ static void clear_packet_checksum(uint8_t *pkt)
                 l4[2] = 0;
                 l4[3] = 0;
         }
+
+        return false;
 }
 
 //==============================================================================
@@ -758,7 +764,13 @@ static int packet_send(struct eth *hdl, const ETHIF_packet_t *pkt)
                         /* Copy the remaining bytes */
                         uint8_t *buffer = (uint8_t *)(DmaTxDesc->Buffer1Addr);
                         memcpy(buffer, pkt->payload, pkt->length);
-                        clear_packet_checksum(buffer);
+                        bool fragment = clear_packet_checksum(buffer);
+
+                        /* hardware must not touch payload of fragmented datagram */
+                        MODIFY_REG(DmaTxDesc->Status, ETH_DMATXDESC_CIC,
+                                   fragment ? ETH_DMATXDESC_CHECKSUMIPV4HEADER
+                                            : ETH_DMATXDESC_CHECKSUMTCPUDPICMPFULL);
+                        sys_dcache_clean((uint32_t *)DmaTxDesc, sizeof(ETH_DMADescTypeDef));
 
                         sys_dcache_clean((uint32_t *)buffer, pkt->length);
 
@@ -828,9 +840,10 @@ static int packet_receive(struct eth *hdl, ETHIF_packet_t *pkt)
                         uint8_t *buffer = (uint8_t *)hdl->eth.RxFrameInfos.buffer;
 
                         if (len > 0) {
-                                pkt->length = len;
-                                sys_dcache_invalidate((uint32_t *)buffer, len);
-                                memcpy(pkt->payload, buffer, min(pkt->length, len));
+                                // pkt->length is size of the destination buffer
+                                pkt->length = min(pkt->length, len);
+                                sys_dcache_invalidate((uint32_t *)buffer, pkt->length);
+                                memcpy(pkt->payload, buffer, pkt->length);
                         }
 
                         /* Release descriptors to DMA */
@@ -940,7 +953,7 @@ static int autonegotiate_connection(struct eth *hdl, u8_t phy_address, enum ETHI
         *speed = (phyreg & PHY_SPEED_STATUS) ? ETHIF_SPEED__10Mbps : ETHIF_SPEED__100Mbps;
 
         dev_dbg(hdl, "PHY%u auto-negotiated parameters: %d Mbps/%s Duplex.", phy_address,
-                (speed == ETHIF_SPEED__10Mbps) ? 10 : 100, (duplex == ETHIF_DUPLEX__HALF) ? "Half" : "Full");
+                (*speed == ETHIF_SPEED__10Mbps) ? 10 : 100, (*duplex == ETHIF_DUPLEX__HALF) ? "Half" : "Full");
 
         return ESUCC;
 }
@@ -995,11 +1008,32 @@ static int configure_PHY(struct eth *hdl)
         sys_sleep_ms(PHY_CONFIG_DELAY);
 
         if (not err) {
-                hdl->eth.Init.Speed = (speed == ETHIF_SPEED__100Mbps) ? ETH_SPEED_100M : ETH_SPEED_10M;
-                hdl->eth.Init.DuplexMode = (duplex == ETHIF_DUPLEX__FULL) ? ETH_MODE_FULLDUPLEX : ETH_MODE_HALFDUPLEX;
+                set_MAC_link_mode(hdl, speed, duplex);
         }
 
         return err;
+}
+
+//==============================================================================
+/**
+ * @brief  Set speed and duplex mode of MAC.
+ *
+ * @param  hdl          driver handle
+ * @param  speed        link speed
+ * @param  duplex       link duplex
+ */
+//==============================================================================
+static void set_MAC_link_mode(struct eth *hdl, enum ETHIF_speed speed, enum ETHIF_duplex duplex)
+{
+        hdl->eth.Init.Speed = (speed == ETHIF_SPEED__100Mbps) ? ETH_SPEED_100M : ETH_SPEED_10M;
+        hdl->eth.Init.DuplexMode = (duplex == ETHIF_DUPLEX__FULL) ? ETH_MODE_FULLDUPLEX : ETH_MODE_HALFDUPLEX;
+
+        // MAC was configured by HAL_ETH_Init() according to the interface configuration
+        u32_t mode = hdl->eth.Init.Speed | hdl->eth.Init.DuplexMode;
+
+        if ((hdl->eth.Instance->MACCR & (ETH_MACCR_FES | ETH_MACCR_DM)) != mode) {
+                HAL_ETH_ConfigMAC(&hdl->eth, NULL);
+        }
 }
 
 //==============================================================================
@@ -1028,7 +1062,14 @@ static void get_phy_status(struct eth *hdl, ETHIF_status_t *status)
                                 dev_dbg(hdl, "PHY%u link connected.", PHY_ADDR[i]);
 
                                 if (hdl->config.auto_negotiation) {
-                                        autonegotiate_connection(hdl, PHY_ADDR[i], &duplex, &speed);
+                                        int e = autonegotiate_connection(hdl, PHY_ADDR[i], &duplex, &speed);
+#if __ETH_DEVICE__ != KSZ9893R
+                                        if (not e) {
+                                                set_MAC_link_mode(hdl, speed, duplex);
+                                        }
+#else
+                                        UNUSED_ARG1(e);
+#endif
                                 }
 
                         } else if (not linked and hdl->stats.link_up[i]) {

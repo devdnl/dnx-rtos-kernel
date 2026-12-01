@@ -62,6 +62,16 @@
 
 #define DESCS_BUFFS_SIZE (RX_DESC_ARRAY_SIZE + TX_DESC_ARRAY_SIZE + RX_BUF_ARRAY_SIZE + TX_BUF_ARRAY_SIZE)
 
+/* one descriptor is not used, so DMA tail pointer never means full and empty ring at once */
+#define TX_QUEUE_LEN        (__ETH_TXBUFNB__ - 1)
+
+/* maximum time of waiting for free TX descriptor, full queue is sent in a few ms */
+#define TX_WAIT_TIMEOUT     1000
+
+/* HAL_ETH_ReleaseTxPacket() wraps descriptor index by bit mask */
+_Static_assert((__ETH_TXBUFNB__ >= 2) && ((__ETH_TXBUFNB__ & (__ETH_TXBUFNB__ - 1)) == 0),
+               "__ETH_TXBUFNB__ must be power of 2");
+
 /*==============================================================================
   Local object types
 ==============================================================================*/
@@ -69,6 +79,7 @@ struct eth {
         u8_t major;
         u8_t minor;
         ksem_t *rx_semaphore;
+        ksem_t *tx_semaphore;
         kmtx_t *mutex;
         ETH_DMADescTypeDef *DMA_rx_desc;
         ETH_DMADescTypeDef *DMA_tx_desc;
@@ -98,11 +109,13 @@ struct eth {
 ==============================================================================*/
 static int configure_str(struct eth *hdl, const char *str);
 static int eth_start(struct eth *hdl);
+static int start_interface(struct eth *hdl);
 static int eth_stop(struct eth *hdl);
 static int eth_get_info(struct eth *hdl, ETHIF_status_t *status);
 static int eth_flush(struct eth *hdl);
 static int packet_receive(struct eth *hdl, ETHIF_packet_t *pkt);
 static int packet_send(struct eth *hdl, const ETHIF_packet_t *pkt);
+static int wait_for_tx_descriptor(struct eth *hdl);
 static void update_dropped_rx_frames(struct eth *hdl);
 static int configure_PHY(struct eth *hdl);
 static void get_phy_status(struct eth *hdl, ETHIF_status_t *status);
@@ -165,7 +178,11 @@ API_MOD_INIT(ETH, void **device_handle, u8_t major, u8_t minor, const char *conf
                 err = sys_semaphore_create(__ETH_RXBUFNB__, 0, &hdl->rx_semaphore);
                 if (!err) {
 
-                        err = sys_mutex_create(KMTX_TYPE_NORMAL, &hdl->mutex);
+                        err = sys_semaphore_create(1, 0, &hdl->tx_semaphore);
+                        if (!err) {
+                                err = sys_mutex_create(KMTX_TYPE_NORMAL, &hdl->mutex);
+                        }
+
                         if (!err) {
 
                                 /*
@@ -198,6 +215,10 @@ API_MOD_INIT(ETH, void **device_handle, u8_t major, u8_t minor, const char *conf
                 } else {
                         if (hdl->rx_semaphore) {
                                 sys_semaphore_destroy(hdl->rx_semaphore);
+                        }
+
+                        if (hdl->tx_semaphore) {
+                                sys_semaphore_destroy(hdl->tx_semaphore);
                         }
 
                         if (hdl->mutex) {
@@ -242,6 +263,7 @@ API_MOD_RELEASE(ETH, void *device_handle)
 
                         sys_mutex_destroy(mtx);
                         sys_semaphore_destroy(hdl->rx_semaphore);
+                        sys_semaphore_destroy(hdl->tx_semaphore);
                         sys_free(&device_handle);
                         eth = NULL;
                 }
@@ -485,38 +507,56 @@ static int eth_start(struct eth *hdl)
 {
         int err = sys_mutex_lock(hdl->mutex, _WAIT_FOREVER_MS);
         if (!err) {
-                if (not hdl->run and hdl->configured) {
-
-                        HAL_ETH_DeInit(&hdl->eth);
-
-                        hdl->eth.Instance = ETH;
-                        hdl->eth.Init.MACAddr = hdl->config.MAC;
-                        hdl->eth.Init.RxDesc = hdl->DMA_rx_desc;
-                        hdl->eth.Init.TxDesc = hdl->DMA_tx_desc;
-                        hdl->eth.Init.RxBuffLen = ETH_RX_BUFFER_SIZE;
-
-                        err = HAL_ETH_Init(&hdl->eth);
-                        if (!err) {
-                                err = configure_PHY(hdl);
-                                if (!err) {
-                                        err = HAL_ETH_Start_IT(&hdl->eth);
-                                        if (!err) {
-                                                hdl->run = true;
-                                        }
-                                }
-                        }
-
-                        dev_dbg(hdl, "start %s (%d)", err ? "fail" : "success", err);
-
-                } else if (hdl->run) {
-                        err = ESUCC;
-
-                } else {
-                        err = EPERM;
-                }
+                err = start_interface(hdl);
 
                 sys_mutex_unlock(hdl->mutex);
         }
+
+        return err;
+}
+
+//==============================================================================
+/**
+ * @brief  Initialize MAC, DMA and PHY and start transfers. Mutex must be locked.
+ *
+ * @param  hdl          device handle
+ *
+ * @return One of errno value (errno.h)
+ */
+//==============================================================================
+static int start_interface(struct eth *hdl)
+{
+        if (hdl->run) {
+                return ESUCC;
+        }
+
+        if (not hdl->configured) {
+                return EPERM;
+        }
+
+        HAL_ETH_DeInit(&hdl->eth);
+
+        hdl->eth.Instance = ETH;
+        hdl->eth.Init.MACAddr = hdl->config.MAC;
+        hdl->eth.Init.RxDesc = hdl->DMA_rx_desc;
+        hdl->eth.Init.TxDesc = hdl->DMA_tx_desc;
+        hdl->eth.Init.RxBuffLen = ETH_RX_BUFFER_SIZE;
+
+        // HAL_ETH_Init() does not reset all fields of TX queue of previous start
+        memset(&hdl->eth.TxDescList, 0, sizeof(hdl->eth.TxDescList));
+
+        int err = HAL_ETH_Init(&hdl->eth);
+        if (!err) {
+                err = configure_PHY(hdl);
+                if (!err) {
+                        err = HAL_ETH_Start_IT(&hdl->eth);
+                        if (!err) {
+                                hdl->run = true;
+                        }
+                }
+        }
+
+        dev_dbg(hdl, "start %s (%d)", err ? "fail" : "success", err);
 
         return err;
 }
@@ -680,7 +720,41 @@ static void clear_packet_checksum(uint8_t *pkt)
 
 //==============================================================================
 /**
- * @brief  Send packet.
+ * @brief  Release sent packets and wait for free TX descriptor. Mutex must be locked.
+ *
+ * @param  hdl          device handle
+ *
+ * @return One of errno value (errno.h)
+ */
+//==============================================================================
+static int wait_for_tx_descriptor(struct eth *hdl)
+{
+        u32_t timeout = min(hdl->tx_timeout_ms, TX_WAIT_TIMEOUT);
+        clock_t tref = sys_get_uptime_ms();
+
+        while (HAL_ETH_GetState(&hdl->eth) == HAL_ETH_STATE_STARTED) {
+
+                HAL_ETH_ReleaseTxPacket(&hdl->eth);
+
+                if (hdl->eth.TxDescList.BuffersInUse < TX_QUEUE_LEN) {
+                        return ESUCC;
+                }
+
+                if (sys_is_time_expired(tref, timeout)) {
+                        return ETIME;
+                }
+
+                // signaled by TX complete interrupt
+                sys_semaphore_wait(hdl->tx_semaphore, 10);
+        }
+
+        return EIO;     // DMA or MAC error
+}
+
+//==============================================================================
+/**
+ * @brief  Send packet. Packet is copied to the DMA queue, function does not
+ *         wait for end of transmission.
  *
  * @param  hdl          device handle
  * @param  pkt          packet
@@ -694,8 +768,27 @@ static int packet_send(struct eth *hdl, const ETHIF_packet_t *pkt)
                 return EPERM;
         }
 
+        if (pkt->length > ETH_TX_BUF_SIZE_ALIGN) {
+                return EINVAL;
+        }
+
         int err = sys_mutex_lock(hdl->mutex, MUTEX_TIMEOUT);
         if (!err) {
+                // interface could be stopped while waiting for the mutex
+                err = hdl->run ? wait_for_tx_descriptor(hdl) : EPERM;
+                if (err) {
+                        // DMA error or stuck queue: restart interface (queued packets are lost)
+                        if ((err == EIO) or ((err == ETIME) and (hdl->tx_timeout_ms >= TX_WAIT_TIMEOUT))) {
+                                dev_dbg(hdl, "TX error (%d), restart", err);
+                                HAL_ETH_Stop(&hdl->eth);
+                                hdl->run = false;
+                                start_interface(hdl);
+                        }
+
+                        sys_mutex_unlock(hdl->mutex);
+                        return err;
+                }
+
                 uint8_t *buffer = hdl->tx_buff + (hdl->eth.TxDescList.CurTxDesc * ETH_TX_BUF_SIZE_ALIGN);
                 memcpy(buffer, pkt->payload, pkt->length);
                 clear_packet_checksum(buffer);
@@ -713,14 +806,16 @@ static int packet_send(struct eth *hdl, const ETHIF_packet_t *pkt)
                 tx_config.CRCPadCtrl = ETH_CRC_PAD_INSERT;
                 tx_config.Length = pkt->length;
                 tx_config.TxBuffer = &tx_buffer;
-                tx_config.pData = NULL;
+                tx_config.pData = buffer;       // used by HAL to release the descriptor
 
-                err = HAL_ETH_Transmit(&hdl->eth, &tx_config, hdl->tx_timeout_ms);
+                err = HAL_ETH_Transmit_IT(&hdl->eth, &tx_config) == HAL_OK ? ESUCC : EIO;
 
                 /* update statistics */
                 update_dropped_rx_frames(hdl);
-                hdl->stats.tx_packets++;
-                hdl->stats.tx_bytes += pkt->length;
+                if (!err) {
+                        hdl->stats.tx_packets++;
+                        hdl->stats.tx_bytes += pkt->length;
+                }
 
                 sys_mutex_unlock(hdl->mutex);
         }
@@ -856,7 +951,7 @@ static int autonegotiate_connection(struct eth *hdl, u8_t phy_address, enum ETHI
         *speed = (phyreg & PHY_SPEED_STATUS) ? ETHIF_SPEED__10Mbps : ETHIF_SPEED__100Mbps;
 
         dev_dbg(hdl, "PHY%u auto-negotiated parameters: %d Mbps/%s Duplex.", phy_address,
-                (speed == ETHIF_SPEED__10Mbps) ? 10 : 100, (duplex == ETHIF_DUPLEX__HALF) ? "Half" : "Full");
+                (*speed == ETHIF_SPEED__10Mbps) ? 10 : 100, (*duplex == ETHIF_DUPLEX__HALF) ? "Half" : "Full");
 
         return ESUCC;
 }
@@ -949,7 +1044,19 @@ static void get_phy_status(struct eth *hdl, ETHIF_status_t *status)
                                 dev_dbg(hdl, "PHY%u link connected.", PHY_ADDR[i]);
 
                                 if (hdl->config.auto_negotiation) {
-                                        autonegotiate_connection(hdl, PHY_ADDR[i], &duplex, &speed);
+                                        int e = autonegotiate_connection(hdl, PHY_ADDR[i], &duplex, &speed);
+#if __ETH_DEVICE__ != KSZ9893R
+                                        if (not e) {
+                                                // link parameters can be different than at interface start
+                                                MODIFY_REG(hdl->eth.Instance->MACCR, ETH_MACCR_FES | ETH_MACCR_DM,
+                                                        ((speed == ETHIF_SPEED__100Mbps) ? ETH_SPEED_100M
+                                                                                         : ETH_SPEED_10M)
+                                                        | ((duplex == ETHIF_DUPLEX__FULL) ? ETH_FULLDUPLEX_MODE
+                                                                                          : ETH_HALFDUPLEX_MODE));
+                                        }
+#else
+                                        UNUSED_ARG1(e);
+#endif
                                 }
 
                         } else if (not linked and hdl->stats.link_up[i]) {
@@ -1054,6 +1161,7 @@ void HAL_ETH_MspDeInit(ETH_HandleTypeDef *heth)
 void HAL_ETH_TxCpltCallback(ETH_HandleTypeDef *heth)
 {
         UNUSED_ARG1(heth);
+        sys_semaphore_signal_from_ISR(eth->tx_semaphore, &eth->irq_yield);
 }
 
 //==============================================================================
@@ -1130,7 +1238,18 @@ void HAL_ETH_WakeUpCallback(ETH_HandleTypeDef *heth)
 //==============================================================================
 void HAL_ETH_RxAllocateCallback(uint8_t **buff)
 {
-        *buff = eth->rx_buff + (eth->eth.RxDescList.RxDescIdx * ETH_RX_BUF_SIZE_ALIGN) +
+        /*
+         * HAL does not give descriptor index and its list indexes are not updated
+         * while descriptors are built. Descriptors are built one by one from
+         * RxBuildDescIdx, so the current one is the first without buffer.
+         */
+        uint32_t idx = eth->eth.RxDescList.RxBuildDescIdx;
+
+        while (cast(ETH_DMADescTypeDef *, eth->eth.RxDescList.RxDesc[idx])->BackupAddr0 != 0) {
+                idx = (idx + 1) % __ETH_RXBUFNB__;
+        }
+
+        *buff = eth->rx_buff + (idx * ETH_RX_BUF_SIZE_ALIGN) +
                 sizeof(uint32_t); // first 4 bytes used for packet length
 }
 

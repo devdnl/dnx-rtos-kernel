@@ -47,6 +47,11 @@ extern "C" {
 ==============================================================================*/
 #define _PROCESS_EXIT_FLAG(tid) (1 << (tid))
 
+/* exit flag of each thread is a bit of FreeRTOS event group (24 usable bits) */
+#if __OS_PROCESS_MAX_THREADS__ > 24
+#error "__OS_PROCESS_MAX_THREADS__ cannot be greater than 24."
+#endif
+
 /** Exit status of killed process (POSIX shell: 128 + SIGKILL), the same as PROCESS_STATUS_KILLED in libc. */
 #define _PROCESS_STATUS_KILLED 137
 
