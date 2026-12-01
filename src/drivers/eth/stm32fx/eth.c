@@ -88,6 +88,7 @@ struct eth {
         u8_t major;
         u8_t minor;
         ksem_t *rx_semaphore;
+        ksem_t *tx_semaphore;
         kmtx_t *mutex;
         ETH_DMADescTypeDef *DMA_rx_desc;
         ETH_DMADescTypeDef *DMA_tx_desc;
@@ -183,6 +184,10 @@ API_MOD_INIT(ETH, void **device_handle, u8_t major, u8_t minor, const char *conf
 
                 err = sys_semaphore_create(__ETH_RXBUFNB__, 0, &hdl->rx_semaphore);
                 if (!err) {
+                        err = sys_semaphore_create(1, 0, &hdl->tx_semaphore);
+                }
+
+                if (!err) {
 
                         err = sys_mutex_create(KMTX_TYPE_NORMAL, &hdl->mutex);
                         if (!err) {
@@ -217,6 +222,10 @@ API_MOD_INIT(ETH, void **device_handle, u8_t major, u8_t minor, const char *conf
                 } else {
                         if (hdl->rx_semaphore) {
                                 sys_semaphore_destroy(hdl->rx_semaphore);
+                        }
+
+                        if (hdl->tx_semaphore) {
+                                sys_semaphore_destroy(hdl->tx_semaphore);
                         }
 
                         if (hdl->mutex) {
@@ -261,6 +270,7 @@ API_MOD_RELEASE(ETH, void *device_handle)
 
                         sys_mutex_destroy(mtx);
                         sys_semaphore_destroy(hdl->rx_semaphore);
+                        sys_semaphore_destroy(hdl->tx_semaphore);
                         sys_free(&device_handle);
                         eth = NULL;
                 }
@@ -538,6 +548,8 @@ static int eth_start(struct eth *hdl)
 
                                         err = HAL_ETH_Start(&hdl->eth);
                                         if (!err) {
+                                                /* HAL enables only the receive interrupt */
+                                                __HAL_ETH_DMA_ENABLE_IT(&hdl->eth, ETH_DMA_IT_NIS | ETH_DMA_IT_T);
                                                 hdl->run = true;
                                         }
                                 }
@@ -757,7 +769,8 @@ static int packet_send(struct eth *hdl, const ETHIF_packet_t *pkt)
                                         break;
                                 }
 
-                                sys_sleep_ms(10);
+                                /* signalled when a frame is sent */
+                                sys_semaphore_wait(hdl->tx_semaphore, 10);
                                 continue;
                         }
 
@@ -768,8 +781,8 @@ static int packet_send(struct eth *hdl, const ETHIF_packet_t *pkt)
 
                         /* hardware must not touch payload of fragmented datagram */
                         MODIFY_REG(DmaTxDesc->Status, ETH_DMATXDESC_CIC,
-                                   fragment ? ETH_DMATXDESC_CHECKSUMIPV4HEADER
-                                            : ETH_DMATXDESC_CHECKSUMTCPUDPICMPFULL);
+                                   ETH_DMATXDESC_IC | (fragment ? ETH_DMATXDESC_CHECKSUMIPV4HEADER
+                                                                : ETH_DMATXDESC_CHECKSUMTCPUDPICMPFULL));
                         sys_dcache_clean((uint32_t *)DmaTxDesc, sizeof(ETH_DMADescTypeDef));
 
                         sys_dcache_clean((uint32_t *)buffer, pkt->length);
@@ -1200,8 +1213,17 @@ static void update_dropped_rx_frames(struct eth *hdl)
 //==============================================================================
 void ETH_IRQHandler(void)
 {
+        bool tx_woken = false;
+        eth->irq_yield = false;
+
+        /* HAL handler does not service transmit if a frame is received at the same time */
+        if (__HAL_ETH_DMA_GET_FLAG(&eth->eth, ETH_DMA_FLAG_T)) {
+                __HAL_ETH_DMA_CLEAR_IT(&eth->eth, ETH_DMA_IT_T);
+                sys_semaphore_signal_from_ISR(eth->tx_semaphore, &tx_woken);
+        }
+
         HAL_ETH_IRQHandler(&eth->eth);
-        sys_thread_yield_from_ISR(eth->irq_yield);
+        sys_thread_yield_from_ISR(eth->irq_yield || tx_woken);
 }
 
 //==============================================================================
