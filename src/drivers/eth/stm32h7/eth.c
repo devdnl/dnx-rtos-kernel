@@ -655,6 +655,12 @@ static void clear_packet_checksum(uint8_t *pkt)
         ip[10] = 0;
         ip[11] = 0;
 
+        // fragmented datagram: hardware does not insert L4 checksum (calculated by
+        // software), next fragments contain only payload (MF flag or fragment offset)
+        if ((ip[6] & 0x3F) || ip[7]) {
+                return;
+        }
+
         uint32_t ip_len = (ip[0] & 0x0F) * 4;
 
         uint8_t *l4 = ip + ip_len;
