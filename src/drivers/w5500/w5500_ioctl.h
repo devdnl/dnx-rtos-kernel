@@ -43,7 +43,7 @@ Major number selects chip, minor number must be 0.
 
 \subsection drv-w5500-ddesc-init Driver initialization
 @code
-driver_init("W5500", 0, 0, "/dev/eth0");
+driver_init("W5500", 0, 0, "/dev/eth0", NULL);
 @endcode
 
 \subsection drv-w5500-ddesc-release Driver release
@@ -60,15 +60,23 @@ by version register (ENODEV: no chip) at start.
 \subsection drv-w5500-ddesc-cfgstr Configuration string
 Configuration string (@ref IOCTL_W5500__CONFIGURE_STR, program `modprobe -c`) is
 a list of `key=value` pairs separated by commas, values are described in @ref
-IOCTL_DEVICE__CONFIGURE_STR. All keys are set by each configuration (not given:
-value of column Omitted). Configuration is possible only when interface is
-stopped (EBUSY).
+IOCTL_DEVICE__CONFIGURE_STR. Keys of chip are set by each configuration (not
+given: value of column Omitted), configuration of chip is possible only when
+interface is stopped (EBUSY). Keys of Ethernet interface (@ref
+IOCTL_ETHIF__CONFIGURE) not given keep current values, string with only these
+keys (without keys of chip) does not change configuration of chip (spi_path is
+not required).
+Interface is configured when MAC address is not zero.
 
-| Key          | Value  | Omitted  | Description |
-|--------------|--------|----------|-------------|
-| `spi_path`   | path   | required | SPI device file of the chip (used at IOCTL_ETHIF__START) |
-| `reset_port` | number | not used | GPIO port index of RSTn pin (hardware reset at start), used with reset_pin |
-| `reset_pin`  | number | not used | GPIO pin index of RSTn pin |
+| Key          | Value               | Omitted     | Description |
+|--------------|---------------------|-------------|-------------|
+| `spi_path`   | path                | required    | SPI device file of the chip (used at IOCTL_ETHIF__START) |
+| `reset_port` | number              | not used    | GPIO port index of RSTn pin (hardware reset at start), used with reset_pin |
+| `reset_pin`  | number              | not used    | GPIO pin index of RSTn pin |
+| `mac`        | `xx:xx:xx:xx:xx:xx` | not changed | MAC address (hexadecimal bytes), e.g. 02:00:00:00:00:01 |
+| `speed`      | `10`, `100`         | not changed | interface speed [Mbps] |
+| `duplex`     | `half`, `full`      | not changed | duplex mode |
+| `autoneg`    | bool                | not changed | auto negotiation |
 
 @code
 modprobe -i W5500 0 0 /dev/eth0 -c spi_path=/dev/spi-eth,reset_port=1,reset_pin=10

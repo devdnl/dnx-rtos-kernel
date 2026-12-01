@@ -46,7 +46,10 @@ edit the version in source files.
 - `src/cpu/<arch>/` — CPU ports: startup, CPU control, vendor headers.
   `src/cpu/lib/CMSIS` is third party.
 - `src/drivers/<name>/` — drivers. Each has `<name>_ioctl.h`, a `Makefile` and
-  per-arch subdirectories (`noarch/`, `stm32f4/`, `stm32fx/`, …).
+  per-arch subdirectories (`noarch/`, `stm32f4/`, `stm32fx/`, …). Drivers with a
+  common part (`uart`, `spi`, `i2c`, `sdmmc`: `<name>.c` + `<name>.h`) keep
+  only the low level driver `<arch>/<name>_lld.c` per architecture (`posix/`
+  for the simulator).
   `src/drivers/adddriver.sh` is the build-time driver registration generator.
 - `src/fs/<name>/` — file systems (ramfs, procfs, romfs, fatfs, ext4fs, eefs,
   flatfs, appsetfs) plus `vfs.c`, `pipe.c`, `fsctrl.c`. `src/fs/addfs.sh` is the
@@ -112,6 +115,15 @@ of `<drv>_ioctl.h`, and that the table has no other keys; `tools/tests.sh` runs
 it first. A driver with `IOCTL_<DRV>__CONFIGURE_STR` must have the table
 (columns Key, Value, Omitted, Description; value notation and syntax in
 `IOCTL_DEVICE__CONFIGURE_STR`).
+
+The `config` argument of `API_MOD_INIT()` is the same configuration string
+(`const char *`, NULL: not given; `driver_init()` of libc, `modprobe -i ... -c`,
+`drv_instance_init()`), never a binary structure. A driver with
+`IOCTL_<DRV>__CONFIGURE_STR` parses it in one function `configure_str()` called
+by the ioctl request and by `API_MOD_INIT()` (the instance is configured before
+its node is created and is released on error). Structures that cannot be a
+string (pointers to commands, e.g. QSPI) are set only by
+`IOCTL_<DRV>__CONFIGURE`.
 
 `tools/tests.sh` builds the kernel for every configuration in
 `tools/test_bsp/` (stm32f1, stm32f3, stm32f4, stm32f7, stm32h7, rpcm0 and
@@ -436,9 +448,12 @@ repositories, so the interface between them must stay consistent:
   syscalls at the end of both lists and update both sides together. Never
   reorder or remove entries without being asked.
 - **ioctl headers** (`<driver>_ioctl.h`, `drivers/ioctl_macros.h`,
-  `drivers/class/`, `gpio_flags.h`) are exported to `build/ioctl/` and used by
-  user-space programs. Changing request numbers or structures breaks existing
-  programs.
+  `src/include/drivers/class/`, `gpio_flags.h`) are exported to `build/ioctl/`
+  and used by user-space programs. Changing request numbers or structures
+  breaks existing programs. `src/include/drivers/class/` holds only the public
+  API of driver classes (requests and types); code shared by drivers of a class
+  goes to `src/drivers/class/<class>/` (not exported, e.g. configuration string
+  keys of ETHIF), code of one driver stays in its directory (e.g. MBR of PART).
 - **Appset table format** (`_program_table_desc_t`, magic value in
   `process.c`) is shared with the appset build. In the POSIX simulator the
   main table is `_program_table_desc` and the workspace may link more appsets

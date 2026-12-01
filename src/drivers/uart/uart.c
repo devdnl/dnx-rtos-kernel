@@ -45,6 +45,7 @@
 /*==============================================================================
   Local function prototypes
 ==============================================================================*/
+static int configure_str(struct UART_mem *hdl, const char *str);
 
 /*==============================================================================
   Local object definitions
@@ -185,12 +186,12 @@ _Static_assert(ARRAY_SIZE(TX_BUF_LEN) >= _UART_COUNT, "missing __UART_MAJOR<n>_T
  * @param[out]          **device_handle        device allocated memory
  * @param[in ]            major                major device number
  * @param[in ]            minor                minor device number
- * @param[in ]            config               optional module configuration
+ * @param[in ]            config               configuration string (NULL: not given)
  *
  * @return One of errno value (errno.h)
  */
 //==============================================================================
-API_MOD_INIT(UART, void **device_handle, u8_t major, u8_t minor, const void *config)
+API_MOD_INIT(UART, void **device_handle, u8_t major, u8_t minor, const char *config)
 {
         if (major >= _UART_COUNT || minor != 0) {
                 return ENODEV;
@@ -217,12 +218,14 @@ API_MOD_INIT(UART, void **device_handle, u8_t major, u8_t minor, const void *con
                 err = _UART_LLD__turn_on(hdl);
                 if (!err) {
                         hdl->config = UART_DEFAULT_CONFIG;
+                        _UART_LLD__configure(hdl, &hdl->config);
 
                         if (config) {
-                                hdl->config.basic = *cast(struct UART_config *, config);
+                                err = configure_str(hdl, config);
+                                if (err) {
+                                        _UART_LLD__turn_off(hdl);
+                                }
                         }
-
-                        _UART_LLD__configure(hdl, &hdl->config);
                 }
 
         finish:
@@ -406,43 +409,9 @@ API_MOD_IOCTL(UART, void *device_handle, int request, void *arg)
                         err = _UART_LLD__configure(hdl, &hdl->config);
                         break;
 
-                case IOCTL_UART__CONFIGURE_STR: {
-                        static const char *const MODE[] = {"normal", "lin", "rs485"};
-                        static const char *const PARITY[] = {"off", "odd", "even"};
-                        static const char *const STOP_BITS[] = {"1", "2"};
-
-                        struct UART_config cfg = hdl->config.basic;
-                        int mode = sys_opt_get_enum(arg, "mode", MODE, ARRAY_SIZE(MODE), cfg.mode);
-                        int parity = sys_opt_get_enum(arg, "parity", PARITY, ARRAY_SIZE(PARITY), cfg.parity);
-                        int stop = sys_opt_get_enum(arg, "stop_bits", STOP_BITS, ARRAY_SIZE(STOP_BITS), cfg.stop_bits);
-                        cfg.tx_enable = sys_opt_get_bool(arg, "tx_enable", cfg.tx_enable);
-                        cfg.rx_enable = sys_opt_get_bool(arg, "rx_enable", cfg.rx_enable);
-                        cfg.baud = sys_opt_get_int(arg, "baud", cfg.baud);
-                        cfg.features = sys_opt_get_int(arg, "features", cfg.features);
-
-                        int single_wire = sys_opt_get_bool(arg, "single_wire", -1);
-                        if (single_wire >= 0) {
-                                cfg.features = single_wire ? (cfg.features | UART_FEATURE__SINGLE_WIRE)
-                                                           : (cfg.features & ~UART_FEATURE__SINGLE_WIRE);
-                        }
-
-                        int hw_flow = sys_opt_get_bool(arg, "hw_flow_ctrl", -1);
-                        if (hw_flow >= 0) {
-                                cfg.features = hw_flow ? (cfg.features | UART_FEATURE__HARDWARE_FLOW_CTRL)
-                                                       : (cfg.features & ~UART_FEATURE__HARDWARE_FLOW_CTRL);
-                        }
-
-                        if ((mode < 0) || (parity < 0) || (stop < 0) || (cfg.baud == 0)) {
-                                err = EINVAL;
-                        } else {
-                                cfg.mode = mode;
-                                cfg.parity = parity;
-                                cfg.stop_bits = stop;
-                                hdl->config.basic = cfg;
-                                err = _UART_LLD__configure(hdl, &hdl->config);
-                        }
+                case IOCTL_UART__CONFIGURE_STR:
+                        err = configure_str(hdl, arg);
                         break;
-                }
 
                 case IOCTL_UART__GET_CONFIGURATION:
                         *cast(struct UART_config *, arg) = hdl->config.basic;
@@ -538,6 +507,67 @@ void _UART_set_DE_pin(struct UART_mem *hdl, bool enable)
         } else {
                 _GPIO_DDI_clear_pin(hdl->config.RS485_DE_pin.port_idx, hdl->config.RS485_DE_pin.pin_idx);
         }
+}
+
+//==============================================================================
+/**
+ * @brief  Function configures device by configuration string.
+ *
+ * @param  hdl          device handle
+ * @param  str          configuration string (IOCTL_UART__CONFIGURE_STR)
+ *
+ * @return One of errno value.
+ */
+//==============================================================================
+static int configure_str(struct UART_mem *hdl, const char *str)
+{
+        int err = EINVAL;
+
+        static const char *const MODE[] = {"normal", "lin", "rs485"};
+        static const char *const PARITY[] = {"off", "odd", "even"};
+        static const char *const STOP_BITS[] = {"1", "2"};
+        static const char *const LIN_BREAK[] = {"10", "11"};
+
+        struct UART_config cfg = hdl->config.basic;
+        int lin_break = sys_opt_get_enum(str, "lin_break", LIN_BREAK, ARRAY_SIZE(LIN_BREAK),
+                hdl->config.LIN_break_bits);
+        int de_port = sys_opt_get_int(str, "de_port", hdl->config.RS485_DE_pin.port_idx);
+        int de_pin = sys_opt_get_int(str, "de_pin", hdl->config.RS485_DE_pin.pin_idx);
+        int mode = sys_opt_get_enum(str, "mode", MODE, ARRAY_SIZE(MODE), cfg.mode);
+        int parity = sys_opt_get_enum(str, "parity", PARITY, ARRAY_SIZE(PARITY), cfg.parity);
+        int stop = sys_opt_get_enum(str, "stop_bits", STOP_BITS, ARRAY_SIZE(STOP_BITS), cfg.stop_bits);
+        cfg.tx_enable = sys_opt_get_bool(str, "tx_enable", cfg.tx_enable);
+        cfg.rx_enable = sys_opt_get_bool(str, "rx_enable", cfg.rx_enable);
+        cfg.baud = sys_opt_get_int(str, "baud", cfg.baud);
+        cfg.features = sys_opt_get_int(str, "features", cfg.features);
+
+        int single_wire = sys_opt_get_bool(str, "single_wire", -1);
+        if (single_wire >= 0) {
+                cfg.features = single_wire ? (cfg.features | UART_FEATURE__SINGLE_WIRE)
+                                           : (cfg.features & ~UART_FEATURE__SINGLE_WIRE);
+        }
+
+        int hw_flow = sys_opt_get_bool(str, "hw_flow_ctrl", -1);
+        if (hw_flow >= 0) {
+                cfg.features = hw_flow ? (cfg.features | UART_FEATURE__HARDWARE_FLOW_CTRL)
+                                       : (cfg.features & ~UART_FEATURE__HARDWARE_FLOW_CTRL);
+        }
+
+        if ((mode < 0) || (parity < 0) || (stop < 0) || (lin_break < 0) || (cfg.baud == 0) || (de_port < 0) ||
+                (de_port > UINT8_MAX) || (de_pin < 0) || (de_pin > UINT8_MAX)) {
+                err = EINVAL;
+        } else {
+                cfg.mode = mode;
+                cfg.parity = parity;
+                cfg.stop_bits = stop;
+                hdl->config.basic = cfg;
+                hdl->config.LIN_break_bits = lin_break;
+                hdl->config.RS485_DE_pin.port_idx = de_port;
+                hdl->config.RS485_DE_pin.pin_idx = de_pin;
+                err = _UART_LLD__configure(hdl, &hdl->config);
+        }
+
+        return err;
 }
 
 /*==============================================================================

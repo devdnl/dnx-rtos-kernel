@@ -93,6 +93,7 @@ static int command(NORFLASH_t *hdl, u8_t op, u32_t addr, u8_t addr_bytes, u8_t d
 static int write_enable(NORFLASH_t *hdl);
 static int wait_ready(NORFLASH_t *hdl, u32_t timeout_ms);
 static int write_sector(NORFLASH_t *hdl, u32_t base, u32_t off, const u8_t *src, u32_t n);
+static int configure_str(NORFLASH_t *hdl, const char *str);
 
 /*==============================================================================
   Local object
@@ -109,11 +110,11 @@ MODULE_NAME(NORFLASH);
  * @param[out]          **device_handle        device allocated memory
  * @param[in ]            major                major device number
  * @param[in ]            minor                minor device number
- * @param[in ]            config               optional module configuration
+ * @param[in ]            config               configuration string (NULL: not given)
  * @return One of errno value (errno.h).
  */
 //==============================================================================
-API_MOD_INIT(NORFLASH, void **device_handle, u8_t major, u8_t minor, const void *config)
+API_MOD_INIT(NORFLASH, void **device_handle, u8_t major, u8_t minor, const char *config)
 {
         if (minor != 0) {
                 return ENODEV;
@@ -128,7 +129,7 @@ API_MOD_INIT(NORFLASH, void **device_handle, u8_t major, u8_t minor, const void 
                 err = sys_mutex_create(KMTX_TYPE_RECURSIVE, &hdl->mtx);
 
                 if (!err && config) {
-                        err = configure(hdl, config);
+                        err = configure_str(hdl, config);
                 }
 
                 if (err) {
@@ -313,19 +314,9 @@ API_MOD_IOCTL(NORFLASH, void *device_handle, int request, void *arg)
                 err = configure(hdl, arg);
                 break;
 
-        case IOCTL_NORFLASH__CONFIGURE_STR: {
-                static const char *const IFACE[] = {"spi", "qspi"};
-                char path[64];
-
-                NORFLASH_config_t cfg;
-                cfg.path = sys_opt_get_str_copy(arg, "path", path, sizeof(path)) ? path : NULL;
-                cfg.interface = sys_opt_get_enum(arg, "interface", IFACE, ARRAY_SIZE(IFACE), 0);
-                cfg.size = sys_opt_get_int(arg, "size", 0);
-                cfg.unprotect = sys_opt_get_bool(arg, "unprotect", false);
-
-                err = (cast(int, cfg.interface) < 0) ? EINVAL : configure(hdl, &cfg);
+        case IOCTL_NORFLASH__CONFIGURE_STR:
+                err = configure_str(hdl, arg);
                 break;
-        }
 
         case IOCTL_NORFLASH__GET_INFO:
                 err = sys_mutex_lock(hdl->mtx, _WAIT_FOREVER_MS);
@@ -820,6 +811,34 @@ static int write_sector(NORFLASH_t *hdl, u32_t base, u32_t off, const u8_t *src,
                         err = EIO;
                 }
         }
+
+        return err;
+}
+
+//==============================================================================
+/**
+ * @brief  Function configures device by configuration string.
+ *
+ * @param  hdl          device handle
+ * @param  str          configuration string (IOCTL_NORFLASH__CONFIGURE_STR)
+ *
+ * @return One of errno value.
+ */
+//==============================================================================
+static int configure_str(NORFLASH_t *hdl, const char *str)
+{
+        int err = EINVAL;
+
+        static const char *const IFACE[] = {"spi", "qspi"};
+        char path[64];
+
+        NORFLASH_config_t cfg;
+        cfg.path = sys_opt_get_str_copy(str, "path", path, sizeof(path)) ? path : NULL;
+        cfg.interface = sys_opt_get_enum(str, "interface", IFACE, ARRAY_SIZE(IFACE), 0);
+        cfg.size = sys_opt_get_int(str, "size", 0);
+        cfg.unprotect = sys_opt_get_bool(str, "unprotect", false);
+
+        err = (cast(int, cfg.interface) < 0) ? EINVAL : configure(hdl, &cfg);
 
         return err;
 }

@@ -277,12 +277,12 @@ int drv_module_get_instance(const char *module_name, u8_t major, u8_t minor, voi
  * @param major                 major number
  * @param minor                 minor number
  * @param node                  node path (NULL: no node)
- * @param config                instance configuration
+ * @param config                configuration string (NULL: not used)
  *
  * @return One of @ref errno value.
  */
 //==============================================================================
-int drv_module_instance_init(const char *module_name, u8_t major, u8_t minor, const char *node, const void *config)
+int drv_module_instance_init(const char *module_name, u8_t major, u8_t minor, const char *node, const char *config)
 {
         return _driver_init(module_name, major, minor, node, config, NULL);
 }

@@ -61,6 +61,7 @@ typedef struct {
 ==============================================================================*/
 static int configure(I2CEE_t *hdl, const I2CEE_config_t *cfg);
 static int i2c_access(I2CEE_t *hdl, u32_t addr, bool write, void *buf, size_t count, size_t *n);
+static int configure_str(I2CEE_t *hdl, const char *str);
 
 /*==============================================================================
   Local objects
@@ -86,12 +87,12 @@ MODULE_NAME(I2CEE);
  * @param[out]          **device_handle        device allocated memory
  * @param[in ]            major                major device number
  * @param[in ]            minor                minor device number
- * @param[in ]            config               optional module configuration
+ * @param[in ]            config               configuration string (NULL: not given)
  *
  * @return One of errno value (errno.h)
  */
 //==============================================================================
-API_MOD_INIT(I2CEE, void **device_handle, u8_t major, u8_t minor, const void *config)
+API_MOD_INIT(I2CEE, void **device_handle, u8_t major, u8_t minor, const char *config)
 {
         UNUSED_ARG1(major);
 
@@ -121,7 +122,7 @@ API_MOD_INIT(I2CEE, void **device_handle, u8_t major, u8_t minor, const void *co
                 }
 
                 if (!err && config) {
-                        err = configure(hdl, config);
+                        err = configure_str(hdl, config);
                 }
 
                 if (!err) {
@@ -325,25 +326,10 @@ API_MOD_IOCTL(I2CEE, void *device_handle, int request, void *arg)
         int err = EINVAL;
 
         if (arg) {
-                char pathbuf[32];
-                I2CEE_config_t cfg;
-
                 switch (request) {
-                case IOCTL_I2CEE__CONFIGURE_STR: {
-
-                        size_t pathlen = sys_opt_get_str_copy(arg, "i2c_path", pathbuf, sizeof(pathbuf));
-                        cfg.i2c_path = pathbuf;
-                        cfg.memory_size = sys_opt_get_int(arg, "memory_size", 0);
-                        cfg.page_prog_time_ms = sys_opt_get_int(arg, "page_prog_time_ms", 0);
-                        cfg.page_size = sys_opt_get_int(arg, "page_size", 0);
-
-                        if (pathlen == 0 || cfg.page_size == 0 || cfg.memory_size == 0) {
-                                err = EINVAL;
-                        } else {
-                                err = configure(hdl, &cfg);
-                        }
+                case IOCTL_I2CEE__CONFIGURE_STR:
+                        err = configure_str(hdl, arg);
                         break;
-                }
 
                 case IOCTL_I2CEE__CONFIGURE: {
                         err = configure(hdl, arg);
@@ -472,6 +458,37 @@ static int i2c_access(I2CEE_t *hdl, u32_t addr, bool write, void *buf, size_t co
                 } else {
                         break;
                 }
+        }
+
+        return err;
+}
+
+//==============================================================================
+/**
+ * @brief  Function configures device by configuration string.
+ *
+ * @param  hdl          device handle
+ * @param  str          configuration string (IOCTL_I2CEE__CONFIGURE_STR)
+ *
+ * @return One of errno value.
+ */
+//==============================================================================
+static int configure_str(I2CEE_t *hdl, const char *str)
+{
+        int err = EINVAL;
+
+        char pathbuf[32];
+        I2CEE_config_t cfg;
+        size_t pathlen = sys_opt_get_str_copy(str, "i2c_path", pathbuf, sizeof(pathbuf));
+        cfg.i2c_path = pathbuf;
+        cfg.memory_size = sys_opt_get_int(str, "memory_size", 0);
+        cfg.page_prog_time_ms = sys_opt_get_int(str, "page_prog_time_ms", 0);
+        cfg.page_size = sys_opt_get_int(str, "page_size", 0);
+
+        if (pathlen == 0 || cfg.page_size == 0 || cfg.memory_size == 0) {
+                err = EINVAL;
+        } else {
+                err = configure(hdl, &cfg);
         }
 
         return err;

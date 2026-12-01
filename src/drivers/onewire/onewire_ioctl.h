@@ -49,7 +49,7 @@ Major number is a bus number, minor number must be 0.
 
 \subsection drv-onewire-ddesc-init Driver initialization
 @code
-driver_init("ONEWIRE", 0, 0, "/dev/ow0");
+driver_init("ONEWIRE", 0, 0, "/dev/ow0", NULL);
 @endcode
 
 \subsection drv-onewire-ddesc-release Driver release

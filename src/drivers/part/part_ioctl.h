@@ -63,11 +63,11 @@ To initialize driver the following code can be used:
 
 @code
 // /dev/sd0 (whole card), /dev/sd0p1, /dev/sd0p2, ..., /dev/sd0-data, ...
-driver_init2("PART", 0, 0, "/dev/sd0", &(const PART_config_t){.path = "/dev/sdmmc0", .nodes = "/dev/sd0"});
+driver_init("PART", 0, 0, "/dev/sd0", "path=/dev/sdmmc0,nodes=/dev/sd0");
 @endcode
 @code
 // partition with name "data" of GPT disk
-driver_init2("PART", 1, 0, "/dev/data", &(const PART_config_t){.path = "/dev/sdmmc0", .label = "data"});
+driver_init("PART", 1, 0, "/dev/data", "path=/dev/sdmmc0,label=data");
 @endcode
 
 \subsection drv-part-ddesc-release Driver release
@@ -140,7 +140,7 @@ extern "C" {
 
     //...
 
-    driver_init("PART", 0, 0, "/dev/ee0p1");
+    driver_init("PART", 0, 0, "/dev/ee0p1", NULL);
     f = fopen("/dev/ee0p1", "r+");
     if (f) {
             static const PART_config_t cfg = {
@@ -153,7 +153,7 @@ extern "C" {
             fclose(f);
     }
 
-    driver_init("PART", 1, 0, "/dev/ee0p2");
+    driver_init("PART", 1, 0, "/dev/ee0p2", NULL);
     f = fopen("/dev/ee0p2", "r+");
     if (f) {
             static const PART_config_t cfg = {

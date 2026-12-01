@@ -55,6 +55,7 @@ typedef struct {
 static int configure(SPIEE_t *hdl, const SPIEE_config_t *cfg);
 static void get_address(SPIEE_t *hdl, u32_t pos, u8_t addr[4]);
 static int wait_for_write_finish(SPIEE_t *hdl);
+static int configure_str(SPIEE_t *hdl, const char *str);
 
 /*==============================================================================
   Local object
@@ -81,12 +82,12 @@ static const u8_t EECMD_RDSR = 0x05;
  * @param[out]          **device_handle        device allocated memory
  * @param[in ]            major                major device number
  * @param[in ]            minor                minor device number
- * @param[in ]            config               optional module configuration
+ * @param[in ]            config               configuration string (NULL: not given)
  *
  * @return One of errno value (errno.h).
  */
 //==============================================================================
-API_MOD_INIT(SPIEE, void **device_handle, u8_t major, u8_t minor, const void *config)
+API_MOD_INIT(SPIEE, void **device_handle, u8_t major, u8_t minor, const char *config)
 {
         UNUSED_ARG1(major);
 
@@ -104,7 +105,7 @@ API_MOD_INIT(SPIEE, void **device_handle, u8_t major, u8_t minor, const void *co
                 err = sys_mutex_create(KMTX_TYPE_RECURSIVE, &hdl->mtx);
 
                 if (!err && config) {
-                        err = configure(hdl, config);
+                        err = configure_str(hdl, config);
                 }
 
                 if (err) {
@@ -351,27 +352,10 @@ API_MOD_IOCTL(SPIEE, void *device_handle, int request, void *arg)
         int err = EINVAL;
 
         if (arg) {
-                char pathbuf[64];
-                SPIEE_config_t cfg;
-
                 switch (request) {
-                case IOCTL_SPIEE__CONFIGURE_STR: {
-
-                        size_t pathlen = sys_opt_get_str_copy(arg, "spi_path", pathbuf, sizeof(pathbuf));
-                        cfg.spi_path = pathbuf;
-                        cfg.memory_size = sys_opt_get_int(arg, "memory_size", 0);
-                        cfg.page_size = sys_opt_get_int(arg, "page_size", 0);
-                        cfg.address_size = sys_opt_get_int(arg, "address_size", 0);
-                        cfg.timeout_ms = sys_opt_get_int(arg, "timeout_ms", 1000);
-
-                        if ((pathlen == 0) or (cfg.page_size == 0) or (cfg.memory_size == 0) or
-                                (cfg.address_size == 0) or (cfg.timeout_ms == 0)) {
-                                err = EINVAL;
-                        } else {
-                                err = configure(hdl, &cfg);
-                        }
+                case IOCTL_SPIEE__CONFIGURE_STR:
+                        err = configure_str(hdl, arg);
                         break;
-                }
 
                 case IOCTL_SPIEE__CONFIGURE: {
                         err = configure(hdl, arg);
@@ -543,6 +527,39 @@ static int wait_for_write_finish(SPIEE_t *hdl)
         dev_dbg(hdl, "write operation timeout");
 
         return ETIME;
+}
+
+//==============================================================================
+/**
+ * @brief  Function configures device by configuration string.
+ *
+ * @param  hdl          device handle
+ * @param  str          configuration string (IOCTL_SPIEE__CONFIGURE_STR)
+ *
+ * @return One of errno value.
+ */
+//==============================================================================
+static int configure_str(SPIEE_t *hdl, const char *str)
+{
+        int err = EINVAL;
+
+        char pathbuf[64];
+        SPIEE_config_t cfg;
+        size_t pathlen = sys_opt_get_str_copy(str, "spi_path", pathbuf, sizeof(pathbuf));
+        cfg.spi_path = pathbuf;
+        cfg.memory_size = sys_opt_get_int(str, "memory_size", 0);
+        cfg.page_size = sys_opt_get_int(str, "page_size", 0);
+        cfg.address_size = sys_opt_get_int(str, "address_size", 0);
+        cfg.timeout_ms = sys_opt_get_int(str, "timeout_ms", 1000);
+
+        if ((pathlen == 0) or (cfg.page_size == 0) or (cfg.memory_size == 0) or (cfg.address_size == 0) or
+                (cfg.timeout_ms == 0)) {
+                err = EINVAL;
+        } else {
+                err = configure(hdl, &cfg);
+        }
+
+        return err;
 }
 
 /*==============================================================================

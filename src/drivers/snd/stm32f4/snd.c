@@ -94,6 +94,7 @@ typedef struct {
 static int configure(SND_t *hdl, const SND_config_t *config);
 static int DMA_start(SND_t *hdl, const buf_t *buf);
 static bool DMA_next(DMA_Stream_TypeDef *stream, u8_t SR, void *arg);
+static int configure_str(SND_t *hdl, const char *str);
 
 /*==============================================================================
   Local object
@@ -154,15 +155,13 @@ static const struct SAI_info SAI_INFO[SAI_PERIPHERALS] = {
  * @param[out]          **device_handle        device allocated memory
  * @param[in ]            major                major device number
  * @param[in ]            minor                minor device number
- * @param[in ]            config               optional module configuration
+ * @param[in ]            config               configuration string (NULL: not given)
  *
  * @return One of errno value (errno.h).
  */
 //==============================================================================
-API_MOD_INIT(SND, void **device_handle, u8_t major, u8_t minor, const void *config)
+API_MOD_INIT(SND, void **device_handle, u8_t major, u8_t minor, const char *config)
 {
-        UNUSED_ARG1(config);
-
         int err = EFAULT;
 
         if (major < SAI_PERIPHERALS && minor < SAI_BLOCKS) {
@@ -195,6 +194,10 @@ API_MOD_INIT(SND, void **device_handle, u8_t major, u8_t minor, const void *conf
 
                         if (!err) {
                                 err = sys_semaphore_create(1, 0, &hdl->sem);
+                        }
+
+                        if (!err && config) {
+                                err = configure_str(hdl, config);
                         }
 
                         // release resources on error
@@ -358,43 +361,9 @@ API_MOD_IOCTL(SND, void *device_handle, int request, void *arg)
         int err = EBADRQC;
 
         switch (request) {
-        case IOCTL_SND__CONFIGURE_STR: {
-                static const char *const CHANNELS[] = {
-                        [SND_CHANNELS__MONO] = "mono",
-                        [SND_CHANNELS__STEREO] = "stereo",
-                };
-                static const char *const SAMPLE_RATE[] = {
-                        [SND_SAMPLE_RATE__44100] = "44100",
-                        [SND_SAMPLE_RATE__22050] = "22050",
-                        [SND_SAMPLE_RATE__11025] = "11025",
-                };
-                static const char *const BITS[] = {
-                        [SND_BITS_PER_SAMPLE__8] = "8",
-                        [SND_BITS_PER_SAMPLE__16] = "16",
-                        [SND_BITS_PER_SAMPLE__32] = "32",
-                };
-
-                if (arg) {
-                        SND_config_t conf = hdl->conf;
-                        int ch = sys_opt_get_enum(arg, "channels", CHANNELS, ARRAY_SIZE(CHANNELS), conf.channels);
-                        int sr = sys_opt_get_enum(arg, "sample_rate", SAMPLE_RATE, ARRAY_SIZE(SAMPLE_RATE),
-                                conf.sample_rate);
-                        int bps = sys_opt_get_enum(arg, "bits_per_sample", BITS, ARRAY_SIZE(BITS),
-                                conf.bits_per_sample);
-
-                        if ((ch < 0) || (sr < 0) || (bps < 0)) {
-                                err = EINVAL;
-                        } else {
-                                conf.channels = ch;
-                                conf.sample_rate = sr;
-                                conf.bits_per_sample = bps;
-                                err = configure(hdl, &conf);
-                        }
-                } else {
-                        err = EINVAL;
-                }
+        case IOCTL_SND__CONFIGURE_STR:
+                err = configure_str(hdl, arg);
                 break;
-        }
 
         case IOCTL_SND__SET_CONFIGURATION: {
                 const SND_config_t *conf = cast(const SND_config_t *, arg);
@@ -607,6 +576,54 @@ static bool DMA_next(DMA_Stream_TypeDef *stream, u8_t SR, void *arg)
         }
 
         return yield;
+}
+
+//==============================================================================
+/**
+ * @brief  Function configures device by configuration string.
+ *
+ * @param  hdl          device handle
+ * @param  str          configuration string (IOCTL_SND__CONFIGURE_STR)
+ *
+ * @return One of errno value.
+ */
+//==============================================================================
+static int configure_str(SND_t *hdl, const char *str)
+{
+        int err = EINVAL;
+
+        static const char *const CHANNELS[] = {
+                [SND_CHANNELS__MONO] = "mono",
+                [SND_CHANNELS__STEREO] = "stereo",
+        };
+        static const char *const SAMPLE_RATE[] = {
+                [SND_SAMPLE_RATE__44100] = "44100",
+                [SND_SAMPLE_RATE__22050] = "22050",
+                [SND_SAMPLE_RATE__11025] = "11025",
+        };
+        static const char *const BITS[] = {
+                [SND_BITS_PER_SAMPLE__8] = "8",
+                [SND_BITS_PER_SAMPLE__16] = "16",
+                [SND_BITS_PER_SAMPLE__32] = "32",
+        };
+
+        if (str) {
+                SND_config_t conf = hdl->conf;
+                int ch = sys_opt_get_enum(str, "channels", CHANNELS, ARRAY_SIZE(CHANNELS), conf.channels);
+                int sr = sys_opt_get_enum(str, "sample_rate", SAMPLE_RATE, ARRAY_SIZE(SAMPLE_RATE), conf.sample_rate);
+                int bps = sys_opt_get_enum(str, "bits_per_sample", BITS, ARRAY_SIZE(BITS), conf.bits_per_sample);
+
+                if ((ch < 0) || (sr < 0) || (bps < 0)) {
+                        err = EINVAL;
+                } else {
+                        conf.channels = ch;
+                        conf.sample_rate = sr;
+                        conf.bits_per_sample = bps;
+                        err = configure(hdl, &conf);
+                }
+        }
+
+        return err;
 }
 
 /*==============================================================================

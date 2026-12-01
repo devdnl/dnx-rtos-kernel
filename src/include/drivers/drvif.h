@@ -56,7 +56,7 @@ extern "C" {
         }
 
 #define _IMPORT_MODULE_INTERFACE(_modname)                                                                  \
-        extern API_MOD_INIT(_modname, void **, u8_t, u8_t, const void *config);                             \
+        extern API_MOD_INIT(_modname, void **, u8_t, u8_t, const char *config);                             \
         extern API_MOD_RELEASE(_modname, void *);                                                           \
         extern API_MOD_OPEN(_modname, void *, u32_t);                                                       \
         extern API_MOD_CLOSE(_modname, void *, bool);                                                       \
@@ -71,7 +71,7 @@ extern "C" {
 ==============================================================================*/
 /** driver interface (functions defined by API_MOD_* macros) */
 struct _module_if {
-        int (*drv_init)(void **drvhdl, u8_t major, u8_t minor, const void *config);
+        int (*drv_init)(void **drvhdl, u8_t major, u8_t minor, const char *config);
         int (*drv_release)(void *drvhdl);
         int (*drv_open)(void *drvhdl, u32_t flags);
         int (*drv_close)(void *drvhdl, bool force);

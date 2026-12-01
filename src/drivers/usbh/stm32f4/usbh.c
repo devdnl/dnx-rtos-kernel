@@ -26,7 +26,6 @@ Brief   USB Host driver
   Include files
 ==============================================================================*/
 #include "drivers/driver.h"
-#include "drivers/class/storage/mbr.h"
 #include "stm32f4/lib/stm32f4xx_rcc.h"
 #include "../usbh_ioctl.h"
 #include "gpio/gpio_ddi.h"
@@ -101,12 +100,12 @@ bool usbh_force_reinit;
  * @param[out]          **device_handle        device allocated memory
  * @param[in ]            major                major device number
  * @param[in ]            minor                minor device number
- * @param[in ]            config               optional module configuration
+ * @param[in ]            config               configuration string (NULL: not given)
  *
  * @return One of errno value (errno.h).
  */
 //==============================================================================
-API_MOD_INIT(USBH, void **device_handle, u8_t major, u8_t minor, const void *config)
+API_MOD_INIT(USBH, void **device_handle, u8_t major, u8_t minor, const char *config)
 {
         UNUSED_ARG1(config);
 

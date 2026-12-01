@@ -42,10 +42,10 @@ Driver handles ...
 To initialize driver the following code can be used:
 
 @code
-driver_init("TIMENC", 0, 0, "/dev/TIMENC0-0");
+driver_init("TIMENC", 0, 0, "/dev/TIMENC0-0", NULL);
 @endcode
 @code
-driver_init("TIMENC", 0, 1, "/dev/TIMENC0-1");
+driver_init("TIMENC", 0, 1, "/dev/TIMENC0-1", NULL);
 @endcode
 
 \subsection drv-timenc-ddesc-release Driver release

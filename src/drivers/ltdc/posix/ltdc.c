@@ -54,6 +54,7 @@ typedef struct {
 ==============================================================================*/
 static int configure(LTDC_t *hdl, const LTDC_config_t *config);
 static void release_framebuffer(LTDC_t *hdl);
+static int configure_str(LTDC_t *hdl, const char *str);
 
 /*==============================================================================
   Local object
@@ -86,12 +87,12 @@ static const u8_t PIXEL_FORMAT_TO_PIXEL_SIZE[] = {
  * @param[out]          **device_handle        device allocated memory
  * @param[in ]            major                major device number
  * @param[in ]            minor                minor device number
- * @param[in ]            config               optional module configuration
+ * @param[in ]            config               configuration string (NULL: not given)
  *
  * @return One of errno value (errno.h).
  */
 //==============================================================================
-API_MOD_INIT(LTDC, void **device_handle, u8_t major, u8_t minor, const void *config)
+API_MOD_INIT(LTDC, void **device_handle, u8_t major, u8_t minor, const char *config)
 {
         int err = EFAULT;
 
@@ -103,7 +104,7 @@ API_MOD_INIT(LTDC, void **device_handle, u8_t major, u8_t minor, const void *con
                         hdl->minor = minor;
 
                         if (config) {
-                                err = configure(hdl, config);
+                                err = configure_str(hdl, config);
                         }
 
                         if (err) {
@@ -250,36 +251,9 @@ API_MOD_IOCTL(LTDC, void *device_handle, int request, void *arg)
                 }
                 break;
 
-        case IOCTL_LTDC__CONFIGURE_STR: {
-                static const char *const PIXEL_FORMAT[] = {
-                        [LTDC_PIXEL_FORMAT__ARGB8888] = "argb8888",
-                        [LTDC_PIXEL_FORMAT__RGB888] = "rgb888",
-                        [LTDC_PIXEL_FORMAT__RGB565] = "rgb565",
-                        [LTDC_PIXEL_FORMAT__ARGB1555] = "argb1555",
-                        [LTDC_PIXEL_FORMAT__ARGB4444] = "argb4444",
-                        [LTDC_PIXEL_FORMAT__L8] = "l8",
-                        [LTDC_PIXEL_FORMAT__AL44] = "al44",
-                        [LTDC_PIXEL_FORMAT__AL88] = "al88",
-                };
-
-                if (arg) {
-                        LTDC_config_t cfg = hdl->config;
-                        int fmt = sys_opt_get_enum(arg, "pixel_format", PIXEL_FORMAT, ARRAY_SIZE(PIXEL_FORMAT),
-                                cfg.pixel_format);
-                        cfg.background_color_R = sys_opt_get_int(arg, "bg_r", cfg.background_color_R);
-                        cfg.background_color_G = sys_opt_get_int(arg, "bg_g", cfg.background_color_G);
-                        cfg.background_color_B = sys_opt_get_int(arg, "bg_b", cfg.background_color_B);
-
-                        /* memory regions are not used in the simulator (mem_region is accepted) */
-                        cfg.mem_region_name = NULL;
-
-                        if (fmt >= 0) {
-                                cfg.pixel_format = fmt;
-                                err = configure(hdl, &cfg);
-                        }
-                }
+        case IOCTL_LTDC__CONFIGURE_STR:
+                err = configure_str(hdl, arg);
                 break;
-        }
 
         case IOCTL_LTDC__GET_FEATURES:
                 if (arg) {
@@ -401,6 +375,55 @@ static int configure(LTDC_t *hdl, const LTDC_config_t *config)
                          config->background_color_R, config->background_color_G, config->background_color_B);
 
         return ESUCC;
+}
+
+//==============================================================================
+/**
+ * @brief  Function configures device by configuration string.
+ *
+ * @param  hdl          device handle
+ * @param  str          configuration string (IOCTL_LTDC__CONFIGURE_STR)
+ *
+ * @return One of errno value.
+ */
+//==============================================================================
+static int configure_str(LTDC_t *hdl, const char *str)
+{
+        int err = EINVAL;
+
+        static const char *const PIXEL_FORMAT[] = {
+                [LTDC_PIXEL_FORMAT__ARGB8888] = "argb8888",
+                [LTDC_PIXEL_FORMAT__RGB888] = "rgb888",
+                [LTDC_PIXEL_FORMAT__RGB565] = "rgb565",
+                [LTDC_PIXEL_FORMAT__ARGB1555] = "argb1555",
+                [LTDC_PIXEL_FORMAT__ARGB4444] = "argb4444",
+                [LTDC_PIXEL_FORMAT__L8] = "l8",
+                [LTDC_PIXEL_FORMAT__AL44] = "al44",
+                [LTDC_PIXEL_FORMAT__AL88] = "al88",
+        };
+
+        if (str) {
+                LTDC_config_t cfg = hdl->config;
+                int fmt = sys_opt_get_enum(str, "pixel_format", PIXEL_FORMAT, ARRAY_SIZE(PIXEL_FORMAT),
+                        cfg.pixel_format);
+                cfg.background_color_R = sys_opt_get_int(str, "bg_r", cfg.background_color_R);
+                cfg.background_color_G = sys_opt_get_int(str, "bg_g", cfg.background_color_G);
+                cfg.background_color_B = sys_opt_get_int(str, "bg_b", cfg.background_color_B);
+
+                u32_t fb_addr = sys_opt_get_int(str, "framebuffer_addr", cast(uintptr_t, cfg.framebuffer_addr));
+                cfg.framebuffer_addr = cast(void *, cast(uintptr_t, fb_addr));
+                cfg.framebuffer_size = sys_opt_get_int(str, "framebuffer_size", cfg.framebuffer_size);
+
+                /* memory regions are not used in the simulator (mem_region is accepted) */
+                cfg.mem_region_name = NULL;
+
+                if (fmt >= 0) {
+                        cfg.pixel_format = fmt;
+                        err = configure(hdl, &cfg);
+                }
+        }
+
+        return err;
 }
 
 /*==============================================================================

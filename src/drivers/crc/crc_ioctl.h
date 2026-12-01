@@ -42,7 +42,7 @@ has no meaning and should be set to 0.
 To initialize driver the following code can be used:
 
 @code
-driver_init("CRC", 0, 0, "/dev/CRC");
+driver_init("CRC", 0, 0, "/dev/CRC", NULL);
 @endcode
 
 \subsection drv-crc-ddesc-release Driver release

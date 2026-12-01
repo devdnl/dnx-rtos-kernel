@@ -35,7 +35,8 @@
 /*==============================================================================
   Local symbolic constants/macros
 ==============================================================================*/
-#define ACCESS_TIMEOUT 30000
+#define ACCESS_TIMEOUT    30000
+#define RECOVERY_PIN_NONE UINT8_MAX /* recovery pin not selected */
 
 /*==============================================================================
   Local types, enums definitions
@@ -47,6 +48,7 @@
 static void release_resources(u8_t major);
 static int send_subaddress(I2C_dev_t *hdl, u32_t address, I2C_sub_addr_mode_t mode);
 static int configure(I2C_dev_t *hdl, const I2C_config_t *config);
+static int configure_str(I2C_dev_t *hdl, const char *str);
 
 /*==============================================================================
   Local object definitions
@@ -77,12 +79,12 @@ I2C_mem_t *_I2C[_I2C_NUMBER_OF_PERIPHERALS];
  * @param[out]          **device_handle        device allocated memory
  * @param[in ]            major                major device number
  * @param[in ]            minor                minor device number
- * @param[in ]            config               optional module configuration
+ * @param[in ]            config               configuration string (NULL: not given)
  *
  * @return One of errno value (errno.h)
  */
 //==============================================================================
-API_MOD_INIT(I2C, void **device_handle, u8_t major, u8_t minor, const void *config)
+API_MOD_INIT(I2C, void **device_handle, u8_t major, u8_t minor, const char *config)
 {
         int err = ENODEV;
 
@@ -113,6 +115,12 @@ API_MOD_INIT(I2C, void **device_handle, u8_t major, u8_t minor, const void *conf
                 }
 
                 _I2C[major]->major = major;
+
+                /* recovery pins not selected */
+                _I2C[major]->recovery.SCL.port_idx = RECOVERY_PIN_NONE;
+                _I2C[major]->recovery.SCL.pin_idx = RECOVERY_PIN_NONE;
+                _I2C[major]->recovery.SDA.port_idx = RECOVERY_PIN_NONE;
+                _I2C[major]->recovery.SDA.pin_idx = RECOVERY_PIN_NONE;
         }
 
         /* creates device structure */
@@ -124,7 +132,7 @@ API_MOD_INIT(I2C, void **device_handle, u8_t major, u8_t minor, const void *conf
                 hdl->minor = minor;
 
                 if (!err && config) {
-                        err = configure(hdl, config);
+                        err = configure_str(hdl, config);
                 }
 
                 if (!err) {
@@ -377,17 +385,7 @@ API_MOD_IOCTL(I2C, void *device_handle, int request, void *arg)
                 }
 
                 case IOCTL_I2C__CONFIGURE_STR:
-                        err = sys_mutex_lock(_I2C[hdl->major]->lock_mtx, ACCESS_TIMEOUT);
-                        if (!err) {
-                                hdl->config.addr_10bit = sys_opt_get_bool(arg, "addr_10bit", false);
-                                hdl->config.address = sys_opt_get_int(arg, "address", 0);
-                                hdl->config.mode = sys_opt_get_bool(arg, "slave", false) ? I2C_MODE__SLAVE
-                                                                                         : I2C_MODE__MASTER;
-                                hdl->config.sub_addr_mode = sys_opt_get_int(arg, "sub_addr_mode", 0);
-
-                                err = _I2C_LLD__slave_mode_setup(hdl);
-                                sys_mutex_unlock(_I2C[hdl->major]->lock_mtx);
-                        }
+                        err = configure_str(hdl, arg);
                         break;
 
                 case IOCTL_I2C__CONFIGURE_RECOVERY:
@@ -527,6 +525,59 @@ static int configure(I2C_dev_t *hdl, const I2C_config_t *config)
         if (!err) {
                 hdl->config = *config;
                 err = _I2C_LLD__slave_mode_setup(hdl);
+                sys_mutex_unlock(_I2C[hdl->major]->lock_mtx);
+        }
+
+        return err;
+}
+
+//==============================================================================
+/**
+ * @brief  Function configures device by configuration string.
+ *
+ * @param  hdl          device handle
+ * @param  str          configuration string (IOCTL_I2C__CONFIGURE_STR)
+ *
+ * @return One of errno value.
+ */
+//==============================================================================
+static int configure_str(I2C_dev_t *hdl, const char *str)
+{
+        int err = sys_mutex_lock(_I2C[hdl->major]->lock_mtx, ACCESS_TIMEOUT);
+        if (!err) {
+                /* recovery of the bus: keys not given keep current values */
+                I2C_recovery_t *rec = &_I2C[hdl->major]->recovery;
+                int enable = sys_opt_get_bool(str, "recovery", rec->enable);
+                int pin[4] = {
+                        sys_opt_get_int(str, "scl_port", rec->SCL.port_idx),
+                        sys_opt_get_int(str, "scl_pin", rec->SCL.pin_idx),
+                        sys_opt_get_int(str, "sda_port", rec->SDA.port_idx),
+                        sys_opt_get_int(str, "sda_pin", rec->SDA.pin_idx),
+                };
+
+                for (size_t i = 0; i < ARRAY_SIZE(pin); i++) {
+                        /* enabled recovery requires selected pins */
+                        if ((pin[i] < 0) || (pin[i] > UINT8_MAX) || (enable && (pin[i] == RECOVERY_PIN_NONE))) {
+                                err = EINVAL;
+                        }
+                }
+
+                if (!err) {
+                        rec->enable = enable;
+                        rec->SCL.port_idx = pin[0];
+                        rec->SCL.pin_idx = pin[1];
+                        rec->SDA.port_idx = pin[2];
+                        rec->SDA.pin_idx = pin[3];
+
+                        hdl->config.addr_10bit = sys_opt_get_bool(str, "addr_10bit", false);
+                        hdl->config.address = sys_opt_get_int(str, "address", 0);
+                        hdl->config.mode = sys_opt_get_bool(str, "slave", false) ? I2C_MODE__SLAVE
+                                                                                 : I2C_MODE__MASTER;
+                        hdl->config.sub_addr_mode = sys_opt_get_int(str, "sub_addr_mode", 0);
+
+                        err = _I2C_LLD__slave_mode_setup(hdl);
+                }
+
                 sys_mutex_unlock(_I2C[hdl->major]->lock_mtx);
         }
 

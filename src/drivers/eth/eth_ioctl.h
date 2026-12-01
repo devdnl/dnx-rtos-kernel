@@ -45,7 +45,7 @@ has no meaning and should be set to 0.
 To initialize driver the following code can be used:
 
 @code
-driver_init("ETH", 0, 0, "/dev/eth0");
+driver_init("ETH", 0, 0, "/dev/eth0", NULL);
 @endcode
 
 \subsection drv-eth-ddesc-release Driver release
@@ -55,8 +55,27 @@ driver_release("ETH", 0, 0);
 @endcode
 
 \subsection drv-eth-ddesc-cfg Driver configuration
-Entire driver configuration is realized by using configuration files in
-the <tt>./config</tt> directory or by using Configtool.
+Peripheral configuration is realized by using configuration files in the
+<tt>./config</tt> directory or by using Configtool. Interface configuration
+(MAC address, speed, duplex) is set by request @ref IOCTL_ETHIF__CONFIGURE
+(e.g. program netmgr) or by configuration string.
+
+\subsection drv-eth-ddesc-cfgstr Configuration string
+Configuration string (@ref IOCTL_ETH__CONFIGURE_STR, driver_init(), program
+`modprobe`) is a list of `key=value` pairs separated by commas, values are
+described in @ref IOCTL_DEVICE__CONFIGURE_STR. Keys not given keep current
+values. Interface is configured when MAC address is not zero.
+
+| Key       | Value               | Omitted     | Description |
+|-----------|---------------------|-------------|-------------|
+| `mac`     | `xx:xx:xx:xx:xx:xx` | not changed | MAC address (hexadecimal bytes), e.g. 02:00:00:00:00:01 |
+| `speed`   | `10`, `100`         | not changed | interface speed [Mbps] |
+| `duplex`  | `half`, `full`      | not changed | duplex mode |
+| `autoneg` | bool                | not changed | auto negotiation |
+
+@code
+driver_init("ETH", 0, 0, "/dev/eth0", "mac=02:00:00:00:00:01,autoneg=yes");
+@endcode
 
 \subsection drv-eth-ddesc-write Data write
 Data to driver can be written as for regular file but if buffer is bigger than
@@ -148,6 +167,7 @@ while (true) {
   Include files
 ==============================================================================*/
 #include "drivers/ioctl_macros.h"
+#include "drivers/class/device/ioctl.h"
 #include "drivers/class/ethif.h"
 
 #ifdef __cplusplus
@@ -162,8 +182,16 @@ extern "C" {
  */
 #define IOCTL_ETH_MAX_PACKET_SIZE IOCTL_ETHIF_MAX_PACKET_SIZE
 
+/**
+ *  @brief  Configure interface by configuration string, keys and values:
+ *          @ref drv-eth-ddesc-cfgstr.
+ *  @param  [WR] const char * configuration string
+ *  @return On success 0 is returned, otherwise -1 and @ref errno is set.
+ */
+#define IOCTL_ETH__CONFIGURE_STR IOCTL_DEVICE__CONFIGURE_STR
+
 /*
- * NOTE: all requests are defined in ethernet class file: class/ethif.h.
+ * NOTE: other requests are defined in ethernet class file: class/ethif.h.
  */
 
 /*==============================================================================

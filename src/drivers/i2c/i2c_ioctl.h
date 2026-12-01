@@ -64,10 +64,10 @@ When dnx RTOS is a slave then only one minor device should be used.
 To initialize driver the following code can be used:
 
 @code
-driver_init("I2C", 0, 0, "/dev/I2C0-0");  // device path can be more descriptive
+driver_init("I2C", 0, 0, "/dev/I2C0-0", NULL);  // device path can be more descriptive
 @endcode
 @code
-driver_init("I2C", 0, 1, "/dev/I2C0-1");  // next I2C device on I2C0 bus
+driver_init("I2C", 0, 1, "/dev/I2C0-1", NULL);  // next I2C device on I2C0 bus
 @endcode
 
 \subsection drv-i2c-ddesc-release Driver release
@@ -193,15 +193,22 @@ fseek() value and next read data sequence.
 \subsection drv-i2c-ddesc-cfgstr Configuration string
 Configuration string (@ref IOCTL_I2C__CONFIGURE_STR, program `modprobe -c`) is a
 list of `key=value` pairs separated by commas, values are described in @ref
-IOCTL_DEVICE__CONFIGURE_STR. All keys are set by each configuration (not given:
-value of column Omitted).
+IOCTL_DEVICE__CONFIGURE_STR. Keys of device are set by each configuration (not
+given: value of column Omitted). Keys of bus recovery (@ref
+IOCTL_I2C__CONFIGURE_RECOVERY, common for all devices of the bus) not given keep
+current values.
 
-| Key             | Value              | Omitted | Description |
-|-----------------|--------------------|---------|-------------|
-| `address`       | number             | 0       | 7-bit (or 10-bit) address of device (master), own address (slave), e.g. 0x50 |
-| `addr_10bit`    | bool               | 0       | 10-bit address |
-| `sub_addr_mode` | `0`, `1`, `2`, `3` | 0       | number of sub-address (register) bytes sent before data, 0: none |
-| `slave`         | bool               | 0       | slave mode (0: master) |
+| Key             | Value              | Omitted     | Description |
+|-----------------|--------------------|-------------|-------------|
+| `address`       | number             | 0           | 7-bit (or 10-bit) address of device (master), own address (slave), e.g. 0x50 |
+| `addr_10bit`    | bool               | 0           | 10-bit address |
+| `sub_addr_mode` | `0`, `1`, `2`, `3` | 0           | number of sub-address (register) bytes sent before data, 0: none |
+| `slave`         | bool               | 0           | slave mode (0: master) |
+| `recovery`      | bool               | not changed | bus recovery (SCL clocked by GPIO when SDA is held low), initially disabled, enabled recovery requires all pins (EINVAL) |
+| `scl_port`      | number             | not changed | port index of SCL pin (recovery), initially 255: not selected |
+| `scl_pin`       | number             | not changed | pin index of SCL pin (recovery), initially 255: not selected |
+| `sda_port`      | number             | not changed | port index of SDA pin (recovery), initially 255: not selected |
+| `sda_pin`       | number             | not changed | pin index of SDA pin (recovery), initially 255: not selected |
 
 @code
 modprobe -i I2C 0 1 /dev/i2c-ee -c address=0x50,sub_addr_mode=2

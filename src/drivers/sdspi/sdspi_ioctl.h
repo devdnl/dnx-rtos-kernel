@@ -63,12 +63,12 @@ Each new major number is a new instance of driver that can handle SD Card.
 To initialize driver the following code can be used:
 
 @code
-driver_init("SDSPI", 0, 0, "/dev/sda");
+driver_init("SDSPI", 0, 0, "/dev/sda", NULL);
 @endcode
 
 Card 2:
 @code
-driver_init("SDSPI", 1, 0, "/dev/sdb");
+driver_init("SDSPI", 1, 0, "/dev/sdb", NULL);
 @endcode
 
 \subsection drv-sdspi-ddesc-release Driver release
@@ -156,7 +156,7 @@ setup tool).
 // ...
 
 // creating SD card nodes
-driver_init("SDSPI", 0, 0, "/dev/sda");
+driver_init("SDSPI", 0, 0, "/dev/sda", NULL);
 
 // SD Card initialization
 FILE *f = fopen("/dev/sda", "r+");

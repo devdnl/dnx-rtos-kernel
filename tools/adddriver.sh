@@ -68,10 +68,10 @@ Driver handles ...
 To initialize driver the following code can be used:
 
 @code
-driver_init("${DRVNAME^^}", 0, 0, "/dev/${DRVNAME^^}0-0");
+driver_init("${DRVNAME^^}", 0, 0, "/dev/${DRVNAME^^}0-0", NULL);
 @endcode
 @code
-driver_init("${DRVNAME^^}", 0, 1, "/dev/${DRVNAME^^}0-1");
+driver_init("${DRVNAME^^}", 0, 1, "/dev/${DRVNAME^^}0-1", NULL);
 @endcode
 
 \subsection drv-${DRVNAME}-ddesc-release Driver release
@@ -326,12 +326,12 @@ MODULE_NAME(${DRVNAME^^});
  * @param[out]          **device_handle        device allocated memory
  * @param[in ]            major                major device number
  * @param[in ]            minor                minor device number
- * @param[in ]            config               optional module configuration
+ * @param[in ]            config               configuration string (NULL: not given)
  *
  * @return One of errno value (errno.h).
  */
 //==============================================================================
-API_MOD_INIT(${DRVNAME^^}, void **device_handle, u8_t major, u8_t minor, const void *config)
+API_MOD_INIT(${DRVNAME^^}, void **device_handle, u8_t major, u8_t minor, const char *config)
 {
         int err = EFAULT;
 

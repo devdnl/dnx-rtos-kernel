@@ -48,7 +48,7 @@ Major number: 0-7. Minor number is not used and should be set to 0.
 To initialize driver the following code can be used:
 
 @code
-driver_init("HOSTDISK", 0, 0, "/dev/hd0");
+driver_init("HOSTDISK", 0, 0, "/dev/hd0", NULL);
 @endcode
 
 \subsection drv-hostdisk-ddesc-release Driver release

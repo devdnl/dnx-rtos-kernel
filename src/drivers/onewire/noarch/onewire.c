@@ -59,6 +59,7 @@ typedef struct {
   Local function prototypes
 ==============================================================================*/
 static int configure(ONEWIRE_t *hdl, const ONEWIRE_config_t *cfg);
+static int configure_str(ONEWIRE_t *hdl, const char *str);
 static int bus_reset(ONEWIRE_t *hdl, bool *presence);
 static int bus_write(ONEWIRE_t *hdl, const u8_t *src, size_t len);
 static int bus_read(ONEWIRE_t *hdl, u8_t *dst, size_t len);
@@ -80,11 +81,11 @@ MODULE_NAME(ONEWIRE);
  * @param[out]          **device_handle        device allocated memory
  * @param[in ]            major                major device number
  * @param[in ]            minor                minor device number
- * @param[in ]            config               optional module configuration
+ * @param[in ]            config               configuration string (NULL: not given)
  * @return One of errno value (errno.h).
  */
 //==============================================================================
-API_MOD_INIT(ONEWIRE, void **device_handle, u8_t major, u8_t minor, const void *config)
+API_MOD_INIT(ONEWIRE, void **device_handle, u8_t major, u8_t minor, const char *config)
 {
         if (minor != 0) {
                 return ENODEV;
@@ -99,7 +100,7 @@ API_MOD_INIT(ONEWIRE, void **device_handle, u8_t major, u8_t minor, const void *
                 err = sys_mutex_create(KMTX_TYPE_RECURSIVE, &hdl->mtx);
 
                 if (!err && config) {
-                        err = configure(hdl, config);
+                        err = configure_str(hdl, config);
                 }
 
                 if (err) {
@@ -246,23 +247,12 @@ API_MOD_IOCTL(ONEWIRE, void *device_handle, int request, void *arg)
                 return EINVAL;
         }
 
-        if ((request == IOCTL_ONEWIRE__CONFIGURE) || (request == IOCTL_ONEWIRE__CONFIGURE_STR)) {
-                ONEWIRE_config_t cfg;
-                char path[64];
+        if (request == IOCTL_ONEWIRE__CONFIGURE) {
+                return configure(hdl, arg);
+        }
 
-                if (request == IOCTL_ONEWIRE__CONFIGURE) {
-                        cfg = *cast(const ONEWIRE_config_t *, arg);
-                } else {
-                        cfg.path = sys_opt_get_str_copy(arg, "path", path, sizeof(path)) ? path : NULL;
-                        cfg.single_wire = sys_opt_get_bool(arg, "single_wire", false);
-                        int port = sys_opt_get_int(arg, "spu_port", -1);
-                        int pin = sys_opt_get_int(arg, "spu_pin", -1);
-                        cfg.spu_pin_used = (port >= 0) && (pin >= 0);
-                        cfg.spu_port_idx = port;
-                        cfg.spu_pin_idx = pin;
-                }
-
-                return configure(hdl, &cfg);
+        if (request == IOCTL_ONEWIRE__CONFIGURE_STR) {
+                return configure_str(hdl, arg);
         }
 
         int err = sys_mutex_lock(hdl->mtx, _WAIT_FOREVER_MS);
@@ -731,6 +721,32 @@ static int configure(ONEWIRE_t *hdl, const ONEWIRE_config_t *cfg)
         }
 
         return err;
+}
+
+//==============================================================================
+/**
+ * @brief  Function configures driver by configuration string.
+ *
+ * @param  hdl          driver handle
+ * @param  str          configuration string (IOCTL_ONEWIRE__CONFIGURE_STR)
+ *
+ * @return One of errno value.
+ */
+//==============================================================================
+static int configure_str(ONEWIRE_t *hdl, const char *str)
+{
+        char path[64];
+        ONEWIRE_config_t cfg;
+
+        cfg.path = sys_opt_get_str_copy(str, "path", path, sizeof(path)) ? path : NULL;
+        cfg.single_wire = sys_opt_get_bool(str, "single_wire", false);
+        int port = sys_opt_get_int(str, "spu_port", -1);
+        int pin = sys_opt_get_int(str, "spu_pin", -1);
+        cfg.spu_pin_used = (port >= 0) && (pin >= 0);
+        cfg.spu_port_idx = port;
+        cfg.spu_pin_idx = pin;
+
+        return configure(hdl, &cfg);
 }
 
 /*==============================================================================

@@ -55,16 +55,16 @@ The minor 0 device should be initialized first.
 To initialize driver the following code can be used:
 
 @code
-driver_init("I2CEE", 0, 0, "/dev/24c32");
+driver_init("I2CEE", 0, 0, "/dev/24c32", NULL);
 @endcode
 @code
-driver_init("I2CEE", 1, 0, "/dev/24c64");
+driver_init("I2CEE", 1, 0, "/dev/24c64", NULL);
 @endcode
 @code
-driver_init("I2CEE", 2, 0, "/dev/M24M02-a");
-driver_init("I2CEE", 2, 1, "/dev/M24M02-b");
-driver_init("I2CEE", 2, 2, "/dev/M24M02-c");
-driver_init("I2CEE", 2, 3, "/dev/M24M02-d");
+driver_init("I2CEE", 2, 0, "/dev/M24M02-a", NULL);
+driver_init("I2CEE", 2, 1, "/dev/M24M02-b", NULL);
+driver_init("I2CEE", 2, 2, "/dev/M24M02-c", NULL);
+driver_init("I2CEE", 2, 3, "/dev/M24M02-d", NULL);
 @endcode
 
 \subsection drv-i2cee-ddesc-release Driver release

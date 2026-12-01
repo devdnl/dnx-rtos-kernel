@@ -50,6 +50,7 @@ typedef struct {
 static void set_pin_low(DHT11_t *hdl);
 static void set_pin_high(DHT11_t *hdl);
 static i8_t get_pin(DHT11_t *hdl);
+static int configure_str(DHT11_t *hdl, const char *str);
 
 /*==============================================================================
   Local objects
@@ -75,12 +76,12 @@ MODULE_NAME(DHT11);
  * @param[out]          **device_handle        device allocated memory
  * @param[in ]            major                major device number
  * @param[in ]            minor                minor device number
- * @param[in ]            config               optional module configuration
+ * @param[in ]            config               configuration string (NULL: not given)
  *
  * @return One of errno value (errno.h)
  */
 //==============================================================================
-API_MOD_INIT(DHT11, void **device_handle, u8_t major, u8_t minor, const void *config)
+API_MOD_INIT(DHT11, void **device_handle, u8_t major, u8_t minor, const char *config)
 {
         UNUSED_ARG2(major, minor);
 
@@ -91,7 +92,7 @@ API_MOD_INIT(DHT11, void **device_handle, u8_t major, u8_t minor, const void *co
                 hdl->cfg.port_idx = UINT8_MAX;
 
                 if (config) {
-                        hdl->cfg = *cast(DHT11_config_t *, config);
+                        configure_str(hdl, config);
                 }
 
                 drv_unlock(&hdl->lock, true);
@@ -291,9 +292,7 @@ API_MOD_IOCTL(DHT11, void *device_handle, int request, void *arg)
                         break;
 
                 case IOCTL_DHT11__CONFIGURE_STR:
-                        hdl->cfg.port_idx = sys_opt_get_int(arg, "port", hdl->cfg.port_idx);
-                        hdl->cfg.pin_idx = sys_opt_get_int(arg, "pin", hdl->cfg.pin_idx);
-                        err = ESUCC;
+                        err = configure_str(hdl, arg);
                         break;
                 }
         }
@@ -367,6 +366,24 @@ static void set_pin_high(DHT11_t *hdl)
 static i8_t get_pin(DHT11_t *hdl)
 {
         return _GPIO_DDI_get_pin(hdl->cfg.port_idx, hdl->cfg.pin_idx);
+}
+
+//==============================================================================
+/**
+ * @brief  Function configures device by configuration string.
+ *
+ * @param  hdl          device handle
+ * @param  str          configuration string (IOCTL_DHT11__CONFIGURE_STR)
+ *
+ * @return One of errno value.
+ */
+//==============================================================================
+static int configure_str(DHT11_t *hdl, const char *str)
+{
+        hdl->cfg.port_idx = sys_opt_get_int(str, "port", hdl->cfg.port_idx);
+        hdl->cfg.pin_idx = sys_opt_get_int(str, "pin", hdl->cfg.pin_idx);
+
+        return ESUCC;
 }
 
 /*==============================================================================

@@ -75,6 +75,7 @@ static int FLASH_erase_sector(uint32_t sector);
 static int FLASH_program_half_word(uint32_t address, uint16_t data);
 static int FLASH_wait_for_operation_finish(uint32_t address);
 static int configure(NVM_t *hdl, const NVM_config_t *conf);
+static int configure_str(NVM_t *hdl, const char *str);
 
 /*==============================================================================
   Local object
@@ -96,12 +97,12 @@ MODULE_NAME(NVM);
  * @param[out]          **device_handle        device allocated memory
  * @param[in ]            major                major device number
  * @param[in ]            minor                minor device number
- * @param[in ]            config               optional module configuration
+ * @param[in ]            config               configuration string (NULL: not given)
  *
  * @return One of errno value (errno.h).
  */
 //==============================================================================
-API_MOD_INIT(NVM, void **device_handle, u8_t major, u8_t minor, const void *config)
+API_MOD_INIT(NVM, void **device_handle, u8_t major, u8_t minor, const char *config)
 {
         UNUSED_ARG1(major);
 
@@ -115,7 +116,7 @@ API_MOD_INIT(NVM, void **device_handle, u8_t major, u8_t minor, const void *conf
                         err = sys_mutex_create(KMTX_TYPE_NORMAL, &hdl->mtx);
 
                         if (!err && config) {
-                                err = configure(hdl, config);
+                                err = configure_str(hdl, config);
                         }
 
                         if (err) {
@@ -337,16 +338,7 @@ API_MOD_IOCTL(NVM, void *device_handle, int request, void *arg)
                 break;
 
         case IOCTL_NVM__CONFIGURE_STR:
-                if (arg) {
-                        NVM_config_t cfg = {
-                                .start_sector = sys_opt_get_int(arg, "start_sector", 0),
-                                .number_of_sectors = sys_opt_get_int(arg, "number_of_sectors", 0),
-                        };
-
-                        if (cfg.number_of_sectors > 0) {
-                                err = configure(hdl, &cfg);
-                        }
-                }
+                err = configure_str(hdl, arg);
                 break;
 
         case IOCTL_NVM__SECTOR_ERASE:
@@ -638,6 +630,34 @@ static int FLASH_wait_for_operation_finish(uint32_t address)
 
         // clear flags
         SET_BIT(*FLASH_SR, FLASH_SR_EOP | FLASH_SR_PGERR | FLASH_SR_WRPRTERR);
+
+        return err;
+}
+
+//==============================================================================
+/**
+ * @brief  Function configures device by configuration string.
+ *
+ * @param  hdl          device handle
+ * @param  str          configuration string (IOCTL_NVM__CONFIGURE_STR)
+ *
+ * @return One of errno value.
+ */
+//==============================================================================
+static int configure_str(NVM_t *hdl, const char *str)
+{
+        int err = EINVAL;
+
+        if (str) {
+                NVM_config_t cfg = {
+                        .start_sector = sys_opt_get_int(str, "start_sector", 0),
+                        .number_of_sectors = sys_opt_get_int(str, "number_of_sectors", 0),
+                };
+
+                if (cfg.number_of_sectors > 0) {
+                        err = configure(hdl, &cfg);
+                }
+        }
 
         return err;
 }

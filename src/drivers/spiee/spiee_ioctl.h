@@ -53,10 +53,10 @@ The minor number should be set to 0.
 To initialize driver the following code can be used:
 
 @code
-driver_init("SPIEE", 0, 0, "/dev/eeprom0");
+driver_init("SPIEE", 0, 0, "/dev/eeprom0", NULL);
 @endcode
 @code
-driver_init("SPIEE", 1, 0, "/dev/eepprom1");
+driver_init("SPIEE", 1, 0, "/dev/eepprom1", NULL);
 @endcode
 
 \subsection drv-spiee-ddesc-release Driver release

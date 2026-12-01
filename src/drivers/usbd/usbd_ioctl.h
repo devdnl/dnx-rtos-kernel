@@ -53,11 +53,11 @@ The minor number depends on count of USB Endpoints.
 To initialize driver the following code can be used:
 
 @code
-driver_init("USBD", 0, 0, "/dev/usb0_ep0");     // SETUP Endpoint
-driver_init("USBD", 0, 1, "/dev/usb0_ep1");
-driver_init("USBD", 0, 2, "/dev/usb0_ep2");
-driver_init("USBD", 0, 3, "/dev/usb0_ep3");
-driver_init("USBD", 0, 4, "/dev/usb0_ep4");
+driver_init("USBD", 0, 0, "/dev/usb0_ep0", NULL);     // SETUP Endpoint
+driver_init("USBD", 0, 1, "/dev/usb0_ep1", NULL);
+driver_init("USBD", 0, 2, "/dev/usb0_ep2", NULL);
+driver_init("USBD", 0, 3, "/dev/usb0_ep3", NULL);
+driver_init("USBD", 0, 4, "/dev/usb0_ep4", NULL);
 @endcode
 
 \subsection drv-usbd-ddesc-release Driver release

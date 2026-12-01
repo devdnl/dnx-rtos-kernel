@@ -100,6 +100,7 @@ static int wait_for_reg(port_t *hdl, u8_t reg, u8_t mask, u8_t value, u32_t time
 static int read_reg(port_t *hdl, u8_t reg, u8_t *buf, size_t count);
 static int write_reg(port_t *hdl, u8_t reg, const u8_t *buf, size_t count);
 static int write_reg_byte(port_t *hdl, u8_t reg, u8_t value);
+static int configure_str(port_t *hdl, const char *str);
 
 /*==============================================================================
   Local object
@@ -127,12 +128,12 @@ static const _thread_attr_t THREAD_ATTR = {
  * @param[out]          **device_handle        device allocated memory
  * @param[in ]            major                major device number
  * @param[in ]            minor                minor device number
- * @param[in ]            config               optional module configuration
+ * @param[in ]            config               configuration string (NULL: not given)
  *
  * @return One of errno value (errno.h).
  */
 //==============================================================================
-API_MOD_INIT(MAX310X, void **device_handle, u8_t major, u8_t minor, const void *config)
+API_MOD_INIT(MAX310X, void **device_handle, u8_t major, u8_t minor, const char *config)
 {
         if (minor >= PORTS_MAX) {
                 return ENODEV;
@@ -184,7 +185,7 @@ API_MOD_INIT(MAX310X, void **device_handle, u8_t major, u8_t minor, const void *
         }
 
         if (!err && config) {
-                err = configure(hdl, config);
+                err = configure_str(hdl, config);
         }
 
         if (err) {
@@ -451,70 +452,9 @@ API_MOD_IOCTL(MAX310X, void *device_handle, int request, void *arg)
                 err = ESUCC;
                 break;
 
-        case IOCTL_MAX310X__CONFIGURE_STR: {
-                static const char *const CHIP[] = {"max3107", "max3108", "max3109"};
-                static const char *const INTERFACE[] = {"spi", "i2c"};
-                static const char *const PARITY[] = {"off", "odd", "even"};
-                static const char *const STOP_BITS[] = {"1", "2"};
-
-                char path[64];
-                MAX310X_config_t cfg = hdl->conf;
-                cfg.path = path;
-
-                int chip = sys_opt_get_enum(arg, "chip", CHIP, ARRAY_SIZE(CHIP), cfg.chip);
-                int interface = sys_opt_get_enum(arg, "interface", INTERFACE, ARRAY_SIZE(INTERFACE), cfg.interface);
-                int parity = sys_opt_get_enum(arg, "parity", PARITY, ARRAY_SIZE(PARITY), MAX310X_PARITY__OFF);
-                int stop = sys_opt_get_enum(arg, "stop_bits", STOP_BITS, ARRAY_SIZE(STOP_BITS), MAX310X_STOP_BITS__1);
-                int reset_port = sys_opt_get_int(arg, "reset_port", -1);
-                int reset_pin = sys_opt_get_int(arg, "reset_pin", -1);
-                int irq_port = sys_opt_get_int(arg, "irq_port", -1);
-                int irq_pin = sys_opt_get_int(arg, "irq_pin", -1);
-
-                cfg.clock = sys_opt_get_int(arg, "clock", cfg.clock);
-                cfg.crystal = sys_opt_get_bool(arg, "crystal", cfg.crystal);
-                cfg.baud = sys_opt_get_int(arg, "baud", 115200);
-                cfg.word_length = sys_opt_get_int(arg, "word_length", 8);
-                cfg.tx_enable = sys_opt_get_bool(arg, "tx_enable", true);
-                cfg.rx_enable = sys_opt_get_bool(arg, "rx_enable", true);
-                cfg.tx_invert = sys_opt_get_bool(arg, "tx_invert", false);
-                cfg.rx_invert = sys_opt_get_bool(arg, "rx_invert", false);
-                cfg.hw_flow_ctrl = sys_opt_get_bool(arg, "hw_flow_ctrl", false);
-                cfg.flow_halt = sys_opt_get_int(arg, "flow_halt", 96);
-                cfg.flow_resume = sys_opt_get_int(arg, "flow_resume", 32);
-                cfg.rs485 = sys_opt_get_bool(arg, "rs485", false);
-                cfg.echo_suppress = sys_opt_get_bool(arg, "echo_suppress", false);
-                cfg.loopback = sys_opt_get_bool(arg, "loopback", false);
-                cfg.rx_buffer = sys_opt_get_int(arg, "rx_buffer", DEFAULT_RX_BUFFER);
-                cfg.tx_buffer = sys_opt_get_int(arg, "tx_buffer", DEFAULT_TX_BUFFER);
-
-                if ((reset_port >= 0) && (reset_pin >= 0)) {
-                        cfg.reset_pin_used = true;
-                        cfg.reset_port_idx = reset_port;
-                        cfg.reset_pin_idx = reset_pin;
-                }
-
-                if ((irq_port >= 0) && (irq_pin >= 0)) {
-                        cfg.irq_pin_used = true;
-                        cfg.irq_port_idx = irq_port;
-                        cfg.irq_pin_idx = irq_pin;
-                }
-
-                if (sys_opt_get_str_copy(arg, "path", path, sizeof(path)) == 0) {
-                        cfg.path = NULL; /* UART 1 on SPI: file of UART 0 */
-                }
-
-                if ((chip < 0) || (interface < 0) || (parity < 0) || (stop < 0)) {
-                        err = EINVAL;
-
-                } else {
-                        cfg.chip = chip;
-                        cfg.interface = interface;
-                        cfg.parity = parity;
-                        cfg.stop_bits = stop;
-                        err = configure(hdl, &cfg);
-                }
+        case IOCTL_MAX310X__CONFIGURE_STR:
+                err = configure_str(hdl, arg);
                 break;
-        }
 
         default:
                 err = EBADRQC;
@@ -1403,6 +1343,85 @@ static int write_reg(port_t *hdl, u8_t reg, const u8_t *buf, size_t count)
 static int write_reg_byte(port_t *hdl, u8_t reg, u8_t value)
 {
         return write_reg(hdl, reg, &value, 1);
+}
+
+//==============================================================================
+/**
+ * @brief  Function configures device by configuration string.
+ *
+ * @param  hdl          device handle
+ * @param  str          configuration string (IOCTL_MAX310X__CONFIGURE_STR)
+ *
+ * @return One of errno value.
+ */
+//==============================================================================
+static int configure_str(port_t *hdl, const char *str)
+{
+        int err = EINVAL;
+
+        static const char *const CHIP[] = {"max3107", "max3108", "max3109"};
+        static const char *const INTERFACE[] = {"spi", "i2c"};
+        static const char *const PARITY[] = {"off", "odd", "even"};
+        static const char *const STOP_BITS[] = {"1", "2"};
+
+        char path[64];
+        MAX310X_config_t cfg = hdl->conf;
+        cfg.path = path;
+
+        int chip = sys_opt_get_enum(str, "chip", CHIP, ARRAY_SIZE(CHIP), cfg.chip);
+        int interface = sys_opt_get_enum(str, "interface", INTERFACE, ARRAY_SIZE(INTERFACE), cfg.interface);
+        int parity = sys_opt_get_enum(str, "parity", PARITY, ARRAY_SIZE(PARITY), MAX310X_PARITY__OFF);
+        int stop = sys_opt_get_enum(str, "stop_bits", STOP_BITS, ARRAY_SIZE(STOP_BITS), MAX310X_STOP_BITS__1);
+        int reset_port = sys_opt_get_int(str, "reset_port", -1);
+        int reset_pin = sys_opt_get_int(str, "reset_pin", -1);
+        int irq_port = sys_opt_get_int(str, "irq_port", -1);
+        int irq_pin = sys_opt_get_int(str, "irq_pin", -1);
+
+        cfg.clock = sys_opt_get_int(str, "clock", cfg.clock);
+        cfg.crystal = sys_opt_get_bool(str, "crystal", cfg.crystal);
+        cfg.baud = sys_opt_get_int(str, "baud", 115200);
+        cfg.word_length = sys_opt_get_int(str, "word_length", 8);
+        cfg.tx_enable = sys_opt_get_bool(str, "tx_enable", true);
+        cfg.rx_enable = sys_opt_get_bool(str, "rx_enable", true);
+        cfg.tx_invert = sys_opt_get_bool(str, "tx_invert", false);
+        cfg.rx_invert = sys_opt_get_bool(str, "rx_invert", false);
+        cfg.hw_flow_ctrl = sys_opt_get_bool(str, "hw_flow_ctrl", false);
+        cfg.flow_halt = sys_opt_get_int(str, "flow_halt", 96);
+        cfg.flow_resume = sys_opt_get_int(str, "flow_resume", 32);
+        cfg.rs485 = sys_opt_get_bool(str, "rs485", false);
+        cfg.echo_suppress = sys_opt_get_bool(str, "echo_suppress", false);
+        cfg.loopback = sys_opt_get_bool(str, "loopback", false);
+        cfg.rx_buffer = sys_opt_get_int(str, "rx_buffer", DEFAULT_RX_BUFFER);
+        cfg.tx_buffer = sys_opt_get_int(str, "tx_buffer", DEFAULT_TX_BUFFER);
+
+        if ((reset_port >= 0) && (reset_pin >= 0)) {
+                cfg.reset_pin_used = true;
+                cfg.reset_port_idx = reset_port;
+                cfg.reset_pin_idx = reset_pin;
+        }
+
+        if ((irq_port >= 0) && (irq_pin >= 0)) {
+                cfg.irq_pin_used = true;
+                cfg.irq_port_idx = irq_port;
+                cfg.irq_pin_idx = irq_pin;
+        }
+
+        if (sys_opt_get_str_copy(str, "path", path, sizeof(path)) == 0) {
+                cfg.path = NULL; /* UART 1 on SPI: file of UART 0 */
+        }
+
+        if ((chip < 0) || (interface < 0) || (parity < 0) || (stop < 0)) {
+                err = EINVAL;
+
+        } else {
+                cfg.chip = chip;
+                cfg.interface = interface;
+                cfg.parity = parity;
+                cfg.stop_bits = stop;
+                err = configure(hdl, &cfg);
+        }
+
+        return err;
 }
 
 /*==============================================================================

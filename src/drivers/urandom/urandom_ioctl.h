@@ -59,7 +59,7 @@ Minor number must be 0.
 To initialize driver the following code can be used:
 
 @code
-driver_init("URANDOM", 0, 0, "/dev/urandom");
+driver_init("URANDOM", 0, 0, "/dev/urandom", NULL);
 @endcode
 
 \subsection drv-urandom-ddesc-release Driver release

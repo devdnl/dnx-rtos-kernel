@@ -70,7 +70,7 @@ typedef pid_t dev_lock_t;
 /*==============================================================================
   Exported functions
 ==============================================================================*/
-extern int _driver_init(const char *, u8_t, u8_t, const char *, const void *, dev_t *);
+extern int _driver_init(const char *, u8_t, u8_t, const char *, const char *, dev_t *);
 extern int _driver_release(dev_t);
 extern int _driver_open(dev_t, u32_t);
 extern int _driver_close(dev_t, bool);

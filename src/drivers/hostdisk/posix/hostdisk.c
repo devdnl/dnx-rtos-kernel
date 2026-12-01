@@ -54,6 +54,7 @@ typedef struct {
   Local function prototypes
 ==============================================================================*/
 static int check_constraints(HOSTDISK_t *hdl, const void *buf, size_t count, fpos_t fpos);
+static int configure_str(HOSTDISK_t *hdl, const char *str);
 
 /*==============================================================================
   Local object
@@ -103,15 +104,13 @@ static int check_constraints(HOSTDISK_t *hdl, const void *buf, size_t count, fpo
  * @param[out]          **device_handle        device allocated memory
  * @param[in ]            major                major device number
  * @param[in ]            minor                minor device number
- * @param[in ]            config               optional module configuration
+ * @param[in ]            config               configuration string (NULL: not given)
  *
  * @return One of errno value (errno.h)
  */
 //==============================================================================
-API_MOD_INIT(HOSTDISK, void **device_handle, u8_t major, u8_t minor, const void *config)
+API_MOD_INIT(HOSTDISK, void **device_handle, u8_t major, u8_t minor, const char *config)
 {
-        UNUSED_ARG1(config);
-
         if ((major >= _HOST_DISK_COUNT) || (minor != 0)) {
                 return ENODEV;
         }
@@ -120,7 +119,7 @@ API_MOD_INIT(HOSTDISK, void **device_handle, u8_t major, u8_t minor, const void 
         bool read_only = true;
 
         if (_host_disk_open(major, &size, &read_only) != 0) {
-                dev_dbg2(major, minor, "disk not connected (use --disk %u=<file>)", major);
+                dev_dbg2(major, minor, "disk not connected (use --disk %u=<file>) or used", major);
                 return ENODEV;
         }
 
@@ -132,7 +131,16 @@ API_MOD_INIT(HOSTDISK, void **device_handle, u8_t major, u8_t minor, const void 
                 hdl->minor = minor;
                 hdl->size = size;
                 hdl->read_only = read_only;
-        } else {
+
+                if (config) {
+                        err = configure_str(hdl, config);
+                        if (err) {
+                                sys_free(device_handle);
+                        }
+                }
+        }
+
+        if (err) {
                 _host_disk_close(major);
         }
 
@@ -315,20 +323,7 @@ API_MOD_IOCTL(HOSTDISK, void *device_handle, int request, void *arg)
                 break;
 
         case IOCTL_HOSTDISK__CONFIGURE_STR:
-                if (arg) {
-                        int bs = sys_opt_get_int(arg, "block_size", hdl->block_size);
-                        int align = sys_opt_get_int(arg, "buffer_align", hdl->buffer_align);
-
-                        if ((bs >= 0) && (align >= 0) && ((align & (align - 1)) == 0)) {
-                                hdl->block_size = bs;
-                                hdl->buffer_align = align;
-                                err = ESUCC;
-                        } else {
-                                err = EINVAL;
-                        }
-                } else {
-                        err = EINVAL;
-                }
+                err = configure_str(hdl, arg);
                 break;
 
         default:
@@ -374,6 +369,36 @@ API_MOD_STAT(HOSTDISK, void *device_handle, struct vfs_dev_stat *device_stat)
         device_stat->st_wrbufalign = hdl->buffer_align;
 
         return ESUCC;
+}
+
+//==============================================================================
+/**
+ * @brief  Function configures device by configuration string.
+ *
+ * @param  hdl          device handle
+ * @param  str          configuration string (IOCTL_HOSTDISK__CONFIGURE_STR)
+ *
+ * @return One of errno value.
+ */
+//==============================================================================
+static int configure_str(HOSTDISK_t *hdl, const char *str)
+{
+        int err = EINVAL;
+
+        if (str) {
+                int bs = sys_opt_get_int(str, "block_size", hdl->block_size);
+                int align = sys_opt_get_int(str, "buffer_align", hdl->buffer_align);
+
+                if ((bs >= 0) && (align >= 0) && ((align & (align - 1)) == 0)) {
+                        hdl->block_size = bs;
+                        hdl->buffer_align = align;
+                        err = ESUCC;
+                } else {
+                        err = EINVAL;
+                }
+        }
+
+        return err;
 }
 
 /*==============================================================================

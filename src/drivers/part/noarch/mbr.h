@@ -3,7 +3,7 @@ File    mbr.h
 
 Author  Daniel Zorychta
 
-Brief   MBR definitions.
+Brief   MBR partition table (internal header of PART driver).
 
         This program is free software; you can redistribute it and/or modify
         it under the terms of the GNU General Public License version 2 as
@@ -20,20 +20,12 @@ Brief   MBR definitions.
 
 ==============================================================================*/
 
-/**
-@defgroup MBR_H_ MBR_H_
-
-Detailed Doxygen description.
-*/
-/**@{*/
-
 #ifndef _MBR_H_
 #define _MBR_H_
 
 /*==============================================================================
   Include files
 ==============================================================================*/
-#include "../../ioctl_macros.h"
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -85,7 +77,6 @@ extern uint32_t MBR_get_partition_number_of_sectors(int partition, uint8_t *sect
 
 #endif /* _MBR_H_ */
 
-/**@}*/
 /*==============================================================================
   End of file
 ==============================================================================*/

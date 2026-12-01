@@ -57,7 +57,7 @@ number must be 0.
 
 \subsection drv-adc-ddesc-init Driver initialization
 @code
-driver_init("ADC", 0, 0, "/dev/adc0");
+driver_init("ADC", 0, 0, "/dev/adc0", NULL);
 @endcode
 
 \subsection drv-adc-ddesc-release Driver release

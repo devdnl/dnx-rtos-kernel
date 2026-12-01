@@ -48,10 +48,10 @@ to 0.
 To initialize driver the following code can be used:
 
 @code
-driver_init("NVM", 0, 0, "/dev/nvmblk0");
+driver_init("NVM", 0, 0, "/dev/nvmblk0", NULL);
 @endcode
 @code
-driver_init("NVM", 1, 0, "/dev/nvmblk1");
+driver_init("NVM", 1, 0, "/dev/nvmblk1", NULL);
 @endcode
 
 \subsection drv-nvm-ddesc-release Driver release

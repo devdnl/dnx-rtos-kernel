@@ -27,7 +27,7 @@ Brief   Partition driver
 ==============================================================================*/
 #include "drivers/driver.h"
 #include "../part_ioctl.h"
-#include "drivers/class/storage/mbr.h"
+#include "mbr.h"
 
 /*==============================================================================
   Local macros
@@ -38,6 +38,7 @@ Brief   Partition driver
 #define LABEL_MINOR_OFFSET 16 /* named GPT partition nodes: minors 17..31 */
 #define NAME_LEN           37 /* GPT partition name in UTF-8 (with NUL) */
 #define NODE_LEN           96
+#define CONF_LEN           192 /* configuration string of partition instance */
 #define MBR_TYPE_GPT       0xEE
 #define GPT_ENTRY_MIN_SIZE 128
 
@@ -78,6 +79,7 @@ typedef struct {
         u8_t sector[SECTOR_SIZE];
         entry_t entry[MAX_PARTITIONS]; /* index: partition number - 1, empty: sectors == 0 */
         char node[NODE_LEN];
+        char conf[CONF_LEN];
 } table_t;
 
 /*==============================================================================
@@ -87,6 +89,7 @@ static int configure(PART_t *hdl, const PART_config_t *conf);
 static int read_partition_table(PART_t *hdl, bool update_nodes);
 static int release_instance(PART_t *hdl);
 static void part_node(char *node, const char *prefix, int n);
+static int configure_str(PART_t *hdl, const char *str);
 
 /*==============================================================================
   Local object
@@ -108,12 +111,12 @@ MODULE_NAME(PART);
  * @param[out]          **device_handle        device allocated memory
  * @param[in ]            major                major device number
  * @param[in ]            minor                minor device number
- * @param[in ]            config               optional module configuration
+ * @param[in ]            config               configuration string (NULL: not given)
  *
  * @return One of errno value (errno.h).
  */
 //==============================================================================
-API_MOD_INIT(PART, void **device_handle, u8_t major, u8_t minor, const void *config)
+API_MOD_INIT(PART, void **device_handle, u8_t major, u8_t minor, const char *config)
 {
         int err = sys_zalloc(sizeof(PART_t), device_handle);
         if (!err) {
@@ -125,7 +128,7 @@ API_MOD_INIT(PART, void **device_handle, u8_t major, u8_t minor, const void *con
                 err = sys_mutex_create(KMTX_TYPE_RECURSIVE, &hdl->mutex);
                 if (!err) {
                         if (config) {
-                                err = configure(hdl, config);
+                                err = configure_str(hdl, config);
                         }
 
                         if (err) {
@@ -371,24 +374,7 @@ API_MOD_IOCTL(PART, void *device_handle, int request, void *arg)
                 break;
 
         case IOCTL_PART__CONFIGURE_STR:
-                if (arg) {
-                        char path[64];
-                        char label[NAME_LEN];
-                        char nodes[48];
-                        PART_config_t cfg = {
-                                .path = path,
-                                .block_size = sys_opt_get_int(arg, "block_size", SECTOR_SIZE),
-                                .offset_blocks = sys_opt_get_int(arg, "offset_blocks", 0),
-                                .total_blocks = sys_opt_get_int(arg, "total_blocks", 0),
-                                .part = sys_opt_get_int(arg, "part", 0),
-                                .label = sys_opt_get_str_copy(arg, "label", label, sizeof(label)) ? label : NULL,
-                                .nodes = sys_opt_get_str_copy(arg, "nodes", nodes, sizeof(nodes)) ? nodes : NULL,
-                        };
-
-                        if (sys_opt_get_str_copy(arg, "path", path, sizeof(path)) && (cfg.block_size > 0)) {
-                                err = configure(hdl, &cfg);
-                        }
-                }
+                err = configure_str(hdl, arg);
                 break;
 
         case IOCTL_PART__READ_PARTITION_TABLE:
@@ -845,7 +831,7 @@ static bool is_node_name(const char *name)
         }
 
         for (; *name; name++) {
-                if ((*name <= ' ') || (*name == '/')) {
+                if ((*name <= ' ') || (*name == '/') || (*name == ',') || (*name == '=')) {
                         return false;
                 }
         }
@@ -894,23 +880,20 @@ static void update_nodes(PART_t *disk, table_t *tbl)
                         continue;
                 }
 
-                PART_config_t cfg = {
-                        .path = disk->path,
-                        .block_size = SECTOR_SIZE,
-                        .offset_blocks = ent->first_lba,
-                        .total_blocks = ent->sectors,
-                        .part = n,
-                };
+                int len = sys_strfmt(tbl->conf, CONF_LEN, "path=%s,offset_blocks=%lu,total_blocks=%lu", disk->path,
+                        cast(unsigned long, ent->first_lba), cast(unsigned long, ent->sectors));
 
-                if (!(disk->part_nodes & bit) && (drv_instance_init(disk->major, n, tbl->node, &cfg) == 0)) {
-                        disk->part_nodes |= bit;
+                if (!(disk->part_nodes & bit)) {
+                        sys_strfmt(&tbl->conf[len], CONF_LEN - len, ",part=%d", n);
+                        if (drv_instance_init(disk->major, n, tbl->node, tbl->conf) == 0) {
+                                disk->part_nodes |= bit;
+                        }
                 }
 
                 if (!(disk->label_nodes & bit) && is_node_name(ent->name)) {
                         sys_strfmt(tbl->node, NODE_LEN, "%s-%s", prefix, ent->name);
-                        cfg.part = 0;
-                        cfg.label = ent->name;
-                        if (drv_instance_init(disk->major, lminor, tbl->node, &cfg) == 0) {
+                        sys_strfmt(&tbl->conf[len], CONF_LEN - len, ",label=%s", ent->name);
+                        if (drv_instance_init(disk->major, lminor, tbl->node, tbl->conf) == 0) {
                                 disk->label_nodes |= bit;
                         }
                 }
@@ -1017,6 +1000,42 @@ static int read_partition_table(PART_t *hdl, bool nodes)
         }
 
         sys_free(cast(void **, &tbl));
+
+        return err;
+}
+
+//==============================================================================
+/**
+ * @brief  Function configures device by configuration string.
+ *
+ * @param  hdl          device handle
+ * @param  str          configuration string (IOCTL_PART__CONFIGURE_STR)
+ *
+ * @return One of errno value.
+ */
+//==============================================================================
+static int configure_str(PART_t *hdl, const char *str)
+{
+        int err = EINVAL;
+
+        if (str) {
+                char path[64];
+                char label[NAME_LEN];
+                char nodes[48];
+                PART_config_t cfg = {
+                        .path = path,
+                        .block_size = sys_opt_get_int(str, "block_size", SECTOR_SIZE),
+                        .offset_blocks = sys_opt_get_int(str, "offset_blocks", 0),
+                        .total_blocks = sys_opt_get_int(str, "total_blocks", 0),
+                        .part = sys_opt_get_int(str, "part", 0),
+                        .label = sys_opt_get_str_copy(str, "label", label, sizeof(label)) ? label : NULL,
+                        .nodes = sys_opt_get_str_copy(str, "nodes", nodes, sizeof(nodes)) ? nodes : NULL,
+                };
+
+                if (sys_opt_get_str_copy(str, "path", path, sizeof(path)) && (cfg.block_size > 0)) {
+                        err = configure(hdl, &cfg);
+                }
+        }
 
         return err;
 }

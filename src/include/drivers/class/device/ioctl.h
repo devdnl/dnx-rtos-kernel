@@ -49,10 +49,15 @@ extern "C" {
  *  The request is handled by drivers that define request
  *  IOCTL_<MODULE>__CONFIGURE_STR. Keys, values and behavior of keys that are
  *  not given are described in section "Configuration string" of each driver
- *  (file <module>_ioctl.h, table: Key, Value, Omitted, Description). From
- *  shell the string is set by program modprobe:
+ *  (file <module>_ioctl.h, table: Key, Value, Omitted, Description). The same
+ *  string is the configuration of driver initialization (applied before the
+ *  node is created):
  *  @code
- *  modprobe -i <MODULE> <major> <minor> <node> -c <string>   # init and configure
+ *  driver_init("UART", 1, 0, "/dev/ttyS1", "baud=9600,parity=even");
+ *  @endcode
+ *  From shell the string is set by program modprobe:
+ *  @code
+ *  modprobe -i <MODULE> <major> <minor> [node] -c <string>   # init and configure
  *  modprobe -c <node> <string>                               # configure
  *  @endcode
  *
@@ -63,7 +68,7 @@ extern "C" {
  *  \li number - decimal, hexadecimal with prefix 0x (e.g. 0x50) or binary with
  *      prefix 0b; a leading zero means octal number, so use 8 not 08,
  *  \li bool - 1, yes, on, true, enable, set or 0, no, off, false, disable,
- *      reset,
+ *      reset; key without value is true (e.g. "hw_flow_ctrl" = "hw_flow_ctrl=yes"),
  *  \li `a`, `b`, `c` - one of names, or index of name (first name is 0),
  *      other value: EINVAL,
  *  \li path - file path, name - text (without commas).

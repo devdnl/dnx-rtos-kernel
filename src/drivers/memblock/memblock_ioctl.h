@@ -44,10 +44,10 @@ is treated as different device even major number is the same.
 To initialize driver the following code can be used:
 
 @code
-driver_init("MEMBLOCK", 0, 0, "/dev/memblk1");
+driver_init("MEMBLOCK", 0, 0, "/dev/memblk1", NULL);
 @endcode
 @code
-driver_init("MEMBLOCK", 1, 0, "/dev/memblk2");
+driver_init("MEMBLOCK", 1, 0, "/dev/memblk2", NULL);
 @endcode
 
 \subsection drv-memblock-ddesc-release Driver release

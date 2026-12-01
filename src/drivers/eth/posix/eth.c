@@ -30,6 +30,7 @@
 #include "drivers/driver.h"
 #include "posix/host/host.h"
 #include "../eth_ioctl.h"
+#include "../../class/ethif/ethif_cfgstr.h"
 
 /*==============================================================================
   Local macros
@@ -62,6 +63,7 @@ struct eth {
 /*==============================================================================
   Local function prototypes
 ==============================================================================*/
+static int configure_str(struct eth *hdl, const char *str);
 static int eth_start(struct eth *hdl);
 static int eth_stop(struct eth *hdl);
 static int eth_get_info(struct eth *hdl, ETHIF_status_t *status);
@@ -93,12 +95,12 @@ MODULE_NAME(ETH);
  * @param[out]          **device_handle        device allocated memory
  * @param[in ]            major                major device number
  * @param[in ]            minor                minor device number
- * @param[in ]            config               optional module configuration
+ * @param[in ]            config               configuration string (NULL: not given)
  *
  * @return One of errno value (errno.h)
  */
 //==============================================================================
-API_MOD_INIT(ETH, void **device_handle, u8_t major, u8_t minor, const void *config)
+API_MOD_INIT(ETH, void **device_handle, u8_t major, u8_t minor, const char *config)
 {
         if ((major != 0) || (minor != 0)) {
                 return ENODEV;
@@ -119,12 +121,14 @@ API_MOD_INIT(ETH, void **device_handle, u8_t major, u8_t minor, const void *conf
                 hdl->tx_timeout_ms = _WAIT_FOREVER_MS;
 
                 err = sys_mutex_create(KMTX_TYPE_NORMAL, &hdl->mutex);
-                if (!err) {
-                        if (config) {
-                                hdl->config = *cast(ETHIF_config_t *, config);
-                                hdl->configured = true;
+                if (!err && config) {
+                        err = configure_str(hdl, config);
+                        if (err) {
+                                sys_mutex_destroy(hdl->mutex);
                         }
-                } else {
+                }
+
+                if (err) {
                         sys_free(device_handle);
                 }
         }
@@ -294,6 +298,10 @@ API_MOD_IOCTL(ETH, void *device_handle, int request, void *arg)
                                 sys_mutex_unlock(hdl->mutex);
                         }
                 }
+                break;
+
+        case IOCTL_ETH__CONFIGURE_STR:
+                err = configure_str(hdl, arg);
                 break;
 
         case IOCTL_ETHIF__SEND_PACKET:
@@ -595,6 +603,34 @@ static bool is_frame_accepted(struct eth *hdl, const u8_t *frame, size_t len)
         }
 
         return memcmp(frame, hdl->config.MAC, sizeof(hdl->config.MAC)) == 0;
+}
+
+//==============================================================================
+/**
+ * @brief  Function configures interface by configuration string.
+ *
+ * @param  hdl          driver handle
+ * @param  str          configuration string (IOCTL_ETH__CONFIGURE_STR)
+ *
+ * @return One of errno value.
+ */
+//==============================================================================
+static int configure_str(struct eth *hdl, const char *str)
+{
+        if (!str) {
+                return EINVAL;
+        }
+
+        int err = sys_mutex_lock(hdl->mutex, MUTEX_TIMEOUT);
+        if (!err) {
+                if (ETHIF_config_from_str(&hdl->config, &hdl->configured, str) < 0) {
+                        err = EINVAL;
+                }
+
+                sys_mutex_unlock(hdl->mutex);
+        }
+
+        return err;
 }
 
 /*==============================================================================

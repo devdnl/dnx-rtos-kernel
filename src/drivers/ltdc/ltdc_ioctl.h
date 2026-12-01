@@ -41,10 +41,10 @@ Only major-minor 0-0 numbers can be used.
 To initialize driver the following code can be used:
 
 @code
-driver_init("LTDC", 0, 0, "/dev/LTDC0-0");
+driver_init("LTDC", 0, 0, "/dev/LTDC0-0", NULL);
 @endcode
 @code
-driver_init("LTDC", 0, 1, "/dev/LTDC0-1");
+driver_init("LTDC", 0, 1, "/dev/LTDC0-1", NULL);
 @endcode
 
 \subsection drv-ltdc-ddesc-release Driver release
@@ -57,21 +57,23 @@ driver_release("LTDC", 0, 1);
 @endcode
 
 \subsection drv-ltdc-ddesc-cfg Driver configuration
-Driver can be configured by using driver_init2() or IOCTL_LTDC__CONFIGURE ioctl()
-request.
+Driver can be configured by configuration string (driver_init(), program
+`modprobe`) or IOCTL_LTDC__CONFIGURE ioctl() request.
 
 \subsection drv-ltdc-ddesc-cfgstr Configuration string
 Configuration string (@ref IOCTL_LTDC__CONFIGURE_STR, program `modprobe -c`) is
 a list of `key=value` pairs separated by commas, values are described in @ref
 IOCTL_DEVICE__CONFIGURE_STR. Keys not given keep current values.
 
-| Key            | Value                                                                        | Omitted        | Description |
-|----------------|------------------------------------------------------------------------------|----------------|-------------|
-| `pixel_format` | `argb8888`, `rgb888`, `rgb565`, `argb1555`, `argb4444`, `l8`, `al44`, `al88` | not changed    | pixel format of frame buffer |
-| `mem_region`   | name                                                                         | any region     | memory region of frame buffer (DMA capable), e.g. sdram (ignored in simulator) |
-| `bg_r`         | number                                                                       | not changed    | background color, red (0..255) |
-| `bg_g`         | number                                                                       | not changed    | background color, green (0..255) |
-| `bg_b`         | number                                                                       | not changed    | background color, blue (0..255) |
+| Key                | Value                                                                        | Omitted     | Description |
+|--------------------|------------------------------------------------------------------------------|-------------|-------------|
+| `pixel_format`     | `argb8888`, `rgb888`, `rgb565`, `argb1555`, `argb4444`, `l8`, `al44`, `al88` | not changed | pixel format of frame buffer |
+| `mem_region`       | name                                                                         | any region  | memory region of frame buffer (DMA capable), e.g. sdram (ignored in simulator) |
+| `bg_r`             | number                                                                       | not changed | background color, red (0..255) |
+| `bg_g`             | number                                                                       | not changed | background color, green (0..255) |
+| `bg_b`             | number                                                                       | not changed | background color, blue (0..255) |
+| `framebuffer_addr` | number                                                                       | not changed | address of frame buffer given by user, 0: allocated by driver (mem_region) |
+| `framebuffer_size` | number                                                                       | not changed | size of frame buffer given by user [bytes] (at least width × height × pixel size) |
 
 @code
 modprobe -c /dev/ltdc pixel_format=rgb565,mem_region=sdram

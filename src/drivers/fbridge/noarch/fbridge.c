@@ -46,6 +46,7 @@ typedef struct {
   Local function prototypes
 ==============================================================================*/
 static int configure(FBRIDGE_t *hdl, const FBRIDGE_conf_t *conf);
+static int configure_str(FBRIDGE_t *hdl, const char *str);
 
 /*==============================================================================
   Local object
@@ -67,12 +68,12 @@ MODULE_NAME(FBRIDGE);
  * @param[out]          **device_handle        device allocated memory
  * @param[in ]            major                major device number
  * @param[in ]            minor                minor device number
- * @param[in ]            config               optional module configuration
+ * @param[in ]            config               configuration string (NULL: not given)
  *
  * @return One of errno value (errno.h).
  */
 //==============================================================================
-API_MOD_INIT(FBRIDGE, void **device_handle, u8_t major, u8_t minor, const void *config)
+API_MOD_INIT(FBRIDGE, void **device_handle, u8_t major, u8_t minor, const char *config)
 {
         int err = EFAULT;
 
@@ -84,7 +85,7 @@ API_MOD_INIT(FBRIDGE, void **device_handle, u8_t major, u8_t minor, const void *
                 hdl->minor = minor;
 
                 if (config) {
-                        err = configure(hdl, config);
+                        err = configure_str(hdl, config);
                 }
 
                 if (err) {
@@ -250,17 +251,7 @@ API_MOD_IOCTL(FBRIDGE, void *device_handle, int request, void *arg)
                 break;
 
         case IOCTL_FBRIDGE__CONFIGURE_STR:
-                if (arg) {
-                        char rd[64], wr[64];
-                        FBRIDGE_conf_t cfg = {.read_path = rd, .write_path = wr};
-
-                        if (sys_opt_get_str_copy(arg, "read_path", rd, sizeof(rd)) &&
-                                sys_opt_get_str_copy(arg, "write_path", wr, sizeof(wr))) {
-                                err = configure(hdl, &cfg);
-                        } else {
-                                err = EINVAL;
-                        }
-                }
+                err = configure_str(hdl, arg);
                 break;
         }
 
@@ -342,6 +333,35 @@ static int configure(FBRIDGE_t *hdl, const FBRIDGE_conf_t *conf)
                         hdl->write_file = new_write_file;
                 } else {
                         sys_fclose(new_read_file);
+                }
+        }
+
+        return err;
+}
+
+//==============================================================================
+/**
+ * @brief  Function configures device by configuration string.
+ *
+ * @param  hdl          device handle
+ * @param  str          configuration string (IOCTL_FBRIDGE__CONFIGURE_STR)
+ *
+ * @return One of errno value.
+ */
+//==============================================================================
+static int configure_str(FBRIDGE_t *hdl, const char *str)
+{
+        int err = EINVAL;
+
+        if (str) {
+                char rd[64], wr[64];
+                FBRIDGE_conf_t cfg = {.read_path = rd, .write_path = wr};
+
+                if (sys_opt_get_str_copy(str, "read_path", rd, sizeof(rd)) &&
+                        sys_opt_get_str_copy(str, "write_path", wr, sizeof(wr))) {
+                        err = configure(hdl, &cfg);
+                } else {
+                        err = EINVAL;
                 }
         }
 

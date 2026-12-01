@@ -31,6 +31,7 @@
 #include <stdalign.h>
 #include "drivers/driver.h"
 #include "eth_ioctl.h"
+#include "../../class/ethif/ethif_cfgstr.h"
 #include "stm32f4xx_hal_eth.h"
 
 #if defined(ARCH_stm32f1)
@@ -114,6 +115,7 @@ struct eth {
 /*==============================================================================
   Local function prototypes
 ==============================================================================*/
+static int configure_str(struct eth *hdl, const char *str);
 static int eth_start(struct eth *hdl);
 static int eth_stop(struct eth *hdl);
 static int eth_get_info(struct eth *hdl, ETHIF_status_t *status);
@@ -156,15 +158,13 @@ static const u8_t PHY_ADDR[] = {__ETH_PHY_ADDRESS__};
  * @param[out]          **device_handle        device allocated memory
  * @param[in ]            major                major device number
  * @param[in ]            minor                minor device number
- * @param[in ]            config               optional module configuration
+ * @param[in ]            config               configuration string (NULL: not given)
  *
  * @return One of errno value (errno.h)
  */
 //==============================================================================
-API_MOD_INIT(ETH, void **device_handle, u8_t major, u8_t minor, const void *config)
+API_MOD_INIT(ETH, void **device_handle, u8_t major, u8_t minor, const char *config)
 {
-        UNUSED_ARG1(config);
-
         if (major != 0 || minor != 0) {
                 return ENODEV;
         }
@@ -205,8 +205,7 @@ API_MOD_INIT(ETH, void **device_handle, u8_t major, u8_t minor, const void *conf
 #endif
 
                                 if (config) {
-                                        hdl->config = *cast(ETHIF_config_t *, config);
-                                        hdl->configured = true;
+                                        err = configure_str(hdl, config);
                                 }
                         }
                 }
@@ -403,6 +402,10 @@ API_MOD_IOCTL(ETH, void *device_handle, int request, void *arg)
                         hdl->configured = true;
                         err = 0;
                 }
+                break;
+
+        case IOCTL_ETH__CONFIGURE_STR:
+                err = configure_str(hdl, arg);
                 break;
 
         case IOCTL_ETHIF__SEND_PACKET:
@@ -1152,6 +1155,25 @@ void ETH_IRQHandler(void)
 {
         HAL_ETH_IRQHandler(&eth->eth);
         sys_thread_yield_from_ISR(eth->irq_yield);
+}
+
+//==============================================================================
+/**
+ * @brief  Function configures interface by configuration string.
+ *
+ * @param  hdl          driver handle
+ * @param  str          configuration string (IOCTL_ETH__CONFIGURE_STR)
+ *
+ * @return One of errno value.
+ */
+//==============================================================================
+static int configure_str(struct eth *hdl, const char *str)
+{
+        if (!str || (ETHIF_config_from_str(&hdl->config, &hdl->configured, str) < 0)) {
+                return EINVAL;
+        }
+
+        return ESUCC;
 }
 
 /*==============================================================================

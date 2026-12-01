@@ -51,7 +51,7 @@ identification.
 
 \subsection drv-norflash-ddesc-init Driver initialization
 @code
-driver_init("NORFLASH", 0, 0, "/dev/flash0");
+driver_init("NORFLASH", 0, 0, "/dev/flash0", NULL);
 @endcode
 
 \subsection drv-norflash-ddesc-release Driver release

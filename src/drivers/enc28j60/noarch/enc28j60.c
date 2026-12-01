@@ -33,6 +33,7 @@ Brief   ENC28J60 chip driver
 ==============================================================================*/
 #include "drivers/driver.h"
 #include "../enc28j60_ioctl.h"
+#include "../../class/ethif/ethif_cfgstr.h"
 #include "spi/spi_ioctl.h"
 
 /*==============================================================================
@@ -529,6 +530,7 @@ static int enc28j60_get_link_status(ENC28J60_t *hdl, enum ETHIF_link_status *lin
 static size_t enc28j60_tx_packet(ENC28J60_t *hdl, const uint8_t *buffer, size_t buffer_size);
 
 static int enc28j60_rx_packet(ENC28J60_t *hdl, void *buffer, uint16_t *buffer_size);
+static int configure_str(ENC28J60_t *hdl, const char *str);
 
 /*==============================================================================
   Local object
@@ -550,12 +552,12 @@ MODULE_NAME(ENC28J60);
  * @param[out]          **device_handle        device allocated memory
  * @param[in ]            major                major device number
  * @param[in ]            minor                minor device number
- * @param[in ]            config               optional module configuration
+ * @param[in ]            config               configuration string (NULL: not given)
  *
  * @return One of errno value (errno.h).
  */
 //==============================================================================
-API_MOD_INIT(ENC28J60, void **device_handle, u8_t major, u8_t minor, const void *config)
+API_MOD_INIT(ENC28J60, void **device_handle, u8_t major, u8_t minor, const char *config)
 {
         int err = EFAULT;
 
@@ -579,7 +581,11 @@ API_MOD_INIT(ENC28J60, void **device_handle, u8_t major, u8_t minor, const void 
         }
 
         if (config) {
-                hdl->config = *cast(ENC28J60_config_t *, config);
+                err = configure_str(hdl, config);
+                if (err) {
+                        sys_mutex_destroy(hdl->mutex);
+                        sys_free(device_handle);
+                }
         }
 
         return err;
@@ -755,12 +761,7 @@ API_MOD_IOCTL(ENC28J60, void *device_handle, int request, void *arg)
                 break;
 
         case IOCTL_ENC28J60__CONFIGURE_STR:
-                if (arg) {
-                        if (sys_opt_get_str_copy(arg, "spi_path", hdl->spi_path, sizeof(hdl->spi_path))) {
-                                hdl->config.spi_path = hdl->spi_path;
-                                err = 0;
-                        }
-                }
+                err = configure_str(hdl, arg);
                 break;
 
         case IOCTL_ETHIF__CONFIGURE:
@@ -2378,6 +2379,42 @@ static int enc28j60_rx_packet(ENC28J60_t *hdl, void *buffer, uint16_t *buffer_si
         }
 
         return err;
+}
+
+//==============================================================================
+/**
+ * @brief  Function configures device by configuration string.
+ *
+ * @param  hdl          device handle
+ * @param  str          configuration string (IOCTL_ENC28J60__CONFIGURE_STR)
+ *
+ * @return One of errno value.
+ */
+//==============================================================================
+static int configure_str(ENC28J60_t *hdl, const char *str)
+{
+        if (!str) {
+                return EINVAL;
+        }
+
+        int keys = ETHIF_config_from_str(&hdl->ethif_config, &hdl->configured, str);
+        if (keys < 0) {
+                return EINVAL;
+        }
+
+        /* only keys of Ethernet interface: configuration of chip is not changed */
+        size_t len;
+        if (keys && !sys_opt_get_str_ref(str, "spi_path", &len)) {
+                return ESUCC;
+        }
+
+        if (!sys_opt_get_str_copy(str, "spi_path", hdl->spi_path, sizeof(hdl->spi_path))) {
+                return EINVAL;
+        }
+
+        hdl->config.spi_path = hdl->spi_path;
+
+        return ESUCC;
 }
 
 /*==============================================================================

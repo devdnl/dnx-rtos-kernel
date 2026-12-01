@@ -44,10 +44,10 @@ of memory capacity. Minor number is ignored (should be set to 0).
 To initialize driver the following code can be used:
 
 @code
-driver_init("DHT11", 0, 0, "/dev/DHT11-0");  // device path can be more descriptive
+driver_init("DHT11", 0, 0, "/dev/DHT11-0", NULL);  // device path can be more descriptive
 @endcode
 @code
-driver_init("DHT11", 1, 0, "/dev/DHT11-1");
+driver_init("DHT11", 1, 0, "/dev/DHT11-1", NULL);
 @endcode
 
 \subsection drv-dht11-ddesc-release Driver release

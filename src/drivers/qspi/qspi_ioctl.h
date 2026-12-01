@@ -44,10 +44,10 @@ In stm32f4 only 0 can be set as major number. Minor can be set from 0 to 1.
 To initialize driver the following code can be used:
 
 @code
-driver_init("QSPI", 0, 0, "/dev/qspi-blk0");
+driver_init("QSPI", 0, 0, "/dev/qspi-blk0", NULL);
 @endcode
 @code
-driver_init("QSPI", 0, 1, "/dev/qspi-blk1");
+driver_init("QSPI", 0, 1, "/dev/qspi-blk1", NULL);
 @endcode
 
 \subsection drv-qspi-ddesc-release Driver release
@@ -156,10 +156,8 @@ static const QSPI_config_t qspi_configuration = {
         .read_status_register_command    = &qspi_rdsr,
 }
 
-// configuration in initialization phase
-driver_init2("QSPI", 0, 0, "/dev/qspi", &qspi_configuration);
+driver_init("QSPI", 0, 0, "/dev/qspi", NULL);
 
-// or configuration later
 int qspi = open("/dev/qspi", O_RDWR);
 if (qspi >= 0) {
         ioctl(qspi, IOCTL_QSPI__CONFIGURE, &qspi_configuration);

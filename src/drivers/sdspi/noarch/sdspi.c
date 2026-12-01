@@ -127,6 +127,7 @@ static ssize_t card_write_sectors(SDSPI_t *hdl, const u8_t *src, size_t nsectors
 static int card_initialize(SDSPI_t *hdl);
 static int card_read(SDSPI_t *hdl, u8_t *dst, size_t count, u64_t lseek, size_t *rdcnt);
 static int card_write(SDSPI_t *hdl, const u8_t *src, size_t count, u64_t lseek, size_t *wrcnt);
+static int configure_str(SDSPI_t *hdl, const char *str);
 
 /*==============================================================================
   Local object definitions
@@ -146,12 +147,12 @@ static const u16_t SECTOR_SIZE = 512;
  * @param[out]          **device_handle        device allocated memory
  * @param[in ]            major                major device number
  * @param[in ]            minor                minor device number
- * @param[in ]            config               optional module configuration
+ * @param[in ]            config               configuration string (NULL: not given)
  *
  * @return One of errno value (errno.h)
  */
 //==============================================================================
-API_MOD_INIT(SDSPI, void **device_handle, u8_t major, u8_t minor, const void *config)
+API_MOD_INIT(SDSPI, void **device_handle, u8_t major, u8_t minor, const char *config)
 {
         SDSPI_t *hdl = NULL;
         int err = sys_zalloc(sizeof(SDSPI_t), cast(void **, &hdl));
@@ -162,7 +163,7 @@ API_MOD_INIT(SDSPI, void **device_handle, u8_t major, u8_t minor, const void *co
                 err = sys_mutex_create(KMTX_TYPE_NORMAL, &hdl->protect_mtx);
                 if (!err) {
                         if (config) {
-                                err = configure(hdl, config);
+                                err = configure_str(hdl, config);
                         }
                 }
 
@@ -325,19 +326,9 @@ API_MOD_IOCTL(SDSPI, void *device_handle, int request, void *arg)
                 break;
         }
 
-        case IOCTL_SDSPI__CONFIGURE_STR: {
-                char path[64];
-                SDSPI_config_t cfg;
-                cfg.filepath = path;
-                cfg.timeout = sys_opt_get_int(arg, "timeout", 1000);
-
-                if (arg && sys_opt_get_str_copy(arg, "spi_path", path, sizeof(path)) && cfg.timeout > 0) {
-                        err = configure(hdl, &cfg);
-                } else {
-                        err = EINVAL;
-                }
+        case IOCTL_SDSPI__CONFIGURE_STR:
+                err = configure_str(hdl, arg);
                 break;
-        }
 
         case IOCTL_SDSPI__INITIALIZE_CARD:
                 err = sys_mutex_lock(hdl->protect_mtx, _WAIT_FOREVER_MS);
@@ -1006,6 +997,32 @@ static int card_write(SDSPI_t *hdl, const u8_t *src, size_t count, u64_t lseek, 
                 }
 
                 SPI_deselect_card(hdl);
+        }
+
+        return err;
+}
+
+//==============================================================================
+/**
+ * @brief  Function configures device by configuration string.
+ *
+ * @param  hdl          device handle
+ * @param  str          configuration string (IOCTL_SDSPI__CONFIGURE_STR)
+ *
+ * @return One of errno value.
+ */
+//==============================================================================
+static int configure_str(SDSPI_t *hdl, const char *str)
+{
+        int err = EINVAL;
+
+        char path[64];
+        SDSPI_config_t cfg;
+        cfg.filepath = path;
+        cfg.timeout = sys_opt_get_int(str, "timeout", 1000);
+
+        if (str && sys_opt_get_str_copy(str, "spi_path", path, sizeof(path)) && cfg.timeout > 0) {
+                err = configure(hdl, &cfg);
         }
 
         return err;

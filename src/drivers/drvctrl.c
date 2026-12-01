@@ -829,13 +829,13 @@ static void driver__remove(dev_t devid)
  * @param  modno        module number
  * @param  major        module major number
  * @param  minor        module minor number
- * @param  config       module configuration (optional, NULL if not used)
+ * @param  config       configuration string (NULL: not used)
  * @param  mem          module memory to be allocated by driver
  *
  * @return One of errno value.
  */
 //==============================================================================
-static inline int driver__initialize(u16_t modno, u8_t major, u8_t minor, const void *config, void **mem)
+static inline int driver__initialize(u16_t modno, u8_t major, u8_t minor, const char *config, void **mem)
 {
         return module__entry(modno)->IF.drv_init(mem, major, minor, config);
 }
@@ -863,13 +863,13 @@ static inline int driver__release(u16_t modno, void *mem)
  * @param [IN]  major               major number
  * @param [IN]  minor               minor number
  * @param [IN]  node_path           path name to create in the file system (can be NULL or empty string)
- * @param [IN]  config              driver configuration (can be NULL)
+ * @param [IN]  config              configuration string (can be NULL)
  * @param [OUT] id                  module id (can be NULL)
  *
  * @return One of error code (errno)
  */
 //==============================================================================
-int _driver_init(const char *module, u8_t major, u8_t minor, const char *node_path, const void *config, dev_t *id)
+int _driver_init(const char *module, u8_t major, u8_t minor, const char *node_path, const char *config, dev_t *id)
 {
         int err;
 

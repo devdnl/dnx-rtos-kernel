@@ -87,8 +87,8 @@ extern "C" {
         drv_module_get_instance(_module_name_, u8_t__major, u8_t__minor, void_pp__mem)
 
 #undef drv_instance_init
-#define drv_instance_init(u8_t__major, u8_t__minor, const_char__node, const_void__config) \
-        drv_module_instance_init(_module_name_, u8_t__major, u8_t__minor, const_char__node, const_void__config)
+#define drv_instance_init(u8_t__major, u8_t__minor, const_char__node, const_char__config) \
+        drv_module_instance_init(_module_name_, u8_t__major, u8_t__minor, const_char__node, const_char__config)
 
 #undef drv_instance_release
 #define drv_instance_release(u8_t__major, u8_t__minor, const_char__node) \
@@ -158,9 +158,12 @@ extern "C" {
  * @param device_handle [<b>void **</b>]        driver memory (output)
  * @param major         [<b>u8_t</b>]           device major number
  * @param minor         [<b>u8_t</b>]           device minor number
+ * @param config        [<b>const char *</b>]   configuration string "key=value,key,..."
+ *                                              (NULL: not given), the same keys as
+ *                                              IOCTL_DEVICE__CONFIGURE_STR request
  * @return One of @ref errno value.
  */
-#define API_MOD_INIT(modname, device_handle, major, minor)
+#define API_MOD_INIT(modname, device_handle, major, minor, config)
 #else
 #define API_MOD_INIT(modname, ...) _MODULE_EXTERN_C int _##modname##_init(__VA_ARGS__)
 #endif
@@ -530,12 +533,12 @@ int drv_get_instance(u8_t major, u8_t minor, void **mem);
  * @param major         major number
  * @param minor         minor number
  * @param node          node path (NULL: no node)
- * @param config        instance configuration (can be NULL)
+ * @param config        configuration string (NULL: not used)
  *
  * @return One of @ref errno value.
  */
 //==============================================================================
-int drv_instance_init(u8_t major, u8_t minor, const char *node, const void *config);
+int drv_instance_init(u8_t major, u8_t minor, const char *node, const char *config);
 
 //==============================================================================
 /**
@@ -692,13 +695,13 @@ extern int drv_module_get_instance(const char *module_name, u8_t major, u8_t min
  * @param major                 major number
  * @param minor                 minor number
  * @param node                  node path (NULL: no node)
- * @param config                instance configuration
+ * @param config                configuration string (NULL: not used)
  *
  * @return One of @ref errno value.
  */
 //==============================================================================
 extern int drv_module_instance_init(const char *module_name, u8_t major, u8_t minor, const char *node,
-        const void *config);
+        const char *config);
 
 //==============================================================================
 /**

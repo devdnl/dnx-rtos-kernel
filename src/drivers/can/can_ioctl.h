@@ -46,7 +46,7 @@ Minor number should be set to 0.
 To initialize driver the following code can be used:
 
 @code
-driver_init("CAN", 0, 0, "/dev/can");
+driver_init("CAN", 0, 0, "/dev/can", NULL);
 @endcode
 
 \subsection drv-can-ddesc-release Driver release

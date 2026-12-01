@@ -42,10 +42,10 @@ Driver handles ...
 To initialize driver the following code can be used:
 
 @code
-driver_init("EMI", 0, 0, "/dev/EMI0-0");
+driver_init("EMI", 0, 0, "/dev/EMI0-0", NULL);
 @endcode
 @code
-driver_init("EMI", 0, 1, "/dev/EMI0-1");
+driver_init("EMI", 0, 1, "/dev/EMI0-1", NULL);
 @endcode
 
 \subsection drv-emi-ddesc-release Driver release

@@ -47,6 +47,7 @@ static void release_resources(u8_t major);
 static void slave_select(struct SPI_slave *hdl);
 static void slave_deselect(struct SPI_slave *hdl);
 static int bus_lock(struct SPI_slave *hdl, bool *RAW_mode);
+static int configure_str(struct SPI_slave *hdl, const char *str);
 
 /*==============================================================================
   Local objects
@@ -79,12 +80,12 @@ struct SPI *_SPI[_NUMBER_OF_SPI_PERIPHERALS];
  * @param[out]          **device_handle        device allocated memory
  * @param[in ]            major                major device number
  * @param[in ]            minor                minor device number
- * @param[in ]            config               optional module configuration
+ * @param[in ]            config               configuration string (NULL: not given)
  *
  * @return One of errno value (errno.h)
  */
 //==============================================================================
-API_MOD_INIT(SPI, void **device_handle, u8_t major, u8_t minor, const void *config)
+API_MOD_INIT(SPI, void **device_handle, u8_t major, u8_t minor, const char *config)
 {
         UNUSED_ARG1(minor);
 
@@ -125,14 +126,17 @@ API_MOD_INIT(SPI, void **device_handle, u8_t major, u8_t minor, const void *conf
                 hdl->major = major;
                 hdl->minor = minor;
 
-                if (config) {
-                        hdl->config = *cast(SPI_config_t *, config);
-                        slave_deselect(hdl);
-                }
-
                 drv_unlock(&hdl->lock, true);
 
                 _SPI[major]->slave_count++;
+
+                if (config) {
+                        err = configure_str(hdl, config);
+                        if (err) {
+                                _SPI[major]->slave_count--;
+                                sys_free(device_handle);
+                        }
+                }
         }
 
 finish:
@@ -328,25 +332,7 @@ API_MOD_IOCTL(SPI, void *device_handle, int request, void *arg)
                 break;
 
         case IOCTL_SPI__CONFIGURE_STR:
-                if (arg) {
-                        SPI_config_t cfg = hdl->config;
-                        cfg.clk_divider = sys_opt_get_int(arg, "clk_divider", cfg.clk_divider);
-                        cfg.mode = sys_opt_get_int(arg, "mode", cfg.mode);
-                        cfg.msb_first = sys_opt_get_bool(arg, "msb_first", cfg.msb_first);
-                        cfg.CS_port_idx = sys_opt_get_int(arg, "cs_port", cfg.CS_port_idx);
-                        cfg.CS_pin_idx = sys_opt_get_int(arg, "cs_pin", cfg.CS_pin_idx);
-                        cfg.CS_reverse = sys_opt_get_bool(arg, "cs_reverse", cfg.CS_reverse);
-
-                        if ((cfg.clk_divider > SPI_CLK_DIV__256) || (cfg.mode > SPI_MODE__3)) {
-                                err = EINVAL;
-                        } else {
-                                hdl->config = cfg;
-                                slave_deselect(hdl);
-                                err = ESUCC;
-                        }
-                } else {
-                        err = EINVAL;
-                }
+                err = configure_str(hdl, arg);
                 break;
 
         case IOCTL_SPI__GET_CONFIGURATION:
@@ -586,6 +572,41 @@ static void slave_deselect(struct SPI_slave *hdl)
 {
         (hdl->config.CS_reverse == true) ? _GPIO_DDI_clear_pin(hdl->config.CS_port_idx, hdl->config.CS_pin_idx)
                                          : _GPIO_DDI_set_pin(hdl->config.CS_port_idx, hdl->config.CS_pin_idx);
+}
+
+//==============================================================================
+/**
+ * @brief  Function configures device by configuration string.
+ *
+ * @param  hdl          device handle
+ * @param  str          configuration string (IOCTL_SPI__CONFIGURE_STR)
+ *
+ * @return One of errno value.
+ */
+//==============================================================================
+static int configure_str(struct SPI_slave *hdl, const char *str)
+{
+        int err = EINVAL;
+
+        if (str) {
+                SPI_config_t cfg = hdl->config;
+                cfg.clk_divider = sys_opt_get_int(str, "clk_divider", cfg.clk_divider);
+                cfg.mode = sys_opt_get_int(str, "mode", cfg.mode);
+                cfg.msb_first = sys_opt_get_bool(str, "msb_first", cfg.msb_first);
+                cfg.CS_port_idx = sys_opt_get_int(str, "cs_port", cfg.CS_port_idx);
+                cfg.CS_pin_idx = sys_opt_get_int(str, "cs_pin", cfg.CS_pin_idx);
+                cfg.CS_reverse = sys_opt_get_bool(str, "cs_reverse", cfg.CS_reverse);
+
+                if ((cfg.clk_divider > SPI_CLK_DIV__256) || (cfg.mode > SPI_MODE__3)) {
+                        err = EINVAL;
+                } else {
+                        hdl->config = cfg;
+                        slave_deselect(hdl);
+                        err = ESUCC;
+                }
+        }
+
+        return err;
 }
 
 /*==============================================================================

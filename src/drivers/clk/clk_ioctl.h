@@ -45,7 +45,7 @@ Both driver numbers should be set to 0.
 To initialize driver the following code can be used:
 
 @code
-driver_init("CLK", 0, 0, "/dev/clk");
+driver_init("CLK", 0, 0, "/dev/clk", NULL);
 @endcode
 
 \subsection drv-clk-ddesc-release Driver release

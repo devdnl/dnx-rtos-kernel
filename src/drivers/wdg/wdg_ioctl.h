@@ -45,7 +45,7 @@ Both major and minor numbers should be set to 0.
 To initialize driver the following code can be used:
 
 @code
-driver_init("WDG", 0, 0, "/dev/wdg");
+driver_init("WDG", 0, 0, "/dev/wdg", NULL);
 @endcode
 
 @note Watchdog peripheral starts counting reset time from driver initialization.

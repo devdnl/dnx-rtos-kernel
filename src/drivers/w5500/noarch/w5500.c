@@ -27,6 +27,7 @@ Brief   W5500 SPI Ethernet controller (MACRAW mode)
 ==============================================================================*/
 #include "drivers/driver.h"
 #include "../w5500_ioctl.h"
+#include "../../class/ethif/ethif_cfgstr.h"
 #include "spi/spi_ioctl.h"
 #include "gpio/gpio_ddi.h"
 
@@ -123,6 +124,8 @@ static int eth_stop(W5500_t *hdl);
 static int eth_status(W5500_t *hdl, ETHIF_status_t *status);
 static int eth_send(W5500_t *hdl, const ETHIF_packet_t *pkt);
 static int eth_receive(W5500_t *hdl, ETHIF_packet_t *pkt);
+static int configure(W5500_t *hdl, const W5500_config_t *conf);
+static int configure_str(W5500_t *hdl, const char *str);
 
 /*==============================================================================
   Local object
@@ -139,11 +142,11 @@ MODULE_NAME(W5500);
  * @param[out]          **device_handle        device allocated memory
  * @param[in ]            major                major device number
  * @param[in ]            minor                minor device number
- * @param[in ]            config               optional module configuration
+ * @param[in ]            config               configuration string (NULL: not given)
  * @return One of errno value (errno.h).
  */
 //==============================================================================
-API_MOD_INIT(W5500, void **device_handle, u8_t major, u8_t minor, const void *config)
+API_MOD_INIT(W5500, void **device_handle, u8_t major, u8_t minor, const char *config)
 {
         if (minor != 0) {
                 return ENODEV;
@@ -157,11 +160,14 @@ API_MOD_INIT(W5500, void **device_handle, u8_t major, u8_t minor, const void *co
                 hdl->tx_timeout_ms = TX_TIMEOUT_MS;
 
                 err = sys_mutex_create(KMTX_TYPE_RECURSIVE, &hdl->mtx);
-                if (!err) {
-                        if (config) {
-                                hdl->conf = *cast(const W5500_config_t *, config);
+                if (!err && config) {
+                        err = configure_str(hdl, config);
+                        if (err) {
+                                sys_mutex_destroy(hdl->mtx);
                         }
-                } else {
+                }
+
+                if (err) {
                         sys_free(device_handle);
                 }
         }
@@ -302,33 +308,11 @@ API_MOD_IOCTL(W5500, void *device_handle, int request, void *arg)
 
         switch (request) {
         case IOCTL_W5500__CONFIGURE:
+                err = configure(hdl, arg);
+                break;
+
         case IOCTL_W5500__CONFIGURE_STR:
-                err = sys_mutex_lock(hdl->mtx, MUTEX_TIMEOUT);
-                if (!err) {
-                        if (hdl->run) {
-                                err = EBUSY;
-
-                        } else if (request == IOCTL_W5500__CONFIGURE) {
-                                hdl->conf = *cast(const W5500_config_t *, arg);
-
-                        } else {
-                                memset(&hdl->conf, 0, sizeof(hdl->conf));
-                                if (sys_opt_get_str_copy(arg, "spi_path", hdl->spi_path, sizeof(hdl->spi_path))) {
-                                        hdl->conf.spi_path = hdl->spi_path;
-                                }
-                                int port = sys_opt_get_int(arg, "reset_port", -1);
-                                int pin = sys_opt_get_int(arg, "reset_pin", -1);
-                                hdl->conf.reset_pin_used = (port >= 0) && (pin >= 0);
-                                hdl->conf.reset_port_idx = port;
-                                hdl->conf.reset_pin_idx = pin;
-                        }
-
-                        if (!err && !hdl->conf.spi_path) {
-                                err = EINVAL;
-                        }
-
-                        sys_mutex_unlock(hdl->mtx);
-                }
+                err = configure_str(hdl, arg);
                 break;
 
         case IOCTL_ETHIF__CONFIGURE:
@@ -861,6 +845,78 @@ static int eth_receive(W5500_t *hdl, ETHIF_packet_t *pkt)
 
                 sys_sleep_ms(RX_POLL_MS);
         }
+}
+
+//==============================================================================
+/**
+ * @brief  Function configures device (not running).
+ *
+ * @param  hdl          device handle
+ * @param  conf         configuration
+ *
+ * @return One of errno value.
+ */
+//==============================================================================
+static int configure(W5500_t *hdl, const W5500_config_t *conf)
+{
+        int err = sys_mutex_lock(hdl->mtx, MUTEX_TIMEOUT);
+        if (!err) {
+                if (hdl->run) {
+                        err = EBUSY;
+
+                } else if (!conf->spi_path) {
+                        err = EINVAL;
+
+                } else {
+                        hdl->conf = *conf;
+                }
+
+                sys_mutex_unlock(hdl->mtx);
+        }
+
+        return err;
+}
+
+//==============================================================================
+/**
+ * @brief  Function configures device by configuration string.
+ *
+ * @param  hdl          device handle
+ * @param  str          configuration string (IOCTL_W5500__CONFIGURE_STR)
+ *
+ * @return One of errno value.
+ */
+//==============================================================================
+static int configure_str(W5500_t *hdl, const char *str)
+{
+        if (!str) {
+                return EINVAL;
+        }
+
+        int keys = ETHIF_config_from_str(&hdl->eth, &hdl->configured, str);
+        if (keys < 0) {
+                return EINVAL;
+        }
+
+        /* only keys of Ethernet interface: configuration of chip is not changed */
+        size_t len;
+        if (keys && !sys_opt_get_str_ref(str, "spi_path", &len) && !sys_opt_get_str_ref(str, "reset_port", &len) &&
+                !sys_opt_get_str_ref(str, "reset_pin", &len)) {
+                return ESUCC;
+        }
+
+        int port = sys_opt_get_int(str, "reset_port", -1);
+        int pin = sys_opt_get_int(str, "reset_pin", -1);
+
+        W5500_config_t conf = {
+                .spi_path = sys_opt_get_str_copy(str, "spi_path", hdl->spi_path, sizeof(hdl->spi_path)) ? hdl->spi_path
+                                                                                                        : NULL,
+                .reset_pin_used = (port >= 0) && (pin >= 0),
+                .reset_port_idx = port,
+                .reset_pin_idx = pin,
+        };
+
+        return configure(hdl, &conf);
 }
 
 /*==============================================================================

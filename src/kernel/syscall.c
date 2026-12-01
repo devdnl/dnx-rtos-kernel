@@ -167,7 +167,7 @@ typedef enum {
         SYSCALL_SYNC,                   // int errno (void)
         SYSCALL_GETTIMEOFDAY,           // int errno (struct timeval *tv, struct timezone *tz)
         SYSCALL_SETTIMEOFDAY,           // int errno (const struct timeval *tv, const struct timezone *tz)
-        SYSCALL_DRIVERINIT,             // int errno (const char *mod_name, int *major, int *minor  const char *node_path, const void *config)
+        SYSCALL_DRIVERINIT,             // int errno (const char *mod_name, int *major, int *minor, const char *node_path, const char *config)
         SYSCALL_DRIVERRELEASE,          // int errno (const char *mod_name, int *major, int *minor)
         SYSCALL_KERNELPANICINFO,        // int errno (kernel_panic_info_t *info)
         SYSCALL_NETADD,                 // int errno (char *netname, NET_family_t *family, const char *if_path)
@@ -1385,7 +1385,7 @@ static int syscall_driverinit(syscallrq_t *rq)
         GETARG(int *, major);
         GETARG(int *, minor);
         GETARG(const char *, node_path);
-        GETARG(const void *, config);
+        GETARG(const char *, config);
 
         dev_t drvid = -1;
         return _driver_init(mod_name, *major, *minor, node_path, config, &drvid);

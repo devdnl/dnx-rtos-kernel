@@ -163,6 +163,7 @@ static void destroy_all_tasks(_process_t *proc, bool with_zero);
 
 static bool is_appset_table_valid(const _program_table_desc_t *table);
 static bool is_program_entry_known(const _program_entry_t *entry);
+static int file_ioctl(kfile_t *file, int request, ...);
 
 #if defined(CMD_PATHS)
 static bool is_cmd_path(const char *cmd);
@@ -861,24 +862,13 @@ void _process_exit(_process_t *proc, int status)
 
                 proc->taskdata[0].status = status;
 
-                kfile_t *stdin = cast(kfile_t *, proc->desctab.resource[0]);
-                kfile_t *stdout = cast(kfile_t *, proc->desctab.resource[1]);
-                kfile_t *stderr = cast(kfile_t *, proc->desctab.resource[2]);
-
-                va_list none;
-                if (stdin and (stdin->header.type == RES_TYPE_FILE)) {
-                        _vfs_vfioctl(stdin, IOCTL_VFS__DEFAULT_RD_MODE, none);
-                        _vfs_vfioctl(stdin, IOCTL_VFS__DEFAULT_WR_MODE, none);
-                }
-
-                if (stdout and (stdout->header.type == RES_TYPE_FILE)) {
-                        _vfs_vfioctl(stdout, IOCTL_VFS__DEFAULT_RD_MODE, none);
-                        _vfs_vfioctl(stdout, IOCTL_VFS__DEFAULT_WR_MODE, none);
-                }
-
-                if (stderr and (stderr->header.type == RES_TYPE_FILE)) {
-                        _vfs_vfioctl(stderr, IOCTL_VFS__DEFAULT_RD_MODE, none);
-                        _vfs_vfioctl(stderr, IOCTL_VFS__DEFAULT_WR_MODE, none);
+                /* default (blocking) mode of stdin, stdout and stderr */
+                for (int fd = 0; fd < 3; fd++) {
+                        kfile_t *file = cast(kfile_t *, proc->desctab.resource[fd]);
+                        if (file and (file->header.type == RES_TYPE_FILE)) {
+                                file_ioctl(file, IOCTL_VFS__DEFAULT_RD_MODE);
+                                file_ioctl(file, IOCTL_VFS__DEFAULT_WR_MODE);
+                        }
                 }
 
                 ATOMIC (process_mtx) {
@@ -4052,7 +4042,6 @@ finish:
 }
 #endif
 
-#if defined(PROGRAM_FILES)
 //==============================================================================
 /**
  * @brief  Function call ioctl of the file.
@@ -4073,6 +4062,7 @@ static int file_ioctl(kfile_t *file, int request, ...)
         return err;
 }
 
+#if defined(PROGRAM_FILES)
 //==============================================================================
 /**
  * @brief  Function open file with program (appsetfs: IOCTL_VFS__GET_PROGRAM)

@@ -66,6 +66,8 @@ typedef struct {
   Local function prototypes
 ==============================================================================*/
 static u32_t get_timer_frequency(PWM_t *hdl);
+static int configure_str(PWM_t *hdl, const char *str);
+API_MOD_RELEASE(PWM, void *device_handle);
 
 /*==============================================================================
   Local object
@@ -160,12 +162,12 @@ static const TIM_addr_t TIM[] = {
  * @param[out]          **device_handle        device allocated memory
  * @param[in ]            major                major device number
  * @param[in ]            minor                minor device number
- * @param[in ]            config               optional module configuration
+ * @param[in ]            config               configuration string (NULL: not given)
  *
  * @return One of errno value (errno.h).
  */
 //==============================================================================
-API_MOD_INIT(PWM, void **device_handle, u8_t major, u8_t minor, const void *config)
+API_MOD_INIT(PWM, void **device_handle, u8_t major, u8_t minor, const char *config)
 {
         int err = EFAULT;
 
@@ -206,11 +208,10 @@ API_MOD_INIT(PWM, void **device_handle, u8_t major, u8_t minor, const void *conf
                         TIM[hdl->timer].reg->CR1 |= TIM_CR1_CEN;
 
                         if (config) {
-                                const PWM_config_t *conf = config;
-
-                                TIM[hdl->timer].reg->PSC = conf->prescaler > 0 ? conf->prescaler - 1 : conf->prescaler;
-                                TIM[hdl->timer].reg->ARR = conf->reload;
-                                TIM[hdl->timer].reg->CNT = 0;
+                                err = configure_str(hdl, config);
+                                if (err) {
+                                        _PWM_release(hdl);
+                                }
                         }
                 }
         }
@@ -429,24 +430,7 @@ API_MOD_IOCTL(PWM, void *device_handle, int request, void *arg)
                 break;
 
         case IOCTL_PWM__CONFIGURE_STR:
-                if (arg) {
-                        u32_t prescaler = TIM[hdl->timer].reg->PSC + 1;
-                        u32_t reload = TIM[hdl->timer].reg->ARR;
-
-                        prescaler = sys_opt_get_int(arg, "prescaler", prescaler);
-                        reload = sys_opt_get_int(arg, "reload", reload);
-
-                        if ((prescaler > UINT16_MAX + 1) || (reload > UINT16_MAX)) {
-                                err = EINVAL;
-                        } else {
-                                TIM[hdl->timer].reg->PSC = prescaler > 0 ? prescaler - 1 : 0;
-                                TIM[hdl->timer].reg->ARR = reload;
-                                TIM[hdl->timer].reg->CNT = 0;
-                                err = ESUCC;
-                        }
-                } else {
-                        err = EINVAL;
-                }
+                err = configure_str(hdl, arg);
                 break;
 
         case IOCTL_PWM__AUTO_ADJUST:
@@ -604,6 +588,40 @@ static u32_t get_timer_frequency(PWM_t *hdl)
                         return freq.PCLK2_Frequency;
                 }
         }
+}
+
+//==============================================================================
+/**
+ * @brief  Function configures device by configuration string.
+ *
+ * @param  hdl          device handle
+ * @param  str          configuration string (IOCTL_PWM__CONFIGURE_STR)
+ *
+ * @return One of errno value.
+ */
+//==============================================================================
+static int configure_str(PWM_t *hdl, const char *str)
+{
+        int err = EINVAL;
+
+        if (str) {
+                u32_t prescaler = TIM[hdl->timer].reg->PSC + 1;
+                u32_t reload = TIM[hdl->timer].reg->ARR;
+
+                prescaler = sys_opt_get_int(str, "prescaler", prescaler);
+                reload = sys_opt_get_int(str, "reload", reload);
+
+                if ((prescaler > UINT16_MAX + 1) || (reload > UINT16_MAX)) {
+                        err = EINVAL;
+                } else {
+                        TIM[hdl->timer].reg->PSC = prescaler > 0 ? prescaler - 1 : 0;
+                        TIM[hdl->timer].reg->ARR = reload;
+                        TIM[hdl->timer].reg->CNT = 0;
+                        err = ESUCC;
+                }
+        }
+
+        return err;
 }
 
 /*==============================================================================

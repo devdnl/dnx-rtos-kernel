@@ -56,10 +56,10 @@ configured in module options. Terminal 0 must be initialized first and released 
 To initialize driver the following code can be used:
 
 @code
-driver_init("TTY", 0, 0, "/dev/tty0");          // terminal 0 (io with e.g. /dev/ttyS0)
-driver_init("TTY", 0, 1, "/dev/tty1");          // terminal 1 (io with e.g. /dev/ttyS0)
-driver_init("TTY", 1, 0, "/dev/tty10");         // terminal 0 (io with e.g. /dev/ttyS1)
-driver_init("TTY", 1, 1, "/dev/tty11");         // terminal 1 (io with e.g. /dev/ttyS1)
+driver_init("TTY", 0, 0, "/dev/tty0", NULL);          // terminal 0 (io with e.g. /dev/ttyS0)
+driver_init("TTY", 0, 1, "/dev/tty1", NULL);          // terminal 1 (io with e.g. /dev/ttyS0)
+driver_init("TTY", 1, 0, "/dev/tty10", NULL);         // terminal 0 (io with e.g. /dev/ttyS1)
+driver_init("TTY", 1, 1, "/dev/tty11", NULL);         // terminal 1 (io with e.g. /dev/ttyS1)
 @endcode
 
 \subsection drv-tty-ddesc-release Driver release

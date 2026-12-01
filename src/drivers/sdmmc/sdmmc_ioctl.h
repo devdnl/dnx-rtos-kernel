@@ -32,6 +32,15 @@ Driver handles SD/MMC/eMMC cards/chips.
 \li stm32f4
 \li stm32f7
 \li stm32h7
+\li posix (simulator: card is the host disk selected by key `host_disk`,
+    simulator option `--disk <n>=<file>`, file size multiple of 512 bytes;
+    without the key or disk the card is not inserted, a disk can be used by
+    one driver instance only)
+
+The driver is divided into the common part `sdmmc.c` (module interface,
+configuration, card initialization, transfer retries) and the block level
+low level driver (`_SDMMC_LLD__*()` functions of `sdmmc.h`): `stm32fx/sdmmc_lld.c`
+(ST HAL of stm32f4/f7/h7) and `posix/sdmmc_lld.c`.
 
 \section drv-sdmmc-ddesc Details
 \subsection drv-sdmmc-ddesc-num Meaning of major and minor numbers
@@ -47,12 +56,12 @@ Each new major number is a new instance of driver.
 To initialize driver the following code can be used:
 
 @code
-driver_init("SDMMC", 0, 0, "/dev/sda");
+driver_init("SDMMC", 0, 0, "/dev/sda", "bus_wide=4,speed_mode=high,hw_flow_ctrl=yes");
 @endcode
 
 Card 2:
 @code
-driver_init("SDMMC", 1, 0, "/dev/sdb");
+driver_init("SDMMC", 1, 0, "/dev/sdb", NULL);
 @endcode
 
 \subsection drv-sdmmc-ddesc-release Driver release
@@ -65,9 +74,30 @@ driver_release("SDMMC", 1, 0);
 @endcode
 
 \subsection drv-sdmmc-ddesc-cfg Driver configuration
-Driver configuration can be done only by using configuration files (by Configtool).
-Configuration is static because there is no necessary to change driver
-configuration during runtime.
+The card is initialized by driver initialization with configuration given by
+configuration string of driver_init() (NULL: default values). Configuration
+can be changed later by request @ref IOCTL_SDMMC__CONFIGURE (structure @ref
+SDMMC_config_t) or @ref IOCTL_SDMMC__CONFIGURE_STR, the card is initialized
+again with new configuration (file systems on the card should be unmounted).
+
+\subsection drv-sdmmc-ddesc-cfgstr Configuration string
+Configuration string (driver_init(), @ref IOCTL_SDMMC__CONFIGURE_STR, program
+`modprobe`) is a list of `key=value` pairs separated by commas, values are
+described in @ref IOCTL_DEVICE__CONFIGURE_STR. All keys are set by each
+configuration (not given: value of column Omitted). Keys specific for low
+level driver (`host_disk`) are not changed by @ref IOCTL_SDMMC__CONFIGURE.
+
+| Key                | Value                                           | Omitted   | Description |
+|--------------------|-------------------------------------------------|-----------|-------------|
+| `device_type`      | `sd`, `mmc`                                     | `sd`      | card type |
+| `clock_edge`       | `rising`, `falling`                             | `rising`  | clock edge of data sampling |
+| `bus_wide`         | `1`, `4`, `8`                                   | `1`       | data bus width [bits] |
+| `speed_mode`       | `default`, `auto`, `high`, `mmc_ddr`, `sd_ultra` | `default` | bus speed mode |
+| `card_timeout`     | number                                          | 500       | card operation timeout [ms] |
+| `clock_div`        | number                                          | 1         | clock divider (1..256) |
+| `clock_power_save` | bool                                            | no        | clock stopped when bus is idle |
+| `hw_flow_ctrl`     | bool                                            | no        | hardware flow control |
+| `host_disk`        | number                                          | none      | posix only: host disk of the card (0..7) |
 
 \subsection drv-sdmmc-ddesc-write Data write
 Writing data to device is the same as writing data to regular file with some
@@ -93,7 +123,7 @@ Card initialization example code.
 #include <sys/ioctl.h>
 
 // creating SD card nodes
-driver_init("SDMMC", 0, 0, "/dev/sda");
+driver_init("SDMMC", 0, 0, "/dev/sda", NULL);
 
 // SD Card initialization
 FILE *f = fopen("/dev/sda", "r+");
@@ -123,6 +153,7 @@ mount("fatfs", "/dev/sda1", "/mnt", "");
   Include files
 ==============================================================================*/
 #include "drivers/ioctl_macros.h"
+#include "drivers/class/device/ioctl.h"
 #include "drivers/class/storage/ioctl.h"
 
 #ifdef __cplusplus
@@ -143,12 +174,20 @@ extern "C" {
 #define IOCTL_SDMMC__INITIALIZE_CARD IOCTL_STORAGE__INITIALIZE
 
 /**
- *  @brief  SDMMC configuration.
+ *  @brief  SDMMC configuration, the card is initialized again.
  *  @param  [WR] @ref SDMMC_config_t *  SDMMC configuration object.
  *  @return On success 0 is returned.
  *          On error -1 is returned and @ref errno is set.
  */
 #define IOCTL_SDMMC__CONFIGURE _IOW(SDMMC, 0x00, SDMMC_config_t *)
+
+/**
+ *  @brief  Configure device by configuration string, keys and values:
+ *          @ref drv-sdmmc-ddesc-cfgstr. The card is initialized again.
+ *  @param  [WR] const char * configuration string
+ *  @return On success 0 is returned, otherwise -1 and @ref errno is set.
+ */
+#define IOCTL_SDMMC__CONFIGURE_STR IOCTL_DEVICE__CONFIGURE_STR
 
 /*==============================================================================
   Exported object types
@@ -178,7 +217,7 @@ typedef enum {
 } SDMMC_speed_mode_t;
 
 /**
- * SDMMC module configuration structure.
+ * SDMMC module configuration.
  */
 typedef struct {
         SDMMC_device_type_t device_type;

@@ -53,6 +53,7 @@ typedef struct {
 ==============================================================================*/
 static int configure(ADC_t *hdl, const ADC_config_t *cfg);
 static int convert(ADC_t *hdl, u8_t channel, u32_t *raw);
+static int configure_str(ADC_t *hdl, const char *str);
 
 /*==============================================================================
   Local object
@@ -69,11 +70,11 @@ MODULE_NAME(ADC);
  * @param[out]          **device_handle        device allocated memory
  * @param[in ]            major                major device number
  * @param[in ]            minor                minor device number
- * @param[in ]            config               optional module configuration
+ * @param[in ]            config               configuration string (NULL: not given)
  * @return One of errno value (errno.h).
  */
 //==============================================================================
-API_MOD_INIT(ADC, void **device_handle, u8_t major, u8_t minor, const void *config)
+API_MOD_INIT(ADC, void **device_handle, u8_t major, u8_t minor, const char *config)
 {
         if (minor != 0) {
                 return ENODEV;
@@ -99,7 +100,12 @@ API_MOD_INIT(ADC, void **device_handle, u8_t major, u8_t minor, const void *conf
                                 .sample_time_ns = DEFAULT_SAMPLE_NS,
                         };
 
-                        err = configure(hdl, config ? config : &DEFAULT);
+                        err = configure(hdl, &DEFAULT);
+
+                        if (!err && config) {
+                                err = configure_str(hdl, config);
+                        }
+
                         if (err) {
                                 _ADC_LLD__deinit(major);
                         }
@@ -253,15 +259,9 @@ API_MOD_IOCTL(ADC, void *device_handle, int request, void *arg)
                 err = configure(hdl, arg);
                 break;
 
-        case IOCTL_ADC__CONFIGURE_STR: {
-                ADC_config_t cfg = hdl->conf;
-                cfg.resolution = sys_opt_get_int(arg, "resolution", cfg.resolution);
-                cfg.oversampling = sys_opt_get_int(arg, "oversampling", cfg.oversampling);
-                cfg.vref_mV = sys_opt_get_int(arg, "vref_mv", cfg.vref_mV);
-                cfg.sample_time_ns = sys_opt_get_int(arg, "sample_time_ns", cfg.sample_time_ns);
-                err = configure(hdl, &cfg);
+        case IOCTL_ADC__CONFIGURE_STR:
+                err = configure_str(hdl, arg);
                 break;
-        }
 
         case IOCTL_ADC__GET_CONFIGURATION:
                 *cast(ADC_config_t *, arg) = hdl->conf;
@@ -407,6 +407,30 @@ static int convert(ADC_t *hdl, u8_t channel, u32_t *raw)
         *raw = (sum + (n / 2)) / n;
 
         return ESUCC;
+}
+
+//==============================================================================
+/**
+ * @brief  Function configures device by configuration string.
+ *
+ * @param  hdl          device handle
+ * @param  str          configuration string (IOCTL_ADC__CONFIGURE_STR)
+ *
+ * @return One of errno value.
+ */
+//==============================================================================
+static int configure_str(ADC_t *hdl, const char *str)
+{
+        int err = EINVAL;
+
+        ADC_config_t cfg = hdl->conf;
+        cfg.resolution = sys_opt_get_int(str, "resolution", cfg.resolution);
+        cfg.oversampling = sys_opt_get_int(str, "oversampling", cfg.oversampling);
+        cfg.vref_mV = sys_opt_get_int(str, "vref_mv", cfg.vref_mV);
+        cfg.sample_time_ns = sys_opt_get_int(str, "sample_time_ns", cfg.sample_time_ns);
+        err = configure(hdl, &cfg);
+
+        return err;
 }
 
 /*==============================================================================

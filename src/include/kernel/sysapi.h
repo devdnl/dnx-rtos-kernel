@@ -2117,11 +2117,12 @@ extern size_t sys_opt_get_str_copy(const char *opts, const char *var, char *buf,
 
 //==============================================================================
 /**
- * @brief  Function return integer value from given configuration.
+ * @brief  Function return boolean value from given configuration.
  *
- * Function found expression: VAR=BOOL(false, true, on, off, enable, disable, yes, no).
- * If none of given values is found, then function return <i>defval</i> defined
- * by user.
+ * Function found expression: VAR=BOOL (1, yes, on, true, enable, set or 0, no,
+ * off, false, disable, reset; whole value is compared) or VAR without value
+ * (flag, e.g. "hw_flow_ctrl": true). If variable is not found or value is not
+ * correct, then function return <i>defval</i> defined by user.
  *
  * @param opts          options to analyze
  * @param var           variable to search
@@ -2135,6 +2136,9 @@ extern int sys_opt_get_bool(const char *opts, const char *var, int defval);
 //==============================================================================
 /**
  * @brief  Function check if flag exist.
+ *
+ * Flag is a key without value separated by comma or space, e.g. "ro" in
+ * "cache=zero,ro" (key or value containing the flag text is not a flag).
  *
  * @param opts          options to analyze
  * @param flag          flag to find

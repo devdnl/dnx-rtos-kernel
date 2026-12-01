@@ -61,10 +61,10 @@ of memory capacity.
 To initialize driver the following code can be used:
 
 @code
-driver_init("SPI", 0, 0, "/dev/SPI0-0");  // device path can be more descriptive
+driver_init("SPI", 0, 0, "/dev/SPI0-0", NULL);  // device path can be more descriptive
 @endcode
 @code
-driver_init("SPI", 0, 1, "/dev/SPI0-1");  // next SPI device on SPI0 bus
+driver_init("SPI", 0, 1, "/dev/SPI0-1", NULL);  // next SPI device on SPI0 bus
 @endcode
 
 \subsection drv-spi-ddesc-release Driver release

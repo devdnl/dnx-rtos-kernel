@@ -41,7 +41,7 @@ has no meaning and should be set to 0.
 To initialize driver the following code can be used:
 
 @code
-driver_init("ENC28J60", 0, 0, "/dev/eth0");
+driver_init("ENC28J60", 0, 0, "/dev/eth0", NULL);
 @endcode
 
 \subsection drv-enc28j60-ddesc-release Driver release
@@ -57,11 +57,18 @@ the <tt>./config</tt> directory or by using Configtool.
 \subsection drv-enc28j60-ddesc-cfgstr Configuration string
 Configuration string (@ref IOCTL_ENC28J60__CONFIGURE_STR, program `modprobe -c`)
 is a list of `key=value` pairs separated by commas, values are described in @ref
-IOCTL_DEVICE__CONFIGURE_STR.
+IOCTL_DEVICE__CONFIGURE_STR. Keys of Ethernet interface (@ref
+IOCTL_ETHIF__CONFIGURE) not given keep current values, string with only these
+keys does not change configuration of chip (spi_path is not required).
+Interface is configured when MAC address is not zero.
 
-| Key        | Value | Omitted  | Description |
-|------------|-------|----------|-------------|
-| `spi_path` | path  | required | SPI device file of the chip (used at IOCTL_ETHIF__START) |
+| Key        | Value               | Omitted     | Description |
+|------------|---------------------|-------------|-------------|
+| `spi_path` | path                | required    | SPI device file of the chip (used at IOCTL_ETHIF__START) |
+| `mac`      | `xx:xx:xx:xx:xx:xx` | not changed | MAC address (hexadecimal bytes), e.g. 02:00:00:00:00:01 |
+| `speed`    | `10`, `100`         | not changed | interface speed [Mbps] |
+| `duplex`   | `half`, `full`      | not changed | duplex mode |
+| `autoneg`  | bool                | not changed | auto negotiation |
 
 @code
 modprobe -i ENC28J60 0 0 /dev/eth0 -c spi_path=/dev/spi-eth

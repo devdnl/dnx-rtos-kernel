@@ -89,9 +89,9 @@ MODULE_NAME(URANDOM);
  * @return One of errno value (errno.h).
  */
 //==============================================================================
-API_MOD_INIT(URANDOM, void **device_handle, u8_t major, u8_t minor)
+API_MOD_INIT(URANDOM, void **device_handle, u8_t major, u8_t minor, const char *config)
 {
-        UNUSED_ARG1(major);
+        UNUSED_ARG2(major, config);
 
         if (minor != 0) {
                 return ENODEV;

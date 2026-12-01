@@ -70,6 +70,7 @@ typedef struct base {
   Local function prototypes
 ==============================================================================*/
 static u32_t get_timer_frequency(void);
+static int configure_str(TIMENC_t *hdl, const char *str);
 
 /*==============================================================================
   Local object
@@ -92,12 +93,12 @@ static BASE_t *BASE;
  * @param[out]          **device_handle        device allocated memory
  * @param[in ]            major                major device number
  * @param[in ]            minor                minor device number
- * @param[in ]            config               optional module configuration
+ * @param[in ]            config               configuration string (NULL: not given)
  *
  * @return One of errno value (errno.h).
  */
 //==============================================================================
-API_MOD_INIT(TIMENC, void **device_handle, u8_t major, u8_t minor, const void *config)
+API_MOD_INIT(TIMENC, void **device_handle, u8_t major, u8_t minor, const char *config)
 {
         int err = EFAULT;
 
@@ -141,9 +142,7 @@ API_MOD_INIT(TIMENC, void **device_handle, u8_t major, u8_t minor, const void *c
                                 hdl->base = BASE;
 
                                 if (config) {
-                                        const TIMENC_config_t *conf = config;
-                                        hdl->pin_A = conf->pin_A;
-                                        hdl->pin_B = conf->pin_B;
+                                        configure_str(hdl, config);
                                 }
 
                                 hdl->base->encoder[hdl->base->encoders++] = hdl;
@@ -323,15 +322,7 @@ API_MOD_IOCTL(TIMENC, void *device_handle, int request, void *arg)
                 break;
 
         case IOCTL_TIMENC__CONFIGURE_STR:
-                if (arg) {
-                        hdl->pin_A.port_idx = sys_opt_get_int(arg, "a_port", hdl->pin_A.port_idx);
-                        hdl->pin_A.pin_idx = sys_opt_get_int(arg, "a_pin", hdl->pin_A.pin_idx);
-                        hdl->pin_B.port_idx = sys_opt_get_int(arg, "b_port", hdl->pin_B.port_idx);
-                        hdl->pin_B.pin_idx = sys_opt_get_int(arg, "b_pin", hdl->pin_B.pin_idx);
-                        err = ESUCC;
-                } else {
-                        err = EINVAL;
-                }
+                err = configure_str(hdl, arg);
                 break;
         }
 
@@ -419,6 +410,31 @@ void TIM7_IRQHandler(void)
         }
 
         TIMER->SR = 0;
+}
+
+//==============================================================================
+/**
+ * @brief  Function configures device by configuration string.
+ *
+ * @param  hdl          device handle
+ * @param  str          configuration string (IOCTL_TIMENC__CONFIGURE_STR)
+ *
+ * @return One of errno value.
+ */
+//==============================================================================
+static int configure_str(TIMENC_t *hdl, const char *str)
+{
+        int err = EINVAL;
+
+        if (str) {
+                hdl->pin_A.port_idx = sys_opt_get_int(str, "a_port", hdl->pin_A.port_idx);
+                hdl->pin_A.pin_idx = sys_opt_get_int(str, "a_pin", hdl->pin_A.pin_idx);
+                hdl->pin_B.port_idx = sys_opt_get_int(str, "b_port", hdl->pin_B.port_idx);
+                hdl->pin_B.pin_idx = sys_opt_get_int(str, "b_pin", hdl->pin_B.pin_idx);
+                err = ESUCC;
+        }
+
+        return err;
 }
 
 /*==============================================================================

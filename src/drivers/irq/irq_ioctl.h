@@ -57,10 +57,10 @@ numbers.
 To initialize driver the following code can be used:
 
 @code
-driver_init("IRQ", 0, 0, "/dev/button0");
+driver_init("IRQ", 0, 0, "/dev/button0", NULL);
 @endcode
 @code
-driver_init("IRQ", 0, 1, "/dev/button1");
+driver_init("IRQ", 0, 1, "/dev/button1", NULL);
 @endcode
 
 \subsection drv-irq-ddesc-release Driver release

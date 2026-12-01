@@ -51,10 +51,10 @@ only one GPIO peripheral then the major number is always 0.
 To initialize driver the following code can be used:
 
 @code
-driver_init("GPIO", 0, 0, "/dev/GPIOA");
+driver_init("GPIO", 0, 0, "/dev/GPIOA", NULL);
 @endcode
 @code
-driver_init("GPIO", 1, 0, "/dev/GPIOB");
+driver_init("GPIO", 1, 0, "/dev/GPIOB", NULL);
 @endcode
 
 \subsection drv-gpio-ddesc-release Driver release

@@ -56,10 +56,10 @@ The minor number is not used at all and only 0 is accepted.
 To initialize driver the following code can be used:
 
 @code
-driver_init("DMA", 0, 0, "/dev/DMA1");
+driver_init("DMA", 0, 0, "/dev/DMA1", NULL);
 @endcode
 @code
-driver_init("DMA", 1, 0, "/dev/DMA2");
+driver_init("DMA", 1, 0, "/dev/DMA2", NULL);
 @endcode
 
 \subsection drv-dma-ddesc-release Driver release

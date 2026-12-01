@@ -44,6 +44,7 @@ typedef struct {
 /*==============================================================================
   Local function prototypes
 ==============================================================================*/
+static int configure_str(MEMBLOCK_t *hdl, const char *str);
 
 /*==============================================================================
   Local object
@@ -65,12 +66,12 @@ MODULE_NAME(MEMBLOCK);
  * @param[out]          **device_handle        device allocated memory
  * @param[in ]            major                major device number
  * @param[in ]            minor                minor device number
- * @param[in ]            config               optional module configuration
+ * @param[in ]            config               configuration string (NULL: not given)
  *
  * @return One of errno value (errno.h).
  */
 //==============================================================================
-API_MOD_INIT(MEMBLOCK, void **device_handle, u8_t major, u8_t minor, const void *config)
+API_MOD_INIT(MEMBLOCK, void **device_handle, u8_t major, u8_t minor, const char *config)
 {
         int err = sys_zalloc(sizeof(MEMBLOCK_t), device_handle);
         if (!err) {
@@ -80,7 +81,10 @@ API_MOD_INIT(MEMBLOCK, void **device_handle, u8_t major, u8_t minor, const void 
                 hdl->minor = minor;
 
                 if (config) {
-                        hdl->config = *cast(const MEMBLOCK_config_t *, config);
+                        err = configure_str(hdl, config);
+                        if (err) {
+                                sys_free(device_handle);
+                        }
                 }
         }
 
@@ -245,33 +249,7 @@ API_MOD_IOCTL(MEMBLOCK, void *device_handle, int request, void *arg)
                 break;
 
         case IOCTL_MEMBLOCK__CONFIGURE_STR:
-                if (arg) {
-                        static const char *const ACCESS[] = {"rdonly", "wronly", "rdwr"};
-                        static const uint32_t ACCESS_FLAGS[] = {O_RDONLY, O_WRONLY, O_RDWR};
-
-                        int access = -2;
-                        for (size_t i = 0; i < ARRAY_SIZE(ACCESS_FLAGS); i++) {
-                                if (hdl->config.access == ACCESS_FLAGS[i]) {
-                                        access = i;
-                                }
-                        }
-
-                        access = sys_opt_get_enum(arg, "access", ACCESS, ARRAY_SIZE(ACCESS), access);
-                        if (access == -1) {
-                                err = EINVAL;
-                        } else {
-                                if (access >= 0) {
-                                        hdl->config.access = ACCESS_FLAGS[access];
-                                }
-                                hdl->config.memory_address = cast(u32_t,
-                                        sys_opt_get_int(arg, "memory_address", hdl->config.memory_address));
-                                hdl->config.block_size = cast(u32_t,
-                                        sys_opt_get_int(arg, "block_size", hdl->config.block_size));
-                                err = ESUCC;
-                        }
-                } else {
-                        err = EINVAL;
-                }
+                err = configure_str(hdl, arg);
                 break;
 
         case IOCTL_MEMBLOCK__GET_CONFIGURATION:
@@ -324,6 +302,49 @@ API_MOD_STAT(MEMBLOCK, void *device_handle, struct vfs_dev_stat *device_stat)
         device_stat->st_blksize = 1;
 
         return ESUCC;
+}
+
+//==============================================================================
+/**
+ * @brief  Function configures device by configuration string.
+ *
+ * @param  hdl          device handle
+ * @param  str          configuration string (IOCTL_MEMBLOCK__CONFIGURE_STR)
+ *
+ * @return One of errno value.
+ */
+//==============================================================================
+static int configure_str(MEMBLOCK_t *hdl, const char *str)
+{
+        int err = EINVAL;
+
+        if (str) {
+                static const char *const ACCESS[] = {"rdonly", "wronly", "rdwr"};
+                static const uint32_t ACCESS_FLAGS[] = {O_RDONLY, O_WRONLY, O_RDWR};
+
+                int access = -2;
+                for (size_t i = 0; i < ARRAY_SIZE(ACCESS_FLAGS); i++) {
+                        if (hdl->config.access == ACCESS_FLAGS[i]) {
+                                access = i;
+                        }
+                }
+
+                access = sys_opt_get_enum(str, "access", ACCESS, ARRAY_SIZE(ACCESS), access);
+                if (access == -1) {
+                        err = EINVAL;
+                } else {
+                        if (access >= 0) {
+                                hdl->config.access = ACCESS_FLAGS[access];
+                        }
+                        hdl->config.memory_address = cast(u32_t,
+                                sys_opt_get_int(str, "memory_address", hdl->config.memory_address));
+                        hdl->config.block_size = cast(u32_t,
+                                sys_opt_get_int(str, "block_size", hdl->config.block_size));
+                        err = ESUCC;
+                }
+        }
+
+        return err;
 }
 
 /*==============================================================================

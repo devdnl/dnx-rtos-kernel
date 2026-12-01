@@ -42,10 +42,10 @@ Minor number is not used and should be set to 0.
 To initialize driver the following code can be used:
 
 @code
-driver_init("ZERO", 0, 0, "/dev/ZERO0-0");
+driver_init("ZERO", 0, 0, "/dev/ZERO0-0", NULL);
 @endcode
 @code
-driver_init("ZERO", 0, 1, "/dev/ZERO0-1");
+driver_init("ZERO", 0, 1, "/dev/ZERO0-1", NULL);
 @endcode
 
 \subsection drv-zero-ddesc-release Driver release

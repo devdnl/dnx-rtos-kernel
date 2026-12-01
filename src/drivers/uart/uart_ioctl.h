@@ -55,8 +55,8 @@ should be always set to 0.
 To initialize driver the following code can be used:
 
 @code
-driver_init("UART", 0, 0, "/dev/ttyS0");        // UART0
-driver_init("UART", 1, 0, "/dev/ttyS1");        // UART1
+driver_init("UART", 0, 0, "/dev/ttyS0", NULL);        // UART0
+driver_init("UART", 1, 0, "/dev/ttyS1", NULL);        // UART1
 @endcode
 
 \subsection drv-uart-ddesc-release Driver release
@@ -87,6 +87,9 @@ IOCTL_DEVICE__CONFIGURE_STR. Keys not given keep current values.
 | `single_wire`  | bool                     | not changed | single wire (half duplex) mode, bit UART_FEATURE__SINGLE_WIRE |
 | `hw_flow_ctrl` | bool                     | not changed | hardware flow control RTS/CTS, bit UART_FEATURE__HARDWARE_FLOW_CTRL |
 | `features`     | number                   | not changed | all UART_FEATURE__* flags as number (single_wire and hw_flow_ctrl are applied after) |
+| `lin_break`    | `10`, `11`               | not changed | LIN break length [bits] (@ref IOCTL_UART__SET_LIN_BREAK_BITS) |
+| `de_port`      | number                   | not changed | port index of RS485 DE pin, 255: not used (@ref IOCTL_UART__SET_RS485_DE_PIN) |
+| `de_pin`       | number                   | not changed | pin index of RS485 DE pin, 255: not used |
 
 @code
 modprobe -c /dev/ttyS1 baud=115200,parity=even

@@ -44,11 +44,11 @@ accessible by using major-minor set to 0.
 To initialize driver the following code can be used:
 
 @code
-driver_init("AFM", 0, 0, "/dev/AFM");
+driver_init("AFM", 0, 0, "/dev/AFM", NULL);
 @endcode
 or:
 @code
-driver_init("AFM", 0, 0, NULL);  // without creating device node
+driver_init("AFM", 0, 0, NULL, NULL);  // without creating device node
 @endcode
 
 \subsection drv-afm-ddesc-release Driver release

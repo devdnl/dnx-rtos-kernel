@@ -108,6 +108,7 @@ static int refresh_last_line(tty_t *tty);
 static int dump_tty_buffer(tty_t *tty, char *dst, size_t *size);
 static int set_raw_mode(tty_t *tty, bool enable);
 static void io_destroy(tty_io_t **io);
+static int configure_str(tty_t *tty, const char *str);
 
 /*==============================================================================
   Local object definitions
@@ -131,12 +132,12 @@ static const _thread_attr_t SERVICE_IN_ATTR = {
  * @param[out]          **device_handle        device allocated memory
  * @param[in ]            major                major device number
  * @param[in ]            minor                minor device number (terminal number)
- * @param[in ]            config               optional module configuration
+ * @param[in ]            config               configuration string (NULL: not given)
  *
  * @return One of errno value (errno.h)
  */
 //==============================================================================
-API_MOD_INIT(TTY, void **device_handle, u8_t major, u8_t minor, const void *config)
+API_MOD_INIT(TTY, void **device_handle, u8_t major, u8_t minor, const char *config)
 {
         int err = ENODEV;
 
@@ -216,7 +217,7 @@ API_MOD_INIT(TTY, void **device_handle, u8_t major, u8_t minor, const void *conf
                 tty->minor = minor;
 
                 if (config) {
-                        err = configure(tty, config);
+                        err = configure_str(tty, config);
                         if (err) {
                                 goto tty_alloc_finish;
                         }
@@ -505,14 +506,7 @@ API_MOD_IOCTL(TTY, void *device_handle, int request, void *arg)
                 break;
 
         case IOCTL_TTY__CONFIGURE_STR:
-                if (arg) {
-                        char in[64], out[64];
-                        TTY_config_t cfg = {
-                                .input_file = sys_opt_get_str_copy(arg, "input_file", in, sizeof(in)) ? in : NULL,
-                                .output_file = sys_opt_get_str_copy(arg, "output_file", out, sizeof(out)) ? out : NULL,
-                        };
-                        err = configure(tty, &cfg);
-                }
+                err = configure_str(tty, arg);
                 break;
 
         case IOCTL_TTY__GET_CURRENT_TTY:
@@ -1496,6 +1490,32 @@ int tty_ucs4_to_utf8_size(int32_t ucs4)
         } else {
                 return -1;
         }
+}
+
+//==============================================================================
+/**
+ * @brief  Function configures device by configuration string.
+ *
+ * @param  tty          device handle
+ * @param  str          configuration string (IOCTL_TTY__CONFIGURE_STR)
+ *
+ * @return One of errno value.
+ */
+//==============================================================================
+static int configure_str(tty_t *tty, const char *str)
+{
+        int err = EINVAL;
+
+        if (str) {
+                char in[64], out[64];
+                TTY_config_t cfg = {
+                        .input_file = sys_opt_get_str_copy(str, "input_file", in, sizeof(in)) ? in : NULL,
+                        .output_file = sys_opt_get_str_copy(str, "output_file", out, sizeof(out)) ? out : NULL,
+                };
+                err = configure(tty, &cfg);
+        }
+
+        return err;
 }
 
 /*==============================================================================

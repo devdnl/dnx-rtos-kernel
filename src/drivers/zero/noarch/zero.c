@@ -62,9 +62,9 @@ Brief   Zero data device
  * @return One of errno value (errno.h).
  */
 //==============================================================================
-API_MOD_INIT(ZERO, void **device_handle, u8_t major, u8_t minor)
+API_MOD_INIT(ZERO, void **device_handle, u8_t major, u8_t minor, const char *config)
 {
-        UNUSED_ARG2(major, device_handle);
+        UNUSED_ARG3(major, device_handle, config);
 
         int err = EFAULT;
 

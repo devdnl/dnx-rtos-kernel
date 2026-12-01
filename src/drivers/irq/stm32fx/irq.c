@@ -92,6 +92,7 @@ static int IRQ_configure(u8_t minor, enum _IRQ_MODE mode, u8_t priority);
 static bool IRQ_handler(u8_t minor);
 static int IRQ_alloc(void);
 static void IRQ_free_if_unused(void);
+static int configure_str(u8_t minor, const char *str);
 
 /*==============================================================================
   Local object definitions
@@ -121,12 +122,12 @@ static IRQ_t *IRQ;
  * @param[out]          **device_handle        device allocated memory
  * @param[in ]            major                major device number
  * @param[in ]            minor                minor device number
- * @param[in ]            config               optional module configuration
+ * @param[in ]            config               configuration string (NULL: not given)
  *
  * @return One of errno value (errno.h)
  */
 //==============================================================================
-API_MOD_INIT(IRQ, void **device_handle, u8_t major, u8_t minor, const void *config)
+API_MOD_INIT(IRQ, void **device_handle, u8_t major, u8_t minor, const char *config)
 {
         int err = ENODEV;
 
@@ -143,14 +144,17 @@ API_MOD_INIT(IRQ, void **device_handle, u8_t major, u8_t minor, const void *conf
                                 // device's minor number is used as identifier
                                 *device_handle = cast(void *, cast(u32_t, minor));
 
-                                enum _IRQ_MODE mode = DEFAULT_CONFIG[minor].mode;
+                                IRQ_configure(minor, DEFAULT_CONFIG[minor].mode, _CPU_IRQ_SAFE_PRIORITY_);
 
                                 if (config) {
-                                        const IRQ_config_t *cfg = config;
-                                        mode = *cfg;
+                                        err = configure_str(minor, config);
+                                        if (err) {
+                                                IRQ_configure(minor, _IRQ_MODE_DISABLED, PRIORITY_KEEP);
+                                                sys_semaphore_destroy(IRQ->line[minor].sem);
+                                                IRQ->line[minor].sem = NULL;
+                                                IRQ_free_if_unused();
+                                        }
                                 }
-
-                                IRQ_configure(minor, mode, _CPU_IRQ_SAFE_PRIORITY_);
                         } else {
                                 IRQ_free_if_unused();
                         }
@@ -301,24 +305,9 @@ API_MOD_IOCTL(IRQ, void *device_handle, int request, void *arg)
                         break;
                 }
 
-                case IOCTL_IRQ__CONFIGURE_STR: {
-                        static const char *const TRIGGER[] = {
-                                [IRQ_CONFIG__IRQ_DISABLED] = "disabled",
-                                [IRQ_CONFIG__TRIGGER_ON_FALLING_EDGE] = "falling",
-                                [IRQ_CONFIG__TRIGGER_ON_RISING_EDGE] = "rising",
-                                [IRQ_CONFIG__TRIGGER_ON_BOTH_EDGES] = "both",
-                                [IRQ_CONFIG__TRIGGER_ON_LOW_LEVEL] = "low",
-                                [IRQ_CONFIG__TRIGGER_ON_HIGH_LEVEL] = "high",
-                        };
-
-                        int trigger = sys_opt_get_enum(arg, "trigger", TRIGGER, ARRAY_SIZE(TRIGGER), -1);
-                        if (trigger < 0) {
-                                err = EINVAL;
-                        } else {
-                                err = IRQ_configure(minor, cast(enum _IRQ_MODE, trigger), PRIORITY_KEEP);
-                        }
+                case IOCTL_IRQ__CONFIGURE_STR:
+                        err = configure_str(minor, arg);
                         break;
-                }
 
                 case IOCTL_IRQ__GET_COUNTER: {
                         u32_t *counter = arg;
@@ -711,6 +700,35 @@ void EXTI15_10_IRQHandler(void)
         }
 
         sys_thread_yield_from_ISR(woken);
+}
+
+//==============================================================================
+/**
+ * @brief  Function configures interrupt line by configuration string.
+ *
+ * @param  minor        interrupt line
+ * @param  str          configuration string (IOCTL_IRQ__CONFIGURE_STR)
+ *
+ * @return One of errno value.
+ */
+//==============================================================================
+static int configure_str(u8_t minor, const char *str)
+{
+        static const char *const TRIGGER[] = {
+                [IRQ_CONFIG__IRQ_DISABLED] = "disabled",
+                [IRQ_CONFIG__TRIGGER_ON_FALLING_EDGE] = "falling",
+                [IRQ_CONFIG__TRIGGER_ON_RISING_EDGE] = "rising",
+                [IRQ_CONFIG__TRIGGER_ON_BOTH_EDGES] = "both",
+                [IRQ_CONFIG__TRIGGER_ON_LOW_LEVEL] = "low",
+                [IRQ_CONFIG__TRIGGER_ON_HIGH_LEVEL] = "high",
+        };
+
+        int trigger = sys_opt_get_enum(str, "trigger", TRIGGER, ARRAY_SIZE(TRIGGER), -1);
+        if (trigger < 0) {
+                return EINVAL;
+        }
+
+        return IRQ_configure(minor, cast(enum _IRQ_MODE, trigger), PRIORITY_KEEP);
 }
 
 /*==============================================================================

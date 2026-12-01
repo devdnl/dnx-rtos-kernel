@@ -315,7 +315,7 @@ int _dtoa(double value, char *str, int prec, int n)
 //==============================================================================
 char *sys_strtoi32(const char *string, int base, i32_t *value)
 {
-        *value = 0;
+        u32_t val = 0; /* unsigned: u32_t values are converted modulo 2^32 */
 
         i32_t sign = 1;
         if (string[0] == '-') {
@@ -340,6 +340,7 @@ char *sys_strtoi32(const char *string, int base, i32_t *value)
                         base = 10;
                 }
         } else if (base < 2 || base > 16) {
+                *value = 0;
                 return const_cast(string);
         }
 
@@ -371,13 +372,12 @@ char *sys_strtoi32(const char *string, int base, i32_t *value)
                 }
 
                 /* compute value */
-                *value = *value * base;
-                *value = *value + character;
+                val = (val * base) + character;
 
                 string++;
         }
 
-        *value *= sign;
+        *value = cast(i32_t, (sign < 0) ? (0 - val) : val);
 
         return const_cast(string);
 }

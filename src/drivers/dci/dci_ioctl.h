@@ -44,7 +44,7 @@ Minor number has no meaning and should be set always to 0.
 To initialize driver the following code can be used:
 
 @code
-driver_init("DCI", 0, 0, "/dev/video");
+driver_init("DCI", 0, 0, "/dev/video", NULL);
 @endcode
 
 \subsection drv-dci-ddesc-release Driver release

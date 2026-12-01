@@ -43,10 +43,10 @@ by using two queues.
 To initialize driver the following code can be used:
 
 @code
-driver_init("FBRIDGE", 0, 0, "/dev/FBRIDGE0-0");
+driver_init("FBRIDGE", 0, 0, "/dev/FBRIDGE0-0", NULL);
 @endcode
 @code
-driver_init("FBRIDGE", 0, 1, "/dev/FBRIDGE0-1");
+driver_init("FBRIDGE", 0, 1, "/dev/FBRIDGE0-1", NULL);
 @endcode
 
 \subsection drv-fbridge-ddesc-release Driver release

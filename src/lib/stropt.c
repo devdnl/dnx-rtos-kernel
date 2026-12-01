@@ -34,6 +34,8 @@ Brief    String options analyze library.
 #include "lib/strlcpy.h"
 #include "lib/conv.h"
 #include "lib/ctype.h"
+#include "lib/cast.h"
+#include "lib/misc.h"
 
 /*==============================================================================
   Local macros
@@ -65,6 +67,22 @@ Brief    String options analyze library.
 
 //==============================================================================
 /**
+ * @brief  Function checks if key starts at given position (beginning of
+ *         options or after comma or space).
+ *
+ * @param  opts         option line
+ * @param  pos          position in option line
+ *
+ * @return True if key starts at position.
+ */
+//==============================================================================
+static bool is_key_start(const char *opts, const char *pos)
+{
+        return (pos == opts) || (*(pos - 1) == ',') || isspace(*(pos - 1));
+}
+
+//==============================================================================
+/**
  * @brief  Function try find selected variable in opts.
  *
  * @param  opts         option line
@@ -80,32 +98,21 @@ static const char *find_var(const char *opts, const char *var, size_t *len)
         _strlcpy(token, var, sizeof(token));
         _strlcat(token, "=", sizeof(token));
 
-        const char *val = NULL;
-        const char *o = opts;
-
-        while ((o = strstr(o, token))) {
-                if ((o == opts) || isspace(*(o - 1)) || (*(o - 1) == ',')) {
-                        val = o + strlen(token);
-                        char *end = strchr(val, ',');
-
-                        if (end) {
-                                *len = end - val;
-                        } else {
-                                *len = strlen(val);
-                        }
-
-                        break;
-                } else {
-                        o = strchr(o, ',');
+        for (const char *o = opts; (o = strstr(o, token)); o++) {
+                if (is_key_start(opts, o)) {
+                        const char *val = o + strlen(token);
+                        const char *end = strchr(val, ',');
+                        *len = end ? cast(size_t, end - val) : strlen(val);
+                        return val;
                 }
         }
 
-        return val;
+        return NULL;
 }
 
 //==============================================================================
 /**
- * @brief  Function try find selected flag.
+ * @brief  Function try find selected flag (key without value).
  *
  * @param  opts         option line
  * @param  flag         finding flag
@@ -115,22 +122,17 @@ static const char *find_var(const char *opts, const char *var, size_t *len)
 //==============================================================================
 static bool find_flag(const char *opts, const char *flag)
 {
-        const char *b = NULL;
+        size_t len = strlen(flag);
+        if (len == 0) {
+                return false;
+        }
 
-        do {
-                b = strstr(opts, flag);
-
-                if (b) {
-                        const char *e = b + strlen(flag);
-
-                        if (*e == ',' || *e == '\0') {
-                                return true;
-                        }
-
-                        opts = e;
+        for (const char *o = opts; (o = strstr(o, flag)); o++) {
+                char e = o[len];
+                if (is_key_start(opts, o) && ((e == ',') || (e == '\0') || isspace(e))) {
+                        return true;
                 }
-
-        } while (b);
+        }
 
         return false;
 }
@@ -224,43 +226,48 @@ size_t _stropt_get_string_copy(const char *opts, const char *var, char *buf, siz
 
 //==============================================================================
 /**
- * @brief  Function return integer value from given configuration.
+ * @brief  Function return boolean value from given configuration.
  *
- * Function found expression: VAR=BOOL(false, true, on, off, enable, disable, yes, no, set, reset, 1, 0).
+ * Function found expression: VAR=BOOL (1, yes, on, true, enable, set or 0, no,
+ * off, false, disable, reset) or VAR without value (flag: true).
  *
  * @param opts          options to analyse
  * @param var           variable to search
- * @param len           string length
+ * @param defval        value used if variable does not found or value is not correct
  *
- * @return On success return 1 or 0
+ * @return 1, 0 or defval.
  */
 //==============================================================================
 int _stropt_get_bool(const char *opts, const char *var, int defval)
 {
-        int retval = defval;
+        static const char *const VALUES[] = {"0", "no", "off", "false", "disable", "reset",
+                                             "1", "yes", "on", "true", "enable", "set"};
 
-        if (opts && var) {
+        if (!opts || !var) {
+                return defval;
+        }
 
-                size_t len = 0;
-                const char *val = find_var(opts, var, &len);
+        size_t len = 0;
+        const char *val = find_var(opts, var, &len);
+        if (!val) {
+                return find_flag(opts, var) ? 1 : defval;
+        }
 
-                if (val && len) {
-                        if ((strncmp(val, "false", 5) == 0) || (strncmp(val, "off", 3) == 0) ||
-                                (strncmp(val, "0", 1) == 0) || (strncmp(val, "disable", 7) == 0) ||
-                                (strncmp(val, "reset", 5) == 0) || (strncmp(val, "no", 2) == 0)) {
-
-                                retval = 0;
-
-                        } else if ((strncmp(val, "true", 4) == 0) || (strncmp(val, "on", 2) == 0) ||
-                                (strncmp(val, "1", 1) == 0) || (strncmp(val, "enable", 6) == 0) ||
-                                (strncmp(val, "set", 3) == 0) || (strncmp(val, "yes", 3) == 0)) {
-
-                                retval = 1;
-                        }
+        /* value is terminated by comma, space or end of string */
+        for (size_t i = 0; i < len; i++) {
+                if (isspace(val[i])) {
+                        len = i;
+                        break;
                 }
         }
 
-        return retval;
+        for (size_t i = 0; i < ARRAY_SIZE(VALUES); i++) {
+                if ((strlen(VALUES[i]) == len) && (strncmp(val, VALUES[i], len) == 0)) {
+                        return (i < (ARRAY_SIZE(VALUES) / 2)) ? 0 : 1;
+                }
+        }
+
+        return defval;
 }
 
 //==============================================================================
@@ -287,7 +294,8 @@ bool _stropt_is_flag(const char *opts, const char *flag)
  * @brief  Function return enumeration value from given configuration.
  *
  * Function found expression: VAR=NAME or VAR=NUMBER. NAME is searched in the
- * names table (index of found name is returned), NUMBER is returned directly.
+ * names table (index of found name is returned), NUMBER is returned directly
+ * (only if names are not numbers, e.g. "1", "4", "8").
  *
  * @param opts          options to analyze
  * @param var           variable to search
@@ -329,7 +337,16 @@ int _stropt_get_enum(const char *opts, const char *var, const char *const names[
                 }
         }
 
-        if (isdigit(val[0])) {
+        /* number is index of value, not accepted if names are numbers */
+        bool numeric_names = false;
+        for (size_t i = 0; i < count; i++) {
+                if (names[i] && isdigit(names[i][0])) {
+                        numeric_names = true;
+                        break;
+                }
+        }
+
+        if (isdigit(val[0]) && !numeric_names) {
                 i32_t value = -1;
                 const char *end = sys_strtoi32(val, 0, &value);
                 if ((end == val + len) && (value >= 0) && ((size_t)value < count)) {

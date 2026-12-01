@@ -171,12 +171,12 @@ static const struct GPIO_reg GPIOx[] = {
  * @param[out]          **device_handle        device allocated memory
  * @param[in ]            major                major device number
  * @param[in ]            minor                minor device number
- * @param[in ]            config               optional module configuration
+ * @param[in ]            config               configuration string (NULL: not given)
  *
  * @return One of errno value (errno.h)
  */
 //==============================================================================
-API_MOD_INIT(GPIO, void **device_handle, u8_t major, u8_t minor, const void *config)
+API_MOD_INIT(GPIO, void **device_handle, u8_t major, u8_t minor, const char *config)
 {
         UNUSED_ARG1(config);
 

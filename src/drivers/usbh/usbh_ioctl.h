@@ -42,10 +42,10 @@ Driver handles ...
 To initialize driver the following code can be used:
 
 @code
-driver_init("USBH", 0, 0, "/dev/USBH0-0");
+driver_init("USBH", 0, 0, "/dev/USBH0-0", NULL);
 @endcode
 @code
-driver_init("USBH", 0, 1, "/dev/USBH0-1");
+driver_init("USBH", 0, 1, "/dev/USBH0-1", NULL);
 @endcode
 
 \subsection drv-usbh-ddesc-release Driver release

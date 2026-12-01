@@ -47,9 +47,9 @@ The major number can be set up to 255. The minor number should be set always to 
 To initialize driver the following code can be used:
 
 @code
-driver_init("LOOP", 0, 0, "/dev/loop0");
-driver_init("LOOP", 1, 0, "/dev/loop1");
-driver_init("LOOP", 2, 0, "/dev/loop2");
+driver_init("LOOP", 0, 0, "/dev/loop0", NULL);
+driver_init("LOOP", 1, 0, "/dev/loop1", NULL);
+driver_init("LOOP", 2, 0, "/dev/loop2", NULL);
 @endcode
 
 \subsection drv-loop-ddesc-release Driver release

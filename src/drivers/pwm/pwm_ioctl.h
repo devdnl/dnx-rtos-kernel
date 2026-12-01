@@ -49,10 +49,10 @@ Maximum value of minor number depends on number of channels of timer.
 To initialize driver the following code can be used:
 
 @code
-driver_init("PWM", 0, 0, "/dev/pwm-tim1-ch1");
+driver_init("PWM", 0, 0, "/dev/pwm-tim1-ch1", NULL);
 @endcode
 @code
-driver_init("PWM", 0, 1, "/dev/pwm-tim1-ch2");
+driver_init("PWM", 0, 1, "/dev/pwm-tim1-ch2", NULL);
 @endcode
 
 \subsection drv-pwm-ddesc-release Driver release

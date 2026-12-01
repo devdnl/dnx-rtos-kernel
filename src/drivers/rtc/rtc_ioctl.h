@@ -49,7 +49,7 @@ Major number architecture limitations:
 To initialize driver the following code can be used:
 
 @code
-driver_init("RTC", 0, 0, "/dev/rtc");
+driver_init("RTC", 0, 0, "/dev/rtc", NULL);
 @endcode
 
 Driver path is used by system to read time. The path of RTC device can be

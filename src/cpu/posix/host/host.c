@@ -504,7 +504,7 @@ static void show_usage(const char *name)
         printf("  -r, --ram <KiB>          size of RAM (default: %u KiB)\n", DEFAULT_RAM_SIZE_KIB);
         printf("  -d, --disk <n>=<file>[:ro]\n");
         printf("                           connect file to the host disk <n> (0-%d),\n", _HOST_DISK_COUNT - 1);
-        printf("                           disk is available by the HOSTDISK driver\n");
+        printf("                           disk is available by the HOSTDISK and SDMMC (key host_disk) drivers\n");
         printf("      --hostfs <name>=<dir>\n");
         printf("                           host directory available by the hostfs file system\n");
         printf("                           as <name> (mount source path), option can be used\n");
@@ -1906,7 +1906,7 @@ int _host_eth_write(const void *buf, size_t len)
 
 //==============================================================================
 /**
- * @brief  Open host disk.
+ * @brief  Open host disk (disk can be used by one driver instance).
  *
  * @param  disk         disk number
  * @param  size         disk size
@@ -1931,9 +1931,12 @@ int _host_disk_open(int disk, uint64_t *size, bool *read_only)
 
         lock();
 
-        if (d->fd < 0) {
-                d->fd = open(d->path, d->read_only ? O_RDONLY : O_RDWR);
+        if (d->fd >= 0) {
+                unlock();
+                return EBUSY; /* used by other driver (HOSTDISK, SDMMC) */
         }
+
+        d->fd = open(d->path, d->read_only ? O_RDONLY : O_RDWR);
 
         if (d->fd >= 0) {
                 struct stat st;
