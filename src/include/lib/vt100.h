@@ -140,6 +140,12 @@ extern "C" {
 /** @brief Arrow Down key code (stdout version). */
 #define VT100_ARROW_DOWN_STDOUT "\033^[B"
 
+/** @brief Page Up key code (stdout version). */
+#define VT100_PGUP_STDOUT "\033^[5~"
+
+/** @brief Page Down key code (stdout version). */
+#define VT100_PGDN_STDOUT "\033^[6~"
+
 /** @brief TAB key code. */
 #define VT100_TAB "\033^[T"
 

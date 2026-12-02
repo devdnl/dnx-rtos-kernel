@@ -48,6 +48,8 @@ struct ttycmd {
         char token[VT100_TOKEN_LEN + 1];
         u8_t token_cnt;
         clock_t timer;
+        int row; //!< last cursor position report
+        int col;
 };
 
 /*==============================================================================
@@ -110,6 +112,47 @@ static void token_reset(ttycmd_t *this)
 
 //==============================================================================
 /**
+ * @brief  Decode cursor position report ESC [ <row> ; <col> R.
+ * @param  this         command object
+ * @return true if token is a cursor position report.
+ */
+//==============================================================================
+static bool decode_cursor_position(ttycmd_t *this)
+{
+        const char *t = this->token;
+        if ((t[0] != '\033') || (t[1] != '[')) {
+                return false;
+        }
+
+        int val[2] = {0, 0};
+        int n = 0;
+        int digits = 0;
+
+        for (t += 2; *t != 'R'; t++) {
+                if ((*t >= '0') && (*t <= '9')) {
+                        val[n] = (val[n] * 10) + (*t - '0');
+                        if (++digits > 4) {
+                                return false;
+                        }
+                } else if ((*t == ';') && (n == 0) && digits) {
+                        n = 1;
+                        digits = 0;
+                } else {
+                        return false;
+                }
+        }
+
+        if ((n != 1) || (digits == 0)) {
+                return false;
+        }
+
+        this->row = val[0];
+        this->col = val[1];
+        return true;
+}
+
+//==============================================================================
+/**
  * @brief  Decode collected (complete) token.
  * @param  this         command object
  * @return Decoded key or TTYCMD_BUSY if sequence is unknown.
@@ -139,6 +182,10 @@ static ttycmd_resp_t decode_token(ttycmd_t *this)
                 return TTYCMD_KEY_END;
         } else if ((strcmp("\033[F", t) == 0) || (strcmp("\033OF", t) == 0)) {
                 return TTYCMD_KEY_END;
+        } else if (strcmp(VT100_PGUP, t) == 0) {
+                return TTYCMD_KEY_PAGE_UP;
+        } else if (strcmp(VT100_PGDN, t) == 0) {
+                return TTYCMD_KEY_PAGE_DOWN;
         } else if (strcmp(VT100_F1_XTERM, t) == 0) {
                 return TTYCMD_KEY_F1;
         } else if (strcmp(VT100_F1_VT, t) == 0) {
@@ -173,6 +220,8 @@ static ttycmd_resp_t decode_token(ttycmd_t *this)
                 return TTYCMD_KEY_F11;
         } else if (strcmp(VT100_F12_VT, t) == 0) {
                 return TTYCMD_KEY_F12;
+        } else if (decode_cursor_position(this)) {
+                return TTYCMD_CURSOR_POSITION;
         } else {
                 return TTYCMD_BUSY;
         }
@@ -310,6 +359,23 @@ bool ttycmd_is_idle(ttycmd_t *this)
         }
 
         return false;
+}
+
+//==============================================================================
+/**
+ * @brief Function returns position of the last cursor position report.
+ *
+ * @param this          command analyze object
+ * @param row           row (1..)
+ * @param col           column (1..)
+ */
+//==============================================================================
+void ttycmd_get_cursor_position(ttycmd_t *this, int *row, int *col)
+{
+        if (is_valid(this)) {
+                *row = this->row;
+                *col = this->col;
+        }
 }
 
 /*==============================================================================

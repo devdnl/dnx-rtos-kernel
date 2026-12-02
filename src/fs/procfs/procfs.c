@@ -43,6 +43,7 @@
 #define FILE_BUFFER 384
 #define PID_STR_LEN 12
 #define LINE_LEN    128
+#define CMDLINE_LEN 512 // command line in PID file
 
 /*==============================================================================
   Local types, enums definitions
@@ -953,21 +954,31 @@ static size_t get_file_content(struct file_info *file, u8_t *buff, size_t size, 
 
         switch (file->content) {
         case FILE_CONTENT_PID: {
-                // cmdline + '\n' + '\0' must fit in a single LINE_LEN line,
-                // otherwise _vscnprintf() truncates the line and '\n' is lost
-                char cmdline[LINE_LEN - 1];
+                char *cmdline = NULL;
+                if (sys_zalloc(CMDLINE_LEN, cast(void *, &cmdline)) != ESUCC) {
+                        break;
+                }
 
                 _process_stat_t stat = {0};
                 stat.cmdline_buf = cmdline;
-                stat.cmdline_len = sizeof(cmdline);
+                stat.cmdline_len = CMDLINE_LEN;
 
                 if (fs_process_get_stat_pid(file->arg, &stat) == ESUCC) {
 
                         if (size) {
                                 buf_snprintf(buff, &size, &clen, &seek, "Command: ");
                         }
+
+                        // command line is longer than line of buf_snprintf(): printed in parts
+                        const char *part = stat.cmdline_buf;
+                        while (size && (*part != '\0')) {
+                                int len = min(strlen(part), cast(size_t, LINE_LEN - 1));
+                                buf_snprintf(buff, &size, &clen, &seek, "%.*s", len, part);
+                                part += len;
+                        }
+
                         if (size) {
-                                buf_snprintf(buff, &size, &clen, &seek, "%s\n", stat.cmdline_buf);
+                                buf_snprintf(buff, &size, &clen, &seek, "\n");
                         }
                         if (size) {
                                 buf_snprintf(buff, &size, &clen, &seek, "PID: %d\n", stat.pid);
@@ -1017,6 +1028,8 @@ static size_t get_file_content(struct file_info *file, u8_t *buff, size_t size, 
                                 buf_snprintf(buff, &size, &clen, &seek, "Syscalls/s: %u\n", stat.syscalls_per_sec);
                         }
                 }
+
+                sys_free(cast(void *, &cmdline));
                 break;
         }
 

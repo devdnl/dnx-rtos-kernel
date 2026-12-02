@@ -39,6 +39,14 @@
 #define RELEASE_LOCK_TIMEOUT_MS   2000
 #define NEW_LINE_QUEUE_TIMEOUT_MS 1000
 #define RAW_QUEUE_TIMEOUT_MS      100
+#define WINSIZE_TIMEOUT_MS        250  //!< time for answer of terminal
+#define WINSIZE_VALID_MS          2000 //!< time when the answer is used without asking again
+
+/*
+ * Window size query: cursor is moved to the bottom right corner (limited by the
+ * screen), its position is reported and the cursor is restored.
+ */
+#define VT100_WINSIZE_QUERY "\0337\033[999;999H\033[6n\0338"
 
 /*
  * Terminal state set by full-screen program can be left when program was not
@@ -77,6 +85,11 @@ typedef struct tty_io {
         tty_t *tty[__TTY_NUMBER_OF_TERM__];
         tid_t service_in;
         u8_t current_tty;
+        clock_t winsize_time;        //!< time of the last query
+        volatile bool winsize_query; //!< query sent, answer is expected
+        volatile bool winsize_valid; //!< size is known
+        int winsize_rows;
+        int winsize_cols;
 } tty_io_t;
 
 /*
@@ -109,6 +122,7 @@ static int dump_tty_buffer(tty_t *tty, char *dst, size_t *size);
 static int set_raw_mode(tty_t *tty, bool enable);
 static void io_destroy(tty_io_t **io);
 static int configure_str(tty_t *tty, const char *str);
+static int get_window_size(tty_t *tty, TTY_window_size_t *ws);
 
 /*==============================================================================
   Local object definitions
@@ -594,6 +608,12 @@ API_MOD_IOCTL(TTY, void *device_handle, int request, void *arg)
                 err = set_raw_mode(tty, false);
                 break;
 
+        case IOCTL_TTY__GET_WINDOW_SIZE:
+                if (arg) {
+                        err = get_window_size(tty, arg);
+                }
+                break;
+
         default:
                 err = EBADRQC;
                 break;
@@ -897,6 +917,14 @@ static void vt100_analyze(tty_io_t *io, char c)
                         copy_string_to_queue(VT100_ARROW_DOWN_STDOUT, tty->queue_out, true, 0);
                         break;
 
+                case TTYCMD_KEY_PAGE_UP:
+                        copy_string_to_queue(VT100_PGUP_STDOUT, tty->queue_out, true, 0);
+                        break;
+
+                case TTYCMD_KEY_PAGE_DOWN:
+                        copy_string_to_queue(VT100_PGDN_STDOUT, tty->queue_out, true, 0);
+                        break;
+
                 case TTYCMD_KEY_TAB:
                         if (copy_string_to_queue(ttyedit_get_value(tty->editline), tty->queue_out, false, 0)) {
                                 copy_string_to_queue(VT100_TAB, tty->queue_out, true, 0);
@@ -909,6 +937,15 @@ static void vt100_analyze(tty_io_t *io, char c)
 
                 case TTYCMD_KEY_END:
                         ttyedit_move_cursor_end(tty->editline);
+                        break;
+
+                case TTYCMD_CURSOR_POSITION:
+                        /* answer is used only when a query was sent (not e.g. Shift+F3 ESC[1;2R) */
+                        if (io->winsize_query) {
+                                ttycmd_get_cursor_position(tty->vtcmd, &io->winsize_rows, &io->winsize_cols);
+                                io->winsize_valid = (io->winsize_rows > 0) && (io->winsize_cols > 0);
+                                io->winsize_query = false;
+                        }
                         break;
 
                 case TTYCMD_KEY_F1 ... TTYCMD_KEY_F12:
@@ -1516,6 +1553,74 @@ static int configure_str(tty_t *tty, const char *str)
         }
 
         return err;
+}
+
+//==============================================================================
+/**
+ * @brief Function returns size of the terminal window. The terminal is asked
+ *        (cursor position report decoded by the input thread) when the terminal
+ *        is displayed and not in raw mode, the answer (also no answer) is used
+ *        for WINSIZE_VALID_MS. Otherwise the last known size is returned.
+ *
+ * @param tty           terminal
+ * @param ws            window size
+ *
+ * @return One of errno value (ETIME: size is unknown).
+ */
+//==============================================================================
+static int get_window_size(tty_t *tty, TTY_window_size_t *ws)
+{
+        tty_io_t *io = tty->io;
+
+        int err = sys_mutex_lock(io->io_mtx, _WAIT_FOREVER_MS);
+        if (err) {
+                return err;
+        }
+
+        bool query = false;
+
+        if ((io->winsize_time == 0) || sys_is_time_expired(io->winsize_time, WINSIZE_VALID_MS)) {
+                if (io->infile && io->outfile && (io->current_tty == tty->minor) && !tty->raw_mode) {
+                        /* the same lock as writer of terminal: sequence is not mixed with output */
+                        if (sys_mutex_lock(tty->secure_mtx, _WAIT_FOREVER_MS) == ESUCC) {
+                                io->winsize_query = true;
+
+                                size_t wrcnt;
+                                sys_fwrite(VT100_WINSIZE_QUERY, strlen(VT100_WINSIZE_QUERY), &wrcnt, io->outfile);
+
+                                sys_mutex_unlock(tty->secure_mtx);
+                                query = true;
+                        }
+                }
+        }
+
+        sys_mutex_unlock(io->io_mtx);
+
+        if (query) {
+                /* answer is decoded by the input thread, it needs io_mtx */
+                clock_t tref = sys_get_uptime_ms();
+                while (io->winsize_query && !sys_is_time_expired(tref, WINSIZE_TIMEOUT_MS)) {
+                        sys_sleep_ms(10);
+                }
+
+                if (sys_mutex_lock(io->io_mtx, _WAIT_FOREVER_MS) == ESUCC) {
+                        if (io->winsize_query) {
+                                io->winsize_query = false;
+                                io->winsize_valid = false;
+                        }
+
+                        io->winsize_time = sys_get_uptime_ms();
+                        sys_mutex_unlock(io->io_mtx);
+                }
+        }
+
+        if (!io->winsize_valid) {
+                return ETIME;
+        }
+
+        ws->rows = io->winsize_rows;
+        ws->cols = io->winsize_cols;
+        return ESUCC;
 }
 
 /*==============================================================================

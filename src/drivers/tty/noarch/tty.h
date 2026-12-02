@@ -58,6 +58,8 @@ typedef enum ttycmd_resp {
         TTYCMD_KEY_ARROW_DOWN,
         TTYCMD_KEY_HOME,
         TTYCMD_KEY_END,
+        TTYCMD_KEY_PAGE_UP,
+        TTYCMD_KEY_PAGE_DOWN,
         TTYCMD_KEY_F1,
         TTYCMD_KEY_F2,
         TTYCMD_KEY_F3,
@@ -71,6 +73,7 @@ typedef enum ttycmd_resp {
         TTYCMD_KEY_F11,
         TTYCMD_KEY_F12,
         TTYCMD_KEY_CHAR,
+        TTYCMD_CURSOR_POSITION, //!< cursor position report (answer of terminal)
         TTYCMD_NUMBER_OF_CMDS
 } ttycmd_resp_t;
 
@@ -112,6 +115,7 @@ extern int ttycmd_create(ttycmd_t **);
 extern int ttycmd_destroy(ttycmd_t *);
 extern ttycmd_resp_t ttycmd_analyze(ttycmd_t *, char);
 extern bool ttycmd_is_idle(ttycmd_t *);
+extern void ttycmd_get_cursor_position(ttycmd_t *, int *row, int *col);
 
 extern int32_t tty_utf8_to_ucs4(const char **text, size_t len);
 extern int tty_ucs4_to_utf8(int32_t ucs4, char *utf8);

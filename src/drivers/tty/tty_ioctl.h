@@ -100,6 +100,26 @@ Reading data from device is the same as reading data from regular file.
 Terminals can be switched by using F1 - F12 keys (only to initialized
 terminals) or by using ioctl() function.
 
+\subsection drv-tty-ddesc-keys Keys in line mode
+Keys Arrow Up, Arrow Down, Page Up and Page Down are passed to the reader as
+lines VT100_ARROW_UP_STDOUT, VT100_ARROW_DOWN_STDOUT, VT100_PGUP_STDOUT and
+VT100_PGDN_STDOUT (e.g. "\033^[5~\n"), the program ignores lines starting with
+ESC which it does not handle.
+
+\subsection drv-tty-ddesc-winsize Window size
+Size of the screen of connected terminal is read by @ref IOCTL_TTY__GET_WINDOW_SIZE
+request: the driver asks the terminal (VT100 cursor position report) and decodes
+the answer in the input thread, so a program does not need the raw mode (terminal
+switching by function keys works). Terminals which do not answer: ETIME error,
+the program uses own default size.
+@code
+TTY_window_size_t ws;
+if (ioctl(fileno(stdout), IOCTL_TTY__GET_WINDOW_SIZE, &ws) != 0) {
+        ws.rows = 24;
+        ws.cols = 80;
+}
+@endcode
+
 @{
 */
 
@@ -229,6 +249,20 @@ extern "C" {
  */
 #define IOCTL_TTY__RAW_MODE_OFF _IO(TTY, 0x0D)
 
+/**
+ *  @brief  Gets size of the terminal window (rows and columns of the screen of
+ *          the terminal connected to the input and output file, e.g. terminal
+ *          emulator on PC). The terminal is asked by VT100 sequence (cursor
+ *          position report) when the terminal is displayed and not in raw
+ *          mode, the answer is valid for 2 s. Otherwise the last known size is
+ *          returned. Unlike IOCTL_TTY__GET_COL and IOCTL_TTY__GET_ROW (sizes
+ *          of buffers of the driver) the size is not configured.
+ *  @param  [RD] TTY_window_size_t * window size
+ *  @return On success 0 is returned, otherwise -1 and errno is set to ETIME
+ *          (terminal does not answer, size is unknown).
+ */
+#define IOCTL_TTY__GET_WINDOW_SIZE _IOR(TTY, 0x0E, TTY_window_size_t *)
+
 /*==============================================================================
   Exported object types
 ==============================================================================*/
@@ -241,6 +275,11 @@ typedef struct {
         char *ptr;   //!< pointer to buffer
         size_t size; //!< [in] buffer size, [out] free bytes left (excluding '\0')
 } TTY_buffer_t;
+
+typedef struct {
+        int rows; //!< number of rows of terminal screen
+        int cols; //!< number of columns of terminal screen
+} TTY_window_size_t;
 
 /*==============================================================================
   Exported objects
