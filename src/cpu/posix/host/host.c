@@ -38,6 +38,7 @@
 #include <poll.h>
 #include <pthread.h>
 #include <signal.h>
+#include <sys/time.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1055,6 +1056,16 @@ void _host_restart(void)
                         fsync(host.disk[i].fd);
                 }
         }
+
+        /*
+         * Tick timer is preserved by execv: SIGALRM before installation of the
+         * handler in the new program would terminate it. Timer is stopped and
+         * pending signal is discarded.
+         */
+        struct itimerval timer;
+        memset(&timer, 0, sizeof(timer));
+        setitimer(ITIMER_REAL, &timer, NULL);
+        signal(SIGALRM, SIG_IGN);
 
         /* signals must be unblocked in the new program */
         sigset_t set;

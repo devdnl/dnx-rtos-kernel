@@ -137,6 +137,8 @@ struct _process {
         u8_t flag;                                        //!< control flags
         u8_t curr_task;                                   //!< current working task (thread)
         task_t *exit_task;                                //!< task that exited process (destroyed with zombie)
+        ksem_t *child_sem;                                //!< finished child indicator (wait for any child)
+        volatile bool terminate_requested;                //!< process is asked to finish
 #if __OS_ENABLE_PERMISSIONS__ == _YES_
         u16_t umask; //!< file mode creation mask
 #endif
@@ -180,6 +182,8 @@ extern int _process_kill(pid_t);
 extern int _process_kill_timeout(pid_t, u32_t);
 extern void _process_suicide(void);
 extern void _process_remove_zombie(_process_t *, int *);
+extern int _process_wait_child(_process_t *, pid_t *, int *, u32_t);
+extern int _process_terminate(pid_t);
 extern void _process_exit(_process_t *, int);
 extern void _process_abort(_process_t *);
 extern const char *_process_get_CWD(_process_t *);

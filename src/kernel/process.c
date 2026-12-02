@@ -784,6 +784,160 @@ void _process_remove_zombie(_process_t *proc, int *status)
 
 //==============================================================================
 /**
+ * @brief  Function waits for any child process of selected process. Finished
+ *         child is removed from the zombie list (the same as by wait for
+ *         selected process). Detached children cannot be waited for.
+ *
+ * @param  parent       parent process
+ * @param  pid          PID of finished child
+ * @param  status       exit status of finished child (can be NULL)
+ * @param  timeout_ms   timeout, 0: only check
+ *
+ * @return One of errno value (ESRCH: no child to wait for, ETIME: timeout).
+ */
+//==============================================================================
+int _process_wait_child(_process_t *parent, pid_t *pid, int *status, u32_t timeout_ms)
+{
+        if (not is_proc_valid(parent) or not pid) {
+                return EINVAL;
+        }
+
+        int err = _mutex_lock(process_mtx, _WAIT_FOREVER_MS);
+        if (err) {
+                return err;
+        }
+
+        // semaphore is created only for processes that use this function
+        if (not parent->child_sem) {
+                err = _semaphore_create(1, 0, &parent->child_sem);
+        }
+
+        _mutex_unlock(process_mtx);
+
+        u32_t start = _kernel_get_uptime_ms();
+
+        while (not err) {
+                bool found = false;
+                bool has_child = false;
+
+                err = _mutex_lock(process_mtx, _WAIT_FOREVER_MS);
+                if (err) {
+                        break;
+                }
+
+                foreach_process (proc, zombie_process_list) {
+                        if (proc->ppid == parent->pid) {
+                                *pid = proc->pid;
+                                _process_remove_zombie(proc, status);
+                                found = true;
+                                break;
+                        }
+                }
+
+                _process_t *const lists[] = {
+                        active_process_list,
+                        terminate_process_list,
+                        destroy_process_list,
+                        release_process_list,
+                        zombie_process_list,
+                };
+
+                for (size_t l = 0; (l < ARRAY_SIZE(lists)) and not has_child; l++) {
+                        foreach_process (proc, lists[l]) {
+                                if ((proc->ppid == parent->pid) and not(proc->flag & PROC_FLAG_DETACHED)) {
+                                        has_child = true;
+                                        break;
+                                }
+                        }
+                }
+
+                _mutex_unlock(process_mtx);
+
+                if (found) {
+                        // wake other waiting thread if there are more finished children
+                        _semaphore_signal(parent->child_sem);
+                        break;
+                }
+
+                if (not has_child) {
+                        err = ESRCH;
+                        break;
+                }
+
+                u32_t wait = _WAIT_FOREVER_MS;
+                if (timeout_ms < _WAIT_FOREVER_MS) {
+                        u32_t elapsed = cast(u32_t, _kernel_get_uptime_ms()) - start;
+                        if (elapsed >= timeout_ms) {
+                                err = ETIME;
+                                break;
+                        }
+
+                        wait = timeout_ms - elapsed;
+                }
+
+                err = _semaphore_wait(parent->child_sem, wait);
+        }
+
+        return err;
+}
+
+//==============================================================================
+/**
+ * @brief  Function asks selected process to finish. Process is not stopped by
+ *         the kernel: program checks the request and finishes by itself.
+ *
+ * @param  pid          process ID
+ *
+ * @return One of errno value.
+ */
+//==============================================================================
+int _process_terminate(pid_t pid)
+{
+        int err = _mutex_lock(process_mtx, _WAIT_FOREVER_MS);
+        if (err) {
+                return err;
+        }
+
+        err = ESRCH;
+
+        foreach_process (proc, active_process_list) {
+                if (proc->pid == pid) {
+                        if (proc->flag & PROC_FLAG_KWORKER) {
+                                err = EPERM;
+                        } else {
+                                proc->terminate_requested = true;
+                                err = ESUCC;
+                        }
+                        break;
+                }
+        }
+
+        if (err == ESRCH) {
+                // the same as kill: finished (not waited yet) process is accepted
+                _process_t *const lists[] = {
+                        terminate_process_list,
+                        destroy_process_list,
+                        release_process_list,
+                        zombie_process_list,
+                };
+
+                for (size_t l = 0; (l < ARRAY_SIZE(lists)) and err; l++) {
+                        foreach_process (proc, lists[l]) {
+                                if (proc->pid == pid) {
+                                        err = ESUCC;
+                                        break;
+                                }
+                        }
+                }
+        }
+
+        _mutex_unlock(process_mtx);
+
+        return err;
+}
+
+//==============================================================================
+/**
  * Function exit from process execution. Is called when main() function execute
  * return function or if user call exit() function.
  *
@@ -3376,6 +3530,12 @@ static bool process_release(_process_t *proc, task_t *exit_task)
 
         process_orphan_children(proc);
 
+        // all threads of the process are destroyed, nobody waits for children
+        if (proc->child_sem) {
+                _semaphore_destroy(proc->child_sem);
+                proc->child_sem = NULL;
+        }
+
         if (not(proc->flag & PROC_FLAG_DETACHED)) {
                 proc->exit_task = exit_task;
                 zombie = true;
@@ -3385,6 +3545,14 @@ static bool process_release(_process_t *proc, task_t *exit_task)
                 // waiting process can remove zombie from now on
                 if (proc->event) {
                         _flag_set(proc->event, _PROCESS_EXIT_FLAG(0));
+                }
+
+                // parent that waits for any child
+                foreach_process (parent, active_process_list) {
+                        if ((parent->pid == proc->ppid) and parent->child_sem) {
+                                _semaphore_signal(parent->child_sem);
+                                break;
+                        }
                 }
         } else {
                 process_remove_from_list(proc, &release_process_list);

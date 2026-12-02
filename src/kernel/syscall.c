@@ -239,6 +239,9 @@ typedef enum {
         SYSCALL_GETEUID,                // int errno (uid_t *uid)
         SYSCALL_GETEGID,                // int errno (gid_t *gid)
         SYSCALL_NETGETPEERCRED,         // int errno (int *fd, NETM_credentials_t *cred)
+        SYSCALL_PROCESSWAITCHILD,       // int errno (pid_t *pid, int *status, const uint32_t *timeout)
+        SYSCALL_PROCESSTERMINATE,       // int errno (const pid_t *pid)
+        SYSCALL_PROCESSTERMREQUESTED,   // int errno (bool *requested)
         _SYSCALL_COUNT,
 } syscall_t;
 // clang-format on
@@ -290,6 +293,9 @@ static int syscall_kernelpanicinfo(syscallrq_t *rq);
 static int syscall_processcreate(syscallrq_t *rq);
 static int syscall_processkill(syscallrq_t *rq);
 static int syscall_processwait(syscallrq_t *rq);
+static int syscall_processwaitchild(syscallrq_t *rq);
+static int syscall_processterminate(syscallrq_t *rq);
+static int syscall_processtermrequested(syscallrq_t *rq);
 static int syscall_processstatseek(syscallrq_t *rq);
 static int syscall_processstatpid(syscallrq_t *rq);
 static int syscall_processgetpid(syscallrq_t *rq);
@@ -534,6 +540,9 @@ static const syscallfunc_t syscalltab[] = {
         [SYSCALL_GETEUID] = syscall_geteuid,
         [SYSCALL_GETEGID] = syscall_getegid,
         [SYSCALL_NETGETPEERCRED] = syscall_netgetpeercred,
+        [SYSCALL_PROCESSWAITCHILD] = syscall_processwaitchild,
+        [SYSCALL_PROCESSTERMINATE] = syscall_processterminate,
+        [SYSCALL_PROCESSTERMREQUESTED] = syscall_processtermrequested,
 };
 
 /*==============================================================================
@@ -1567,6 +1576,36 @@ static int syscall_processcreate(syscallrq_t *rq)
         return _process_create(cmd, attr, pid);
 }
 
+#if __OS_ENABLE_PERMISSIONS__ == _YES_
+//==============================================================================
+/**
+ * @brief  Process can be killed or asked to finish by its user or root.
+ *
+ * @param  pid                  process ID
+ *
+ * @return One of errno value.
+ */
+//==============================================================================
+static int process_signal_access_check(pid_t pid)
+{
+        uid_t uid;
+        _process_get_credentials(&uid, NULL);
+        if (uid != 0) {
+                uid_t owner;
+                int err = _process_get_owner(pid, &owner);
+                if (err) {
+                        return err;
+                }
+
+                if (owner != uid) {
+                        return EPERM;
+                }
+        }
+
+        return ESUCC;
+}
+#endif
+
 //==============================================================================
 /**
  * @brief  This syscall destroy existing process.
@@ -1581,19 +1620,9 @@ static int syscall_processkill(syscallrq_t *rq)
         GETARG(const pid_t *, pid);
 
 #if __OS_ENABLE_PERMISSIONS__ == _YES_
-        /* process can be killed by its user or root */
-        uid_t uid;
-        _process_get_credentials(&uid, NULL);
-        if (uid != 0) {
-                uid_t owner;
-                int err = _process_get_owner(*pid, &owner);
-                if (err) {
-                        return err;
-                }
-
-                if (owner != uid) {
-                        return EPERM;
-                }
+        int err = process_signal_access_check(*pid);
+        if (err) {
+                return err;
         }
 #endif
 
@@ -1603,6 +1632,65 @@ static int syscall_processkill(syscallrq_t *rq)
          *       (the same as process that finished by itself).
          */
         return _process_kill(*pid);
+}
+
+//==============================================================================
+/**
+ * @brief  This syscall asks process to finish.
+ *
+ * @param  rq                   syscall request
+ *
+ * @return One of errno value.
+ */
+//==============================================================================
+static int syscall_processterminate(syscallrq_t *rq)
+{
+        GETARG(const pid_t *, pid);
+
+#if __OS_ENABLE_PERMISSIONS__ == _YES_
+        int err = process_signal_access_check(*pid);
+        if (err) {
+                return err;
+        }
+#endif
+
+        return _process_terminate(*pid);
+}
+
+//==============================================================================
+/**
+ * @brief  This syscall returns finish request of calling process.
+ *
+ * @param  rq                   syscall request
+ *
+ * @return One of errno value.
+ */
+//==============================================================================
+static int syscall_processtermrequested(syscallrq_t *rq)
+{
+        GETARG(bool *, requested);
+
+        *requested = GETPROCESS()->terminate_requested;
+
+        return ESUCC;
+}
+
+//==============================================================================
+/**
+ * @brief  This syscall waits for any child process.
+ *
+ * @param  rq                   syscall request
+ *
+ * @return One of errno value.
+ */
+//==============================================================================
+static int syscall_processwaitchild(syscallrq_t *rq)
+{
+        GETARG(pid_t *, pid);
+        GETARG(int *, status);
+        GETARG(const uint32_t *, timeout);
+
+        return _process_wait_child(GETPROCESS(), pid, status, *timeout);
 }
 
 //==============================================================================
