@@ -80,9 +80,28 @@ constraints).
 |----------------|--------|-------------|-------------|
 | `block_size`   | number | not changed | emulated block size [bytes], requests must be aligned (0 or 1: no constraint) |
 | `buffer_align` | number | not changed | required alignment of data buffer [bytes], power of 2 (0 or 1: no constraint) |
+| `fail_after`   | number | not changed | emulated power loss: number of write requests that complete before the next one is interrupted, -1 disarms and restores the power |
+| `torn`         | number | not changed | emulated power loss: number of bytes of the interrupted request that reach the disk (0: none) |
 
 @code
 modprobe -i HOSTDISK 4 0 /dev/hd4 -c block_size=512,buffer_align=32
+@endcode
+
+\subsection drv-hostdisk-ddesc-powerfail Emulated power loss
+The key `fail_after` arms the emulation of power loss during a write. After
+the given number of write requests (calls of the driver, so after the block
+layer split) the next request is interrupted: only its first `torn` bytes reach
+the file, the rest is lost. Every following write is dropped without error and
+flush does nothing, so the file system works as if the data were written, but
+the disk keeps the state from the moment of the power loss. Reads return the
+content of the file. The key `fail_after=-1` restores the power (disarms the
+emulation), so the file system can be mounted again and checked:
+
+@code
+modprobe -c /dev/hd4 fail_after=20,torn=512     # 20 requests complete, the 21st is torn after 512 bytes
+umount /mnt/test                                 # data are dropped, the disk keeps the old state
+modprobe -c /dev/hd4 fail_after=-1               # power is back
+mount /dev/hd4 ext4fs /mnt/test                  # recovery (journal) after the power loss
 @endcode
 
 \subsection drv-hostdisk-ddesc-write Data write

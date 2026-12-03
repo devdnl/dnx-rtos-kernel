@@ -48,12 +48,16 @@ typedef struct {
         bool read_only;
         u32_t block_size;   /* emulated block size (0 or 1: none) */
         u32_t buffer_align; /* emulated data buffer alignment (0 or 1: none) */
+        i32_t fail_after;   /* write requests left to the emulated power loss (-1: not armed) */
+        u32_t torn;         /* bytes of the interrupted request that reach the disk */
+        bool power_lost;    /* emulated power loss: written data are dropped */
 } HOSTDISK_t;
 
 /*==============================================================================
   Local function prototypes
 ==============================================================================*/
 static int check_constraints(HOSTDISK_t *hdl, const void *buf, size_t count, fpos_t fpos);
+static size_t power_fail_filter(HOSTDISK_t *hdl, size_t count);
 static int configure_str(HOSTDISK_t *hdl, const char *str);
 
 /*==============================================================================
@@ -99,6 +103,42 @@ static int check_constraints(HOSTDISK_t *hdl, const void *buf, size_t count, fpo
 
 //==============================================================================
 /**
+ * @brief Function emulates power loss during write: after the configured
+ *        number of write requests the next one is interrupted (only the first
+ *        `torn` bytes reach the disk) and all following data are dropped
+ *        without error, so the system continues as if the writes succeeded.
+ *
+ * @param hdl           driver instance
+ * @param count         request size
+ *
+ * @return Number of bytes that really reach the disk.
+ */
+//==============================================================================
+static size_t power_fail_filter(HOSTDISK_t *hdl, size_t count)
+{
+        size_t real = count;
+
+        sys_critical_section_begin();
+
+        if (hdl->power_lost) {
+                real = 0;
+
+        } else if (hdl->fail_after == 0) {
+                hdl->power_lost = true;
+                hdl->fail_after = -1;
+                real = min(count, cast(size_t, hdl->torn));
+
+        } else if (hdl->fail_after > 0) {
+                hdl->fail_after--;
+        }
+
+        sys_critical_section_end();
+
+        return real;
+}
+
+//==============================================================================
+/**
  * @brief Initialize device
  *
  * @param[out]          **device_handle        device allocated memory
@@ -131,6 +171,7 @@ API_MOD_INIT(HOSTDISK, void **device_handle, u8_t major, u8_t minor, const char 
                 hdl->minor = minor;
                 hdl->size = size;
                 hdl->read_only = read_only;
+                hdl->fail_after = -1;
 
                 if (config) {
                         err = configure_str(hdl, config);
@@ -236,8 +277,11 @@ API_MOD_WRITE(HOSTDISK, void *device_handle, const u8_t *src, size_t count, fpos
 
         count = min(count, cast(size_t, hdl->size - *fpos));
 
-        while (*wrcnt < count) {
-                size_t len = min(count - *wrcnt, cast(size_t, MAX_CHUNK_SIZE));
+        /* emulated power loss: the system works as if the data were written */
+        size_t real = power_fail_filter(hdl, count);
+
+        while (*wrcnt < real) {
+                size_t len = min(real - *wrcnt, cast(size_t, MAX_CHUNK_SIZE));
 
                 int n = _host_disk_write(hdl->major, *fpos + *wrcnt, &src[*wrcnt], len);
                 if (n <= 0) {
@@ -246,6 +290,8 @@ API_MOD_WRITE(HOSTDISK, void *device_handle, const u8_t *src, size_t count, fpos
 
                 *wrcnt += cast(size_t, n);
         }
+
+        *wrcnt = count;
 
         return ESUCC;
 }
@@ -346,6 +392,10 @@ API_MOD_FLUSH(HOSTDISK, void *device_handle)
 {
         HOSTDISK_t *hdl = device_handle;
 
+        if (hdl->power_lost) {
+                return ESUCC;
+        }
+
         return (_host_disk_sync(hdl->major) == 0) ? ESUCC : EIO;
 }
 
@@ -388,10 +438,24 @@ static int configure_str(HOSTDISK_t *hdl, const char *str)
         if (str) {
                 int bs = sys_opt_get_int(str, "block_size", hdl->block_size);
                 int align = sys_opt_get_int(str, "buffer_align", hdl->buffer_align);
+                int torn = sys_opt_get_int(str, "torn", hdl->torn);
+                int fail = sys_opt_get_int(str, "fail_after", -1);
+                size_t len = 0;
+                bool fail_given = sys_opt_get_str_ref(str, "fail_after", &len) != NULL;
 
-                if ((bs >= 0) && (align >= 0) && ((align & (align - 1)) == 0)) {
+                if ((bs >= 0) && (align >= 0) && ((align & (align - 1)) == 0) && (torn >= 0)) {
                         hdl->block_size = bs;
                         hdl->buffer_align = align;
+                        hdl->torn = torn;
+
+                        /* arming (or disarming) of the emulated power loss restores the power */
+                        if (fail_given) {
+                                sys_critical_section_begin();
+                                hdl->fail_after = (fail >= 0) ? fail : -1;
+                                hdl->power_lost = false;
+                                sys_critical_section_end();
+                        }
+
                         err = ESUCC;
                 } else {
                         err = EINVAL;
