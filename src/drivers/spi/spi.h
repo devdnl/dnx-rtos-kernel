@@ -148,6 +148,18 @@ enum {
         _SPI2,
         _SPI3,
         _SPI4,
+        _SPI5,
+        _SPI6,
+        _SPI7,
+        _SPI8,
+        _SPI9,
+        _SPI10,
+        _SPI11,
+        _SPI12,
+        _SPI13,
+        _SPI14,
+        _SPI15,
+        _SPI16,
         _NUMBER_OF_SPI_PERIPHERALS
 };
 #endif

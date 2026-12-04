@@ -141,6 +141,18 @@ enum _I2C_major {
         _I2C2,
         _I2C3,
         _I2C4,
+        _I2C5,
+        _I2C6,
+        _I2C7,
+        _I2C8,
+        _I2C9,
+        _I2C10,
+        _I2C11,
+        _I2C12,
+        _I2C13,
+        _I2C14,
+        _I2C15,
+        _I2C16,
         _I2C_NUMBER_OF_PERIPHERALS
 };
 #endif
