@@ -165,6 +165,13 @@ static USBH_StatusTypeDef USBH_MSC_InterfaceInit(USBH_HandleTypeDef *phost)
     return USBH_FAIL;
   }
 
+  if (phost->pActiveClass->pData != NULL)
+  {
+    /* handle left by not completed deinitialization */
+    USBH_free(phost->pActiveClass->pData);
+    phost->pActiveClass->pData = NULL;
+  }
+
   phost->pActiveClass->pData = (MSC_HandleTypeDef *)USBH_malloc(sizeof(MSC_HandleTypeDef));
   MSC_Handle = (MSC_HandleTypeDef *) phost->pActiveClass->pData;
 
@@ -231,6 +238,12 @@ static USBH_StatusTypeDef USBH_MSC_InterfaceInit(USBH_HandleTypeDef *phost)
 static USBH_StatusTypeDef USBH_MSC_InterfaceDeInit(USBH_HandleTypeDef *phost)
 {
   MSC_HandleTypeDef *MSC_Handle = (MSC_HandleTypeDef *) phost->pActiveClass->pData;
+
+  if (MSC_Handle == NULL)
+  {
+    /* interface initialization failed before handle allocation */
+    return USBH_OK;
+  }
 
   if (MSC_Handle->OutPipe)
   {
@@ -744,6 +757,39 @@ USBH_StatusTypeDef USBH_MSC_GetLUNInfo(USBH_HandleTypeDef *phost, uint8_t lun, M
 }
 
 /**
+  * @brief  Abort of read/write request after timeout: restores idle states of
+  *         the request, LUN and BOT machine, so next request starts from new CBW
+  *         (otherwise LUN state stays MSC_READ/MSC_WRITE and all next requests
+  *         are refused).
+  */
+static void USBH_MSC_RdWrAbort(USBH_HandleTypeDef *phost, uint8_t lun)
+{
+  MSC_HandleTypeDef *MSC_Handle = (MSC_HandleTypeDef *) phost->pActiveClass->pData;
+
+  MSC_Handle->state = MSC_IDLE;
+  MSC_Handle->unit[lun].state = MSC_IDLE;
+  MSC_Handle->hbot.state = BOT_SEND_CBW;
+  MSC_Handle->hbot.cmd_state = BOT_CMD_SEND;
+}
+
+/**
+  * @brief  Read/write request timeout in phost->Timer ticks (SOF). In high speed
+  *         SOF is generated every microframe (125 us), so number of ticks is 8x
+  *         bigger to keep the same time as in full speed (10 s per sector).
+  */
+static uint32_t USBH_MSC_RdWrTimeout(USBH_HandleTypeDef *phost, uint32_t length)
+{
+  uint32_t ticks = 10000U * length;
+
+  if (phost->device.speed == USBH_SPEED_HIGH)
+  {
+    ticks *= 8U;
+  }
+
+  return ticks;
+}
+
+/**
   * @brief  USBH_MSC_Read
   *         The function performs a Read operation
   * @param  phost: Host handle
@@ -781,13 +827,13 @@ USBH_StatusTypeDef USBH_MSC_Read(USBH_HandleTypeDef *phost,
 
   while (USBH_MSC_RdWrProcess(phost, lun) == USBH_BUSY)
   {
-    if (((phost->Timer - timeout) > (10000U * length)) || (phost->device.is_connected == 0U))
+    if (((phost->Timer - timeout) > USBH_MSC_RdWrTimeout(phost, length)) || (phost->device.is_connected == 0U))
     {
-      MSC_Handle->state = MSC_IDLE;
+      USBH_MSC_RdWrAbort(phost, lun);
       return USBH_FAIL;
     }
-    if (sys_is_time_expired(tref, 5000)) {
-      MSC_Handle->state = MSC_IDLE;
+    if (sys_is_time_expired(tref, USBH_MSC_READ_TIMEOUT_MS) || usbh_force_reinit) {
+      USBH_MSC_RdWrAbort(phost, lun);
       return USBH_FAIL;
     }
   }
@@ -829,11 +875,18 @@ USBH_StatusTypeDef USBH_MSC_Write(USBH_HandleTypeDef *phost,
   USBH_MSC_SCSI_Write(phost, lun, address, pbuf, length);
 
   timeout = phost->Timer;
+
+  clock_t tref = sys_get_uptime_ms();
+
   while (USBH_MSC_RdWrProcess(phost, lun) == USBH_BUSY)
   {
-    if (((phost->Timer - timeout) > (10000U * length)) || (phost->device.is_connected == 0U))
+    if (((phost->Timer - timeout) > USBH_MSC_RdWrTimeout(phost, length)) || (phost->device.is_connected == 0U))
     {
-      MSC_Handle->state = MSC_IDLE;
+      USBH_MSC_RdWrAbort(phost, lun);
+      return USBH_FAIL;
+    }
+    if (sys_is_time_expired(tref, USBH_MSC_WRITE_TIMEOUT_MS) || usbh_force_reinit) {
+      USBH_MSC_RdWrAbort(phost, lun);
       return USBH_FAIL;
     }
   }

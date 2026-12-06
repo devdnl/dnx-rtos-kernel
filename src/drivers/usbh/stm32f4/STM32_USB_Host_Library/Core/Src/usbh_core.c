@@ -757,17 +757,23 @@ USBH_StatusTypeDef  USBH_Process(USBH_HandleTypeDef *phost)
 
       DeInitStateMachine(phost);
 
-      /* Re-Initilaize Host for new Enumeration */
+      /* Re-Initilaize Host for new Enumeration. Class is released under lock,
+         so the driver does not use class handle while it is released. */
+      USBH_LL_ClassLock(phost);
+
+      if (phost->pUser != NULL)
+      {
+        phost->pUser(phost, HOST_USER_DISCONNECTION);
+      }
+
       if (phost->pActiveClass != NULL)
       {
         phost->pActiveClass->DeInit(phost);
         phost->pActiveClass = NULL;
       }
 
-      if (phost->pUser != NULL)
-      {
-        phost->pUser(phost, HOST_USER_DISCONNECTION);
-      }
+      USBH_LL_ClassUnlock(phost);
+
       USBH_UsrLog("USB Device disconnected");
 
       if (phost->device.is_ReEnumerated == 1U)
@@ -1348,8 +1354,29 @@ static int USBH_Process_OS(void *argument)
 
         USBH_flush_fifo();
 
-        usbh_force_reinit = false;
         usbh_irq_ctr = 0;
+
+        /* Release active class (e.g. MSC handle allocated by USBH_malloc()),
+           otherwise it is leaked at each reinitialization and allocated
+           again at next enumeration. Class is released under lock, so the
+           driver does not use class handle while it is released (pending
+           MSC request is aborted by usbh_force_reinit flag). */
+        USBH_LL_ClassLock(phost);
+
+        if (phost->pUser != NULL)
+        {
+          phost->pUser(phost, HOST_USER_DISCONNECTION);
+        }
+
+        if (phost->pActiveClass != NULL)
+        {
+          phost->pActiveClass->DeInit(phost);
+          phost->pActiveClass = NULL;
+        }
+
+        USBH_LL_ClassUnlock(phost);
+
+        usbh_force_reinit = false;
 
         USBH_Stop(phost);
         USBH_LL_DeInit(phost);

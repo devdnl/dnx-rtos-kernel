@@ -62,6 +62,19 @@ extern "C" {
 /* Memory management macros */
 extern void *USBH_malloc(uint32_t size);
 extern void USBH_free(void *mem);
+
+/* MSC read/write request timeouts [ms] (normal transfer takes few ms) */
+#define USBH_MSC_READ_TIMEOUT_MS        2000U
+#define USBH_MSC_WRITE_TIMEOUT_MS       5000U
+
+/* Lock of active class lifetime (class handle released by USB thread on
+   disconnection/reinitialization vs requests of the driver), see usbh.c */
+struct _USBH_HandleTypeDef;
+extern void USBH_LL_ClassLock(struct _USBH_HandleTypeDef *phost);
+extern void USBH_LL_ClassUnlock(struct _USBH_HandleTypeDef *phost);
+
+/* set by IRQ/driver when USB stack reinitialization is requested */
+extern bool usbh_force_reinit;
 #define USBH_memset               memset
 #define USBH_memcpy               memcpy
 

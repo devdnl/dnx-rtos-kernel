@@ -476,6 +476,10 @@ USBH_StatusTypeDef USBH_MSC_BOT_Process(USBH_HandleTypeDef *phost, uint8_t lun)
 
       if (error == USBH_OK)
       {
+        /* CLEAR_FEATURE(ENDPOINT_HALT) resets data toggle of endpoint to
+           DATA0 in device (USB 2.0, 9.4.5), host must do the same, otherwise
+           next packet (CSW) is acknowledged and dropped by host as duplicate */
+        USBH_LL_SetToggle(phost, MSC_Handle->InPipe, 0U);
         MSC_Handle->hbot.state = BOT_RECEIVE_CSW;
       }
       else if (error == USBH_UNRECOVERED_ERROR)

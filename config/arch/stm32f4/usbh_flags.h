@@ -61,7 +61,7 @@ this:AddWidget("Combobox", "Enable DMA transfers")
 this:AddItem("No", "_NO_")
 this:AddItem("Yes", "_YES_")
 --*/
-#define __USBH_ENABLE_DMA_TRANSFER__ _YES_
+#define __USBH_ENABLE_DMA_TRANSFER__ _NO_
 
 /*--
 this:AddWidget("Combobox", "IRQ priority")

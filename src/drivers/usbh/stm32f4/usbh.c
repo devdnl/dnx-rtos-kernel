@@ -53,7 +53,8 @@ Brief   USB Host driver
 #define RESET_PIN_PORT_IDX _EVALUATOR(IOCTL_GPIO_PORT_IDX__, __USBH_PHY_RESET_PIN__)
 #define RESET_PIN_PIN_IDX  _EVALUATOR(IOCTL_GPIO_PIN_IDX__, __USBH_PHY_RESET_PIN__)
 
-#define RECOVERY_TIMEOUT 5000
+#define RECOVERY_TIMEOUT        4000
+#define RESET_STEP_TIMEOUT      500
 #define SECTOR_SIZE      512
 
 /*==============================================================================
@@ -62,7 +63,8 @@ Brief   USB Host driver
 typedef struct {
         u8_t major;
         u8_t minor;
-        kmtx_t *mtx;
+        kmtx_t *mtx;            /* driver requests */
+        kmtx_t *class_mtx;      /* lifetime of active class handle (MSC) */
         USBH_HandleTypeDef hUSBHost;
         HCD_HandleTypeDef hhcd;
         bool class_active;
@@ -75,6 +77,11 @@ typedef struct {
 static void free_resources(void);
 static void USBH_UserProcess(USBH_HandleTypeDef *phost, uint8_t id);
 static int recovery_usb_connection(USBH_t *hdl);
+static void msc_clear_sense(USBH_t *hdl);
+static int msc_reset_recovery(USBH_t *hdl);
+static int msc_transfer(USBH_t *hdl, bool write, uint32_t sector_addr, u8_t *buf,
+                        uint32_t sector_count, MSC_LUNTypeDef *info);
+static int msc_reset_recovery_locked(USBH_t *hdl);
 
 /*==============================================================================
   Local object
@@ -125,6 +132,11 @@ API_MOD_INIT(USBH, void **device_handle, u8_t major, u8_t minor, const char *con
                 usbh->irq_ctr_max = freq.HCLK_Frequency / 1000UL / 32;
 
                 err = sys_mutex_create(KMTX_TYPE_NORMAL, &hdl->mtx);
+                if (err) {
+                        goto finish;
+                }
+
+                err = sys_mutex_create(KMTX_TYPE_NORMAL, &hdl->class_mtx);
                 if (err) {
                         goto finish;
                 }
@@ -242,8 +254,11 @@ API_MOD_WRITE(USBH, void *device_handle, const u8_t *src, size_t count, fpos_t *
                                 uint32_t sector_count = len / SECTOR_SIZE;
                                 uint32_t sector_addr = (*fpos / SECTOR_SIZE);
 
+                                const size_t left = count;
+
                                 for (int try = 0; try < 3; try ++) {
-                                        err = USBH_MSC_Write(&hdl->hUSBHost, 0, sector_addr, buf, sector_count);
+                                        MSC_LUNTypeDef info;
+                                        err = msc_transfer(hdl, true, sector_addr, buf, sector_count, &info);
                                         if (!err) {
                                                 src += len;
                                                 *fpos += len;
@@ -251,10 +266,12 @@ API_MOD_WRITE(USBH, void *device_handle, const u8_t *src, size_t count, fpos_t *
                                                 count -= len;
                                                 break;
 
-                                        } else {
-                                                MSC_LUNTypeDef info;
-                                                USBH_MSC_GetLUNInfo(&hdl->hUSBHost, 0, &info);
+                                        } else if (err == ENOMEDIUM) {
+                                                /* class released (disconnection) */
+                                                try
+                                                        = UINT8_MAX;
 
+                                        } else {
                                                 switch (info.sense.asc) {
                                                 case SCSI_ASC_WRITE_PROTECTED:
                                                         printk("USBH: USB Disk is Write protected!");
@@ -275,12 +292,32 @@ API_MOD_WRITE(USBH, void *device_handle, const u8_t *src, size_t count, fpos_t *
                                                         break;
 
                                                 default:
-                                                        err = EIO;
-                                                        try
-                                                                = UINT8_MAX;
+                                                        if ((info.sense.key == 0) and (info.sense.asc == 0)) {
+                                                                /* no sense data: transfer timeout */
+                                                                printk("USBH: WR timeout, BOT reset recovery");
+                                                                err = msc_reset_recovery(hdl);
+                                                                if (err) {
+                                                                        err = recovery_usb_connection(hdl);
+                                                                }
+                                                                if (err) {
+                                                                        try
+                                                                                = UINT8_MAX;
+                                                                }
+                                                        } else {
+                                                                printk("USBH: WR error (sense key %x asc %x ascq %x)",
+                                                                       info.sense.key, info.sense.asc, info.sense.ascq);
+                                                                err = EIO;
+                                                                try
+                                                                        = UINT8_MAX;
+                                                        }
                                                         break;
                                                 }
                                         }
+                                }
+
+                                /* all tries used without success (e.g. last recovery succeeded) */
+                                if (!err and (count == left)) {
+                                        err = EIO;
                                 }
                         }
                 } else {
@@ -328,8 +365,11 @@ API_MOD_READ(USBH, void *device_handle, u8_t *dst, size_t count, fpos_t *fpos, s
                                 uint32_t sector_count = len / SECTOR_SIZE;
                                 uint32_t sector_addr = (*fpos / SECTOR_SIZE);
 
+                                const size_t left = count;
+
                                 for (int try = 0; try < 3; try ++) {
-                                        err = USBH_MSC_Read(&hdl->hUSBHost, 0, sector_addr, buf, sector_count);
+                                        MSC_LUNTypeDef info;
+                                        err = msc_transfer(hdl, false, sector_addr, buf, sector_count, &info);
                                         if (!err) {
                                                 dst += len;
                                                 *fpos += len;
@@ -337,10 +377,12 @@ API_MOD_READ(USBH, void *device_handle, u8_t *dst, size_t count, fpos_t *fpos, s
                                                 count -= len;
                                                 break;
 
-                                        } else {
-                                                MSC_LUNTypeDef info;
-                                                USBH_MSC_GetLUNInfo(&hdl->hUSBHost, 0, &info);
+                                        } else if (err == ENOMEDIUM) {
+                                                /* class released (disconnection) */
+                                                try
+                                                        = UINT8_MAX;
 
+                                        } else {
                                                 switch (info.sense.asc) {
                                                 case SCSI_ASC_LOGICAL_UNIT_NOT_READY:
                                                 case SCSI_ASC_MEDIUM_NOT_PRESENT:
@@ -354,12 +396,32 @@ API_MOD_READ(USBH, void *device_handle, u8_t *dst, size_t count, fpos_t *fpos, s
                                                         break;
 
                                                 default:
-                                                        err = EIO;
-                                                        try
-                                                                = UINT8_MAX;
+                                                        if ((info.sense.key == 0) and (info.sense.asc == 0)) {
+                                                                /* no sense data: transfer timeout */
+                                                                printk("USBH: RD timeout, BOT reset recovery");
+                                                                err = msc_reset_recovery(hdl);
+                                                                if (err) {
+                                                                        err = recovery_usb_connection(hdl);
+                                                                }
+                                                                if (err) {
+                                                                        try
+                                                                                = UINT8_MAX;
+                                                                }
+                                                        } else {
+                                                                printk("USBH: RD error (sense key %x asc %x ascq %x)",
+                                                                       info.sense.key, info.sense.asc, info.sense.ascq);
+                                                                err = EIO;
+                                                                try
+                                                                        = UINT8_MAX;
+                                                        }
                                                         break;
                                                 }
                                         }
+                                }
+
+                                /* all tries used without success (e.g. last recovery succeeded) */
+                                if (!err and (count == left)) {
+                                        err = EIO;
                                 }
                         }
                 } else {
@@ -467,11 +529,13 @@ API_MOD_STAT(USBH, void *device_handle, struct vfs_dev_stat *device_stat)
                 device_stat->st_bufdma = true;
         }
 
-        if (hdl->class_active) {
+        sys_mutex_lock(hdl->class_mtx, _WAIT_FOREVER_MS);
+        if (hdl->class_active and hdl->hUSBHost.pActiveClass and hdl->hUSBHost.pActiveClass->pData) {
                 MSC_LUNTypeDef info;
                 USBH_MSC_GetLUNInfo(&hdl->hUSBHost, 0, &info);
                 device_stat->st_size = cast(u64_t, info.capacity.block_nbr) * info.capacity.block_size;
         }
+        sys_mutex_unlock(hdl->class_mtx);
 
         return ESUCC;
 }
@@ -491,6 +555,10 @@ static void free_resources(void)
                         sys_mutex_destroy(usbh->mtx);
                 }
 
+                if (usbh->class_mtx) {
+                        sys_mutex_destroy(usbh->class_mtx);
+                }
+
                 sys_free(cast(void *, &usbh));
         }
 }
@@ -506,11 +574,29 @@ static void free_resources(void)
 //==============================================================================
 static int recovery_usb_connection(USBH_t *hdl)
 {
-        hdl->class_active = false;
+        int err = ESUCC;
+        clock_t tref = sys_get_uptime_ms();
 
-        int err = USBH_ReEnumerate(&hdl->hUSBHost); // start re-enumeration
+        if (usbh_force_reinit) {
+                /* pending stack reinitialization releases class and
+                   re-enumerates device itself, wait until it is started */
+                while (usbh_force_reinit) {
+                        sys_sleep_ms(10);
+
+                        if (sys_is_time_expired(tref, RECOVERY_TIMEOUT)) {
+                                err = EIO;
+                                break;
+                        }
+                }
+        } else {
+                sys_mutex_lock(hdl->class_mtx, _WAIT_FOREVER_MS);
+                hdl->class_active = false;
+                sys_mutex_unlock(hdl->class_mtx);
+
+                err = USBH_ReEnumerate(&hdl->hUSBHost); // start re-enumeration
+        }
+
         if (!err) {
-                clock_t tref = sys_get_uptime_ms();
 
                 while (not hdl->class_active) {
                         sys_sleep_ms(100);
@@ -523,6 +609,8 @@ static int recovery_usb_connection(USBH_t *hdl)
 
                 if (!err) {
                         printk("USBH: connection recovered");
+                } else {
+                        printk("USBH: connection recovery failed (%d)", err);
                 }
         }
 
@@ -589,6 +677,12 @@ void HAL_HCD_MspInit(HCD_HandleTypeDef *hhcd)
                 NVIC_EnableIRQ(OTG_FS_IRQn);
 
         } else if (hhcd->Instance == USB_OTG_HS) {
+                /* Reset ULPI PHY before core initialization (also after boot) */
+                _GPIO_DDI_set_pin(RESET_PIN_PORT_IDX, RESET_PIN_PIN_IDX);
+                sys_sleep_ms(10);
+                _GPIO_DDI_clear_pin(RESET_PIN_PORT_IDX, RESET_PIN_PIN_IDX);
+                sys_sleep_ms(10);   /* PHY clock (CLKOUT) startup */
+
                 /* Enable ULPI clock */
                 SET_BIT(RCC->AHB1ENR, RCC_AHB1ENR_OTGHSULPIEN);
 
@@ -622,8 +716,8 @@ void HAL_HCD_MspDeInit(HCD_HandleTypeDef *hhcd)
 
         } else if (hhcd->Instance == USB_OTG_HS) {
                 /* Reset USB peripheral */
-                SET_BIT(RCC->AHB1ENR, RCC_AHB1RSTR_OTGHRST);
-                CLEAR_BIT(RCC->AHB1ENR, RCC_AHB1RSTR_OTGHRST);
+                SET_BIT(RCC->AHB1RSTR, RCC_AHB1RSTR_OTGHRST);
+                CLEAR_BIT(RCC->AHB1RSTR, RCC_AHB1RSTR_OTGHRST);
 
                 /* Disable USB HS Clocks */
                 CLEAR_BIT(RCC->AHB1ENR, RCC_AHB1ENR_OTGHSEN);
@@ -763,7 +857,7 @@ USBH_StatusTypeDef USBH_LL_Init(USBH_HandleTypeDef *phost)
         /* Set the LL driver parameters */
         hdl->hhcd.Instance = USB_OTG_HS;
         hdl->hhcd.Init.Host_channels = 11;
-        hdl->hhcd.Init.dma_enable = 1;
+        hdl->hhcd.Init.dma_enable = (__USBH_ENABLE_DMA_TRANSFER__) ? 1 : 0;
         hdl->hhcd.Init.low_power_enable = 0;
         hdl->hhcd.Init.phy_itface = HCD_PHY_ULPI;
         hdl->hhcd.Init.Sof_enable = 0;
@@ -1159,3 +1253,188 @@ void CAN3_SCE_OTG_HS_IRQHandler(void)
 /*==============================================================================
   End of file
 ==============================================================================*/
+
+//==============================================================================
+/**
+ * @brief  Clear sense data of LUN 0. Sense data is updated only by REQUEST
+ *         SENSE after failed SCSI command, so without clearing, error of the
+ *         next request (e.g. timeout) would be classified by old sense data.
+ *
+ * @param  hdl          device handle
+ */
+//==============================================================================
+static void msc_clear_sense(USBH_t *hdl)
+{
+        if (hdl->hUSBHost.pActiveClass and hdl->hUSBHost.pActiveClass->pData) {
+                MSC_HandleTypeDef *msc = hdl->hUSBHost.pActiveClass->pData;
+                memset(&msc->unit[0].sense, 0, sizeof(msc->unit[0].sense));
+        }
+}
+
+//==============================================================================
+/**
+ * @brief  Bulk-Only Mass Storage Reset Recovery (BOT 5.3.4): halt of bulk
+ *         channels, Mass Storage Reset request, CLEAR_FEATURE(HALT) of bulk
+ *         endpoints and reset of data toggles. Device and host restart BOT
+ *         protocol from CBW without bus reset.
+ *
+ * @param  hdl          device handle
+ *
+ * @return One of errno value.
+ */
+//==============================================================================
+static int msc_reset_recovery(USBH_t *hdl)
+{
+        sys_mutex_lock(hdl->class_mtx, _WAIT_FOREVER_MS);
+        int err = msc_reset_recovery_locked(hdl);
+        sys_mutex_unlock(hdl->class_mtx);
+        return err;
+}
+
+//==============================================================================
+/**
+ * @brief  BOT Reset Recovery, class lock must be taken.
+ *
+ * @param  hdl          device handle
+ *
+ * @return One of errno value.
+ */
+//==============================================================================
+static int msc_reset_recovery_locked(USBH_t *hdl)
+{
+        USBH_HandleTypeDef *phost = &hdl->hUSBHost;
+
+        if (!hdl->class_active or !phost->device.is_connected or usbh_force_reinit
+           or !phost->pActiveClass or !phost->pActiveClass->pData) {
+                return EIO;
+        }
+
+        MSC_HandleTypeDef *msc = phost->pActiveClass->pData;
+
+        HAL_HCD_HC_Halt(&hdl->hhcd, msc->InPipe);
+        HAL_HCD_HC_Halt(&hdl->hhcd, msc->OutPipe);
+        sys_sleep_ms(10);
+
+        for (int step = 0; step < 3; step++) {
+
+                USBH_StatusTypeDef st;
+                clock_t tref = sys_get_uptime_ms();
+
+                phost->RequestState = CMD_SEND;
+
+                do {
+                        switch (step) {
+                        case 0:  st = USBH_MSC_BOT_REQ_Reset(phost); break;
+                        case 1:  st = USBH_ClrFeature(phost, msc->InEp); break;
+                        default: st = USBH_ClrFeature(phost, msc->OutEp); break;
+                        }
+
+                        if (st == USBH_BUSY) {
+                                if (sys_is_time_expired(tref, RESET_STEP_TIMEOUT) or usbh_force_reinit) {
+                                        phost->RequestState = CMD_SEND;
+                                        return EIO;
+                                }
+
+                                sys_sleep_ms(1);
+                        }
+                } while (st == USBH_BUSY);
+
+                if (st != USBH_OK) {
+                        return EIO;
+                }
+        }
+
+        USBH_LL_SetToggle(phost, msc->InPipe, 0U);
+        USBH_LL_SetToggle(phost, msc->OutPipe, 0U);
+
+        msc->state = MSC_IDLE;
+        msc->unit[0].state = MSC_IDLE;
+        msc->hbot.state = BOT_SEND_CBW;
+        msc->hbot.cmd_state = BOT_CMD_SEND;
+
+        printk("USBH: BOT reset recovery done");
+
+        return ESUCC;
+}
+
+//==============================================================================
+/**
+ * @brief  Single MSC read/write request with class lock taken (class handle
+ *         is not released by USB thread during the request).
+ *
+ * @param  hdl          device handle
+ * @param  write        true: write, false: read
+ * @param  sector_addr  first sector
+ * @param  buf          data buffer
+ * @param  sector_count number of sectors
+ * @param  info         LUN information (sense data) on error
+ *
+ * @return ESUCC, ENOMEDIUM when class is not active, EIO on request error
+ *         (see info->sense).
+ */
+//==============================================================================
+static int msc_transfer(USBH_t *hdl, bool write, uint32_t sector_addr, u8_t *buf,
+                        uint32_t sector_count, MSC_LUNTypeDef *info)
+{
+        int err = ENOMEDIUM;
+
+        memset(info, 0, sizeof(*info));
+
+        sys_mutex_lock(hdl->class_mtx, _WAIT_FOREVER_MS);
+
+        if (hdl->class_active and hdl->hUSBHost.pActiveClass and hdl->hUSBHost.pActiveClass->pData) {
+
+                msc_clear_sense(hdl);
+
+                USBH_StatusTypeDef st;
+                if (write) {
+                        st = USBH_MSC_Write(&hdl->hUSBHost, 0, sector_addr, buf, sector_count);
+                } else {
+                        st = USBH_MSC_Read(&hdl->hUSBHost, 0, sector_addr, buf, sector_count);
+                }
+
+                if (st == USBH_OK) {
+                        err = ESUCC;
+                } else {
+                        USBH_MSC_GetLUNInfo(&hdl->hUSBHost, 0, info);
+                        err = EIO;
+                }
+        }
+
+        sys_mutex_unlock(hdl->class_mtx);
+
+        return err;
+}
+
+//==============================================================================
+/**
+ * @brief  Lock of active class lifetime, used by USB thread when class handle
+ *         is released (disconnection, reinitialization).
+ *
+ * @param  phost        host handle
+ */
+//==============================================================================
+void USBH_LL_ClassLock(struct _USBH_HandleTypeDef *phost)
+{
+        UNUSED_ARG1(phost);
+
+        if (usbh and usbh->class_mtx) {
+                sys_mutex_lock(usbh->class_mtx, _WAIT_FOREVER_MS);
+        }
+}
+
+//==============================================================================
+/**
+ * @brief  Unlock of active class lifetime.
+ *
+ * @param  phost        host handle
+ */
+//==============================================================================
+void USBH_LL_ClassUnlock(struct _USBH_HandleTypeDef *phost)
+{
+        UNUSED_ARG1(phost);
+
+        if (usbh and usbh->class_mtx) {
+                sys_mutex_unlock(usbh->class_mtx);
+        }
+}
