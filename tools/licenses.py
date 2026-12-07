@@ -45,7 +45,7 @@ import zlib
 
 COMPONENT_FILE = "LICENSE.spdx"
 LICENSES_DIR = "LICENSES"
-GZIP_WINDOW_BITS = 12  # common_apps/licenses
+GZIP_WINDOW_BITS = 12  # common/apps/licenses
 
 
 # --------------------------------------------------------------------------------------------------

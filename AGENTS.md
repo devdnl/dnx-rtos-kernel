@@ -89,8 +89,9 @@ make config                   # interactive configtool (needs a terminal, do not
 ```
 
 From the workspace, the kernel is built by `make build-app-kernel` or
-`make build-btl-kernel`. Each of these cleans the kernel first and then builds
-it with `CONFIG_DIR=../config/<name>`.
+`make build-btl-kernel` (project `PROJECT`, default `example`). Each of these
+cleans the kernel first and then builds it with
+`CONFIG_DIR=../projects/<project>/config/<name>`.
 
 Build outputs:
 - `build/output/dnx.elf`, `dnx.hex`, `dnx.bin`.
@@ -157,7 +158,7 @@ both the C preprocessor and make**:
   change only flag values and preserve the file layout.
 - Do not run `clang-format` on configuration files.
 - The default `config/` targets `stm32f1`. In the workspace, configuration
-  lives in the workspace `config/<name>/`, not here.
+  lives in the workspace `projects/<project>/config/<name>/`, not here.
 - Layout:
   - `config/arch/arch_flags.h` holds module enables (`__ENABLE_<DRV>__`) between
     `MODULE LIST` markers.
@@ -444,7 +445,7 @@ The kernel and the application set are separate images built from separate
 repositories, so the interface between them must stay consistent:
 
 - **Syscall numbers**: the enum in `src/kernel/syscall.c` must match
-  `common_libs/libc/source/syscall.h` (`_LIBC_SYS_*`) in the workspace. Add new
+  `common/libs/libc/source/syscall.h` (`_LIBC_SYS_*`) in the workspace. Add new
   syscalls at the end of both lists and update both sides together. Never
   reorder or remove entries without being asked.
 - **ioctl headers** (`<driver>_ioctl.h`, `drivers/ioctl_macros.h`,
