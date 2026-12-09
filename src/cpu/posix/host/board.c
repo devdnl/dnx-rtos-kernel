@@ -2425,11 +2425,34 @@ static bool board_load(void)
                 board.adc_uv[n][17] = 1210000;
         }
 
-        /* modules are searched in the script directory and in its parent (sim-env) */
+        /* modules are searched in the script directory, in its parent (sim-env) and in directories
+         * of the environment variable DNX_SIM_PATH (separated by ':', e.g. sim-env of the workspace
+         * for boards of a project which use models of the workspace) */
         char *path = strdup(board.script);
         char *dir = path ? dirname(path) : ".";
         lua_getglobal(L, "package");
+        luaL_Buffer lpath;
+        luaL_buffinit(L, &lpath);
         lua_pushfstring(L, "%s/?.lua;%s/?/init.lua;%s/../?.lua;%s/../?/init.lua", dir, dir, dir, dir);
+        luaL_addvalue(&lpath);
+
+        const char *simpath = getenv("DNX_SIM_PATH");
+        while (simpath && *simpath) {
+                size_t len = strcspn(simpath, ":");
+                if (len > 0) {
+                        luaL_addstring(&lpath, ";");
+                        luaL_addlstring(&lpath, simpath, len);
+                        luaL_addstring(&lpath, "/?.lua;");
+                        luaL_addlstring(&lpath, simpath, len);
+                        luaL_addstring(&lpath, "/?/init.lua");
+                }
+                simpath += len;
+                if (*simpath == ':') {
+                        simpath++;
+                }
+        }
+
+        luaL_pushresult(&lpath);
         lua_setfield(L, -2, "path");
         lua_pop(L, 1);
         free(path);
