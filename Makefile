@@ -576,7 +576,7 @@ $(OBJ_PATH)/%.$(OBJ_EXT) : %.$(AS_EXT) $(THIS_MAKEFILE)
 .PHONY : clean
 clean :
 	@$(ECHO) "Deleting all build files..."
-	-@$(RM) -r $(TARGET_DIR_NAME) ./doc/doxygen/html/ ./doc/doxygen/latex
+	-@$(RM) -r $(TARGET_DIR_NAME)/* ./doc/doxygen/html/ ./doc/doxygen/latex
 
 ####################################################################################################
 # licenses of build: sources of linked objects (dnx.files), components (LICENSE.spdx files):
