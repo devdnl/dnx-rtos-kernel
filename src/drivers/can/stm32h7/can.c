@@ -45,7 +45,8 @@ Brief   CAN driver
 #define FDCAN_STD_FILTER_SIZE   1
 #define FDCAN_EXT_FILTER_SIZE   2
 #define FDCAN_RX_FIFO_SIZE      18
-#define ABORT_TIMEOUT           100
+// longest frame in nominal bit rate: FD, extended ID, 64 bytes, no BRS
+#define MAX_FRAME_BITS          750
 #define TX_BUFFERS_MASK         ((1U << TX_BUFFERS) - 1)
 
 /*==============================================================================
@@ -85,6 +86,7 @@ typedef struct {
         CAN_mode_t mode;
         FDCAN_HandleTypeDef hfdcan;
         u8_t tx_len[TX_BUFFERS];
+        bool tx_busy[TX_BUFFERS];
         bool irq_yield;
         bool auto_bus_off;
         bool stop;
@@ -725,6 +727,9 @@ static int configure(CAN_t *hdl, const CAN_config_t *cfg)
 
                 hdl->auto_bus_off = cfg->auto_bus_off_management;
 
+                // TX buffers are cleared by reinitialization
+                memset(hdl->tx_busy, 0, sizeof(hdl->tx_busy));
+
                 if (cfg->silent) {
                         hdl->hfdcan.Init.Mode = FDCAN_MODE_BUS_MONITORING;
                 } else if (cfg->loopback) {
@@ -809,6 +814,21 @@ static int configure(CAN_t *hdl, const CAN_config_t *cfg)
                                 err = hal2errno(HAL_FDCAN_ConfigGlobalFilter(&hdl->hfdcan, FDCAN_REJECT, FDCAN_REJECT,
                                         FDCAN_REJECT_REMOTE, FDCAN_REJECT_REMOTE));
                         }
+
+                        // notifications enabled once after configuration (also in
+                        // INIT mode: TX buffer cancellation, TXBTIE must be set
+                        // during transmission to get TX complete interrupt)
+                        if (!err) {
+                                err = hal2errno(HAL_FDCAN_ActivateNotification(&hdl->hfdcan,
+                                        FDCAN_IT_RX_FIFO0_NEW_MESSAGE | FDCAN_IT_RX_FIFO0_MESSAGE_LOST |
+                                                FDCAN_IT_BUS_OFF,
+                                        0));
+                        }
+
+                        if (!err) {
+                                err = hal2errno(HAL_FDCAN_ActivateNotification(&hdl->hfdcan,
+                                        FDCAN_IT_TX_ABORT_COMPLETE | FDCAN_IT_TX_COMPLETE, TX_BUFFERS_MASK));
+                        }
                 }
 
                 sys_mutex_unlock(hdl->config_mtx);
@@ -880,20 +900,17 @@ static int set_normal_mode(CAN_t *hdl)
                 } else if (hdl->mode == CAN_MODE__SLEEP) {
                         err = hal2errno(HAL_FDCAN_ExitPowerDownMode(&hdl->hfdcan));
 
+                        // sleep entered from INIT mode (controller not started)
+                        if (!err && (hdl->hfdcan.State == HAL_FDCAN_STATE_READY)) {
+                                err = hal2errno(HAL_FDCAN_Start(&hdl->hfdcan));
+                        }
+
                 } else {
                         err = ESUCC;
                 }
 
                 if (!err) {
                         hdl->mode = CAN_MODE__NORMAL;
-
-                        HAL_FDCAN_ActivateNotification(&hdl->hfdcan,
-                                FDCAN_IT_RX_FIFO0_NEW_MESSAGE | FDCAN_IT_RX_FIFO0_MESSAGE_LOST | FDCAN_IT_BUS_OFF, 0);
-
-                        // TX notifications of all buffers are enabled once
-                        // (register access is not thread safe)
-                        HAL_FDCAN_ActivateNotification(&hdl->hfdcan, FDCAN_IT_TX_ABORT_COMPLETE | FDCAN_IT_TX_COMPLETE,
-                                TX_BUFFERS_MASK);
                 }
 
                 sys_mutex_unlock(hdl->config_mtx);
@@ -1123,7 +1140,13 @@ static int send_msg(CAN_t *hdl, const CAN_msg_t *msg, u32_t timeout_ms)
 
                                 hdl->tx_len[i] = msg->data_length;
 
+                                // TXBTO bit of buffer is cleared by new request: IRQ
+                                // between busy flag and request would see old
+                                // TXBTO bit and report transmission too early
+                                sys_critical_section_begin();
+                                hdl->tx_busy[i] = true;
                                 HAL_FDCAN_EnableTxBufferRequest(&hdl->hfdcan, buffer_index);
+                                sys_critical_section_end();
 
                                 if (timeout_ms == 0) {
                                         // non-blocking mode: message queued in
@@ -1138,14 +1161,26 @@ static int send_msg(CAN_t *hdl, const CAN_msg_t *msg, u32_t timeout_ms)
 
                                         } else {
                                                 dev_dbg(hdl, "aborting message in buffer %d", i);
-                                                if (HAL_FDCAN_AbortTxRequest(&hdl->hfdcan, buffer_index) == HAL_OK) {
-                                                        // message can be sent before abort
-                                                        if ((sys_queue_receive(hdl->txrdy_q[i], &erri, ABORT_TIMEOUT) ==
-                                                                    ESUCC) &&
-                                                                (erri == ESUCC)) {
-                                                                err = ESUCC;
-                                                        }
+
+                                                // direct register access: cancellation is
+                                                // possible also in INIT mode (HAL: only started)
+                                                hdl->hfdcan.Instance->TXBCR = buffer_index;
+
+                                                // frame in transmission is finished before abort
+                                                u32_t abort_wait = 2 +
+                                                        (MAX_FRAME_BITS * 1000) / max(1, hdl->nominal_baud);
+
+                                                erri = EIO;
+                                                sys_queue_receive(hdl->txrdy_q[i], &erri, abort_wait);
+
+                                                // TXBTO is cleared only by new request of buffer
+                                                if ((erri == ESUCC) || (hdl->hfdcan.Instance->TXBTO & buffer_index)) {
+                                                        err = ESUCC;
+                                                } else {
+                                                        err = ETIME;
                                                 }
+
+                                                hdl->tx_busy[i] = false;
                                         }
                                 }
                         }
@@ -1169,7 +1204,7 @@ static int send_msg(CAN_t *hdl, const CAN_msg_t *msg, u32_t timeout_ms)
                 }
         }
 
-        if (hdl->stop) {
+        if (hdl->stop && (err != ESUCC)) {
                 err = ECANCELED;
         }
 
@@ -1488,7 +1523,9 @@ void HAL_FDCAN_TxBufferCompleteCallback(FDCAN_HandleTypeDef *hfdcan, uint32_t Bu
 
         for (size_t i = 0; i < TX_BUFFERS; i++) {
 
-                if (BufferIndexes & (1U << i)) {
+                // TXBTO keeps bits of all buffers transmitted earlier
+                if ((BufferIndexes & (1U << i)) && hdl->tx_busy[i]) {
+                        hdl->tx_busy[i] = false;
                         hdl->tx_frames++;
                         hdl->tx_bytes += hdl->tx_len[i];
 
@@ -1517,8 +1554,19 @@ void HAL_FDCAN_TxBufferAbortCallback(FDCAN_HandleTypeDef *hfdcan, uint32_t Buffe
 
         for (size_t i = 0; i < TX_BUFFERS; i++) {
 
-                if (BufferIndexes & (1U << i)) {
+                // TXBCF keeps bits of all buffers cancelled earlier
+                if ((BufferIndexes & (1U << i)) && hdl->tx_busy[i]) {
+                        hdl->tx_busy[i] = false;
+
+                        // transmission in progress during cancellation
+                        // request could finish successfully
                         int err = ECANCELED;
+                        if (hfdcan->Instance->TXBTO & (1U << i)) {
+                                err = ESUCC;
+                                hdl->tx_frames++;
+                                hdl->tx_bytes += hdl->tx_len[i];
+                        }
+
                         bool irq_yield = false;
                         sys_queue_send_from_ISR(hdl->txrdy_q[i], &err, &irq_yield);
                         hdl->irq_yield |= irq_yield;

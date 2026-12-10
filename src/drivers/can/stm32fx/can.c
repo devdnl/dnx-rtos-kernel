@@ -52,6 +52,9 @@ Brief   CAN driver
 #define INIT_TIMEOUT  2000
 #define MTX_TIMEOUT   2000
 
+// longest classic frame: extended ID, 8 data bytes, stuff bits, IFS
+#define MAX_FRAME_BITS 160
+
 #define FMR_CAN2SB_POS  8
 #define FMR_CAN2SB_MASK (0x3FU << FMR_CAN2SB_POS)
 
@@ -83,9 +86,8 @@ Brief   CAN driver
 #define CAN1_TX_IRQHANDLER   USB_HP_CAN_TX_IRQHandler
 #define CAN1_RX0_IRQHANDLER  USB_LP_CAN_RX0_IRQHandler
 #define CAN1_RX1_IRQHANDLER  CAN_RX1_IRQHandler
-#define CAN1_SCE_IRQHandler  CAN_SCE_IRQHandler
+#define CAN1_SCE_IRQHANDLER  CAN_SCE_IRQHandler
 #define RCC_APB1ENR_CAN1EN   RCC_APB1ENR_CANEN
-#define RCC_APB1RSTR_CAN1RST RCC_APB1RSTR_CANRST
 #define RCC_APB1RSTR_CAN1RST RCC_APB1RSTR_CANRST
 #define CAN1_RX0_IRQn        CAN_RX0_IRQn
 #define CAN1_RX1_IRQn        CAN_RX1_IRQn
@@ -1217,7 +1219,21 @@ static int send_msg(CAN_t *hdl, const CAN_msg_t *msg, u32_t timeout_ms)
                                         } else {
                                                 dev_dbg(hdl, "message send abort in buffer %d", i);
                                                 WRITE_REG(CANX[hdl->major].CAN->TSR, CAN_TSR_ABRQ0 << (i * 8));
-                                                sys_sleep_ms(1);
+
+                                                // frame in transmission is finished before abort,
+                                                // result is reported by IRQ (message could be sent)
+                                                // (not configured: no TX IRQ, abort immediate)
+                                                u32_t abort_wait = 2;
+                                                if (hdl->baud > 0) {
+                                                        abort_wait += (MAX_FRAME_BITS * 1000) / hdl->baud;
+                                                }
+
+                                                int erra = EIO;
+                                                if (!sys_queue_receive(hdl->txrdy_q[i], &erra, abort_wait) && !erra) {
+                                                        err = ESUCC;
+                                                } else {
+                                                        err = ETIME;
+                                                }
                                         }
                                 }
 
@@ -1241,7 +1257,7 @@ static int send_msg(CAN_t *hdl, const CAN_msg_t *msg, u32_t timeout_ms)
                 }
         }
 
-        if (hdl->stop) {
+        if (hdl->stop && (err != ESUCC)) {
                 err = ECANCELED;
         }
 
@@ -1276,6 +1292,10 @@ static int recv_msg(CAN_t *hdl, CAN_msg_t *msg, u32_t timeout_ms)
         }
 
         if (!err) {
+                memset(msg, 0, sizeof(*msg));
+
+                msg->frame_mode = CAN_FRAME_MODE__CLASSIC;
+
                 if (mbox.RIR & CAN_RI0R_IDE) {
                         msg->ID = mbox.RIR >> 3;
                         msg->extended_ID = true;
@@ -1399,11 +1419,15 @@ static bool CAN_RX_IRQ(CAN_t *hdl, u8_t fifo)
                 hdl->rx_bytes += mbox.RDTR & CAN_RDT0R_DLC;
         }
 
-        if (fifo == 0) {
-                SET_BIT(CANX[hdl->major].CAN->RF0R, CAN_RF0R_RFOM0);
-        } else {
-                SET_BIT(CANX[hdl->major].CAN->RF1R, CAN_RF1R_RFOM1);
+        // FIFO overrun (FIFO locked mode: new message discarded)
+        __IO uint32_t *RFR = (fifo == 0) ? &CANX[hdl->major].CAN->RF0R : &CANX[hdl->major].CAN->RF1R;
+
+        if (*RFR & CAN_RF0R_FOVR0) {
+                hdl->rx_overrun++;
         }
+
+        // release mailbox, clear FULL and FOVR flags (write 1 to clear)
+        WRITE_REG(*RFR, CAN_RF0R_RFOM0 | CAN_RF0R_FULL0 | CAN_RF0R_FOVR0);
 
         return yield;
 }
