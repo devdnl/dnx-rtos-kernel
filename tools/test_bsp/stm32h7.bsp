@@ -251,7 +251,7 @@
 		["__ETH_PHY_SPEED_STATUS_BM__"]="0x0004";
 		["__ETH_PHY_SR__"]="31";
 		["__ETH_RXBUFNB__"]="10";
-		["__ETH_TXBUFNB__"]="10";
+		["__ETH_TXBUFNB__"]="8";
 	};
 	["config/arch/stm32h7/gpio_flags.h"]={
 		["__GPIO_PA_PIN_0_AF__"]="0";

@@ -29,7 +29,6 @@ Brief   CAN driver
 #include "config.h"
 #include "../can_ioctl.h"
 #include "stm32h7xx_hal_fdcan.h"
-#include "drivers/driver.h"
 #include "stm32h7/stm32h7xx.h"
 #include "stm32h7/lib/stm32h7xx_ll_rcc.h"
 
@@ -46,6 +45,8 @@ Brief   CAN driver
 #define FDCAN_STD_FILTER_SIZE   1
 #define FDCAN_EXT_FILTER_SIZE   2
 #define FDCAN_RX_FIFO_SIZE      18
+#define ABORT_TIMEOUT           100
+#define TX_BUFFERS_MASK         ((1U << TX_BUFFERS) - 1)
 
 /*==============================================================================
   Local object types
@@ -83,7 +84,10 @@ typedef struct {
         u32_t data_baud;
         CAN_mode_t mode;
         FDCAN_HandleTypeDef hfdcan;
+        u8_t tx_len[TX_BUFFERS];
         bool irq_yield;
+        bool auto_bus_off;
+        bool stop;
 } CAN_t;
 
 /* CAN registers */
@@ -106,6 +110,7 @@ static int disable_filter(CAN_t *hdl, u32_t filter_no);
 static int send_msg(CAN_t *hdl, const CAN_msg_t *msg, u32_t timeout_ms);
 static int recv_msg(CAN_t *hdl, CAN_msg_t *msg, u32_t timeout_ms);
 static int configure_str(CAN_t *hdl, const char *str);
+static int hal2errno(HAL_StatusTypeDef status);
 
 /*==============================================================================
   Local object
@@ -168,9 +173,10 @@ API_MOD_INIT(CAN, void **device_handle, u8_t major, u8_t minor, const char *conf
                 if (!err) {
 
                         CAN_t *hdl = *device_handle;
-                        CAN_HDL[major] = hdl;
 
                         hdl->major = major;
+                        hdl->hfdcan.Instance = CAN_CFG[major].CAN;
+                        hdl->hfdcan.UserContext = hdl;
                         hdl->recv_timeout = _WAIT_FOREVER_MS;
                         hdl->send_timeout = _WAIT_FOREVER_MS;
                         hdl->mode = CAN_MODE__INIT;
@@ -197,12 +203,19 @@ API_MOD_INIT(CAN, void **device_handle, u8_t major, u8_t minor, const char *conf
                                 }
                         }
 
+                        // handle is used by HAL_FDCAN_MspInit/MspDeInit
+                        CAN_HDL[major] = hdl;
+
                         if (config) {
                                 err = configure_str(hdl, config);
                         }
 
                 finish:
                         if (err) {
+                                if (hdl->hfdcan.State != HAL_FDCAN_STATE_RESET) {
+                                        HAL_FDCAN_DeInit(&hdl->hfdcan);
+                                }
+
                                 relese_resources(hdl);
                         }
                 }
@@ -224,9 +237,9 @@ API_MOD_RELEASE(CAN, void *device_handle)
 {
         CAN_t *hdl = device_handle;
 
-        if (CAN_HDL[hdl->major]) {
-                hdl->hfdcan.Instance = CAN_CFG[hdl->major].CAN;
-                hdl->hfdcan.UserContext = hdl;
+        hdl->stop = true;
+
+        if (hdl->hfdcan.State != HAL_FDCAN_STATE_RESET) {
                 HAL_FDCAN_DeInit(&hdl->hfdcan);
         }
 
@@ -475,12 +488,14 @@ API_MOD_IOCTL(CAN, void *device_handle, int request, void *arg)
         case IOCTL_CAN__SET_SEND_TIMEOUT:
                 if (arg) {
                         hdl->send_timeout = *cast(u32_t *, arg);
+                        err = ESUCC;
                 }
                 break;
 
         case IOCTL_CAN__SET_RECV_TIMEOUT:
                 if (arg) {
                         hdl->recv_timeout = *cast(u32_t *, arg);
+                        err = ESUCC;
                 }
                 break;
 
@@ -502,7 +517,15 @@ API_MOD_IOCTL(CAN, void *device_handle, int request, void *arg)
 
                         // CAN bus status
                         FDCAN_ProtocolStatusTypeDef protocol_status;
-                        HAL_FDCAN_GetProtocolStatus(&hdl->hfdcan, &protocol_status);
+                        memset(&protocol_status, 0, sizeof(protocol_status));
+
+                        FDCAN_ErrorCountersTypeDef error_counters;
+                        memset(&error_counters, 0, sizeof(error_counters));
+
+                        if (hdl->hfdcan.State != HAL_FDCAN_STATE_RESET) {
+                                HAL_FDCAN_GetProtocolStatus(&hdl->hfdcan, &protocol_status);
+                                HAL_FDCAN_GetErrorCounters(&hdl->hfdcan, &error_counters);
+                        }
 
                         if (protocol_status.BusOff) {
                                 status->can_bus_status = CAN_BUS_STATUS__OFF;
@@ -522,8 +545,6 @@ API_MOD_IOCTL(CAN, void *device_handle, int request, void *arg)
                         status->frame_mode = CAN_FRAME_MODE__FD_WITH_BIT_RATE_SWITCH;
 
                         // error countes
-                        FDCAN_ErrorCountersTypeDef error_counters;
-                        HAL_FDCAN_GetErrorCounters(&hdl->hfdcan, &error_counters);
                         status->rx_error_ctr = error_counters.RxErrorCnt;
                         status->tx_error_ctr = error_counters.TxErrorCnt;
                         status->rx_overrun_ctr = hdl->rx_overrun;
@@ -583,8 +604,9 @@ API_MOD_STAT(CAN, void *device_handle, struct vfs_dev_stat *device_stat)
         size_t items = 0;
         sys_queue_get_number_of_items(hdl->rxqueue_q, &items);
 
-        items += HAL_FDCAN_GetRxFifoFillLevel(&hdl->hfdcan, FDCAN_RX_FIFO0);
-        items += HAL_FDCAN_GetRxFifoFillLevel(&hdl->hfdcan, FDCAN_RX_FIFO1);
+        if (hdl->hfdcan.State != HAL_FDCAN_STATE_RESET) {
+                items += HAL_FDCAN_GetRxFifoFillLevel(&hdl->hfdcan, FDCAN_RX_FIFO0);
+        }
 
         device_stat->st_size = items * sizeof(CAN_msg_t);
 
@@ -618,8 +640,30 @@ static void relese_resources(CAN_t *hdl)
                 }
         }
 
-        sys_free((void *)&hdl);
         CAN_HDL[hdl->major] = NULL;
+        sys_free((void *)&hdl);
+}
+
+//==============================================================================
+/**
+ * @brief  Limit value to selected range.
+ *
+ * @param  hdl          driver handle
+ * @param  name         value name
+ * @param  val          value
+ * @param  vmin         minimal value
+ * @param  vmax         maximal value
+ */
+//==============================================================================
+static void limit_value(CAN_t *hdl, const char *name, u32_t *val, u32_t vmin, u32_t vmax)
+{
+        if ((*val < vmin) || (*val > vmax)) {
+                *val = min(vmax, *val);
+                *val = max(vmin, *val);
+                dev_dbg(hdl, "%s out of range! Applied %lu", name, *val);
+        }
+
+        UNUSED_ARG1(name);
 }
 
 //==============================================================================
@@ -627,6 +671,7 @@ static void relese_resources(CAN_t *hdl)
  * @brief  Check and correct (if needed) the bit rate settings.
  *
  * @param  hdl          driver handle
+ * @param  data         data phase (true) or nominal (false) bit rate
  * @param  SJW          segment jump width
  * @param  TS1          time quanta segment 1
  * @param  TS2          time quanta segment 2
@@ -635,30 +680,18 @@ static void relese_resources(CAN_t *hdl)
  * @return Calculated baud rate.
  */
 //==============================================================================
-static u32_t check_bit_rate_settings(CAN_t *hdl, u32_t *SJW, u32_t *TS1, u32_t *TS2, u32_t *BRP)
+static u32_t check_bit_rate_settings(CAN_t *hdl, bool data, u32_t *SJW, u32_t *TS1, u32_t *TS2, u32_t *BRP)
 {
-        if ((*SJW < 1) || (*SJW > 16)) {
-                *SJW = min(16, *SJW);
-                *SJW = max(1, *SJW);
-                dev_dbg(hdl, "SJW out of range! Applied %lu", *SJW);
-        }
-
-        if ((*TS1 < 1) || (*TS1 > 32)) {
-                *TS1 = min(32, *TS1);
-                *TS1 = max(1, *TS1);
-                dev_dbg(hdl, "TS1 out of range! Applied %lu", *TS1);
-        }
-
-        if ((*TS2 < 1) || (*TS2 > 16)) {
-                *TS2 = min(16, *TS2);
-                *TS2 = max(1, *TS2);
-                dev_dbg(hdl, "TS2 out of range! Applied %lu", *TS2);
-        }
-
-        if ((*BRP < 1) || (*BRP > 32)) {
-                *BRP = min(32, *BRP);
-                *BRP = max(1, *BRP);
-                dev_dbg(hdl, "BRP out of range! Applied %lu", *BRP);
+        if (data) {
+                limit_value(hdl, "data SJW", SJW, 1, 16);
+                limit_value(hdl, "data TS1", TS1, 1, 32);
+                limit_value(hdl, "data TS2", TS2, 1, 16);
+                limit_value(hdl, "data BRP", BRP, 1, 32);
+        } else {
+                limit_value(hdl, "SJW", SJW, 1, 128);
+                limit_value(hdl, "TS1", TS1, 1, 256);
+                limit_value(hdl, "TS2", TS2, 1, 128);
+                limit_value(hdl, "BRP", BRP, 1, 512);
         }
 
         u32_t PCLK = LL_RCC_GetFDCANClockFreq(LL_RCC_FDCAN_CLKSOURCE);
@@ -679,11 +712,18 @@ static int configure(CAN_t *hdl, const CAN_config_t *cfg)
 {
         int err = sys_mutex_lock(hdl->config_mtx, MTX_TIMEOUT);
         if (!err) {
+                // configuration is possible only in initialization mode
+                if (hdl->mode != CAN_MODE__INIT) {
+                        dev_dbg(hdl, "configuration possible only in INIT mode");
+                        sys_mutex_unlock(hdl->config_mtx);
+                        return EBUSY;
+                }
 
-                hdl->hfdcan.Instance = CAN_CFG[hdl->major].CAN;
-                hdl->hfdcan.UserContext = hdl;
+                if (hdl->hfdcan.State != HAL_FDCAN_STATE_RESET) {
+                        HAL_FDCAN_DeInit(&hdl->hfdcan);
+                }
 
-                HAL_FDCAN_DeInit(&hdl->hfdcan);
+                hdl->auto_bus_off = cfg->auto_bus_off_management;
 
                 if (cfg->silent) {
                         hdl->hfdcan.Init.Mode = FDCAN_MODE_BUS_MONITORING;
@@ -702,25 +742,25 @@ static int configure(CAN_t *hdl, const CAN_config_t *cfg)
                 u32_t TS1 = cfg->nominal_bit_rate.TS1;
                 u32_t TS2 = cfg->nominal_bit_rate.TS2;
                 u32_t BRP = cfg->nominal_bit_rate.prescaler;
-                hdl->nominal_baud = check_bit_rate_settings(hdl, &SJW, &TS1, &TS2, &BRP);
+                hdl->nominal_baud = check_bit_rate_settings(hdl, false, &SJW, &TS1, &TS2, &BRP);
                 dev_dbg(hdl, "nominal baud rate: %lu bps", hdl->nominal_baud);
 
-                hdl->hfdcan.Init.NominalPrescaler = cfg->nominal_bit_rate.prescaler;
-                hdl->hfdcan.Init.NominalSyncJumpWidth = cfg->nominal_bit_rate.SJW;
-                hdl->hfdcan.Init.NominalTimeSeg1 = cfg->nominal_bit_rate.TS1;
-                hdl->hfdcan.Init.NominalTimeSeg2 = cfg->nominal_bit_rate.TS2;
+                hdl->hfdcan.Init.NominalPrescaler = BRP;
+                hdl->hfdcan.Init.NominalSyncJumpWidth = SJW;
+                hdl->hfdcan.Init.NominalTimeSeg1 = TS1;
+                hdl->hfdcan.Init.NominalTimeSeg2 = TS2;
 
                 SJW = cfg->data_bit_rate.SJW;
                 TS1 = cfg->data_bit_rate.TS1;
                 TS2 = cfg->data_bit_rate.TS2;
                 BRP = cfg->data_bit_rate.prescaler;
-                hdl->data_baud = check_bit_rate_settings(hdl, &SJW, &TS1, &TS2, &BRP);
+                hdl->data_baud = check_bit_rate_settings(hdl, true, &SJW, &TS1, &TS2, &BRP);
                 dev_dbg(hdl, "data baud rate: %lu bps", hdl->data_baud);
 
-                hdl->hfdcan.Init.DataPrescaler = cfg->data_bit_rate.prescaler;
-                hdl->hfdcan.Init.DataSyncJumpWidth = cfg->data_bit_rate.SJW;
-                hdl->hfdcan.Init.DataTimeSeg1 = cfg->data_bit_rate.TS1;
-                hdl->hfdcan.Init.DataTimeSeg2 = cfg->data_bit_rate.TS2;
+                hdl->hfdcan.Init.DataPrescaler = BRP;
+                hdl->hfdcan.Init.DataSyncJumpWidth = SJW;
+                hdl->hfdcan.Init.DataTimeSeg1 = TS1;
+                hdl->hfdcan.Init.DataTimeSeg2 = TS2;
 
                 /*
                  * Calculate FDCAN RAM objects sizes
@@ -747,27 +787,27 @@ static int configure(CAN_t *hdl, const CAN_config_t *cfg)
                 hdl->hfdcan.Init.TxFifoQueueElmtsNbr = 0;
                 hdl->hfdcan.Init.TxFifoQueueMode = FDCAN_TX_FIFO_OPERATION;
 
-                err = HAL_FDCAN_Init(&hdl->hfdcan);
+                err = hal2errno(HAL_FDCAN_Init(&hdl->hfdcan));
                 if (!err) {
-                        for (size_t i = 0; i < FILTERS_COUNT; i++) {
+                        // all filters disabled, not matching frames rejected
+                        for (size_t i = 0; !err && (i < FILTERS_COUNT); i++) {
                                 FDCAN_FilterTypeDef filter_config;
+                                memset(&filter_config, 0, sizeof(filter_config));
                                 filter_config.IdType = FDCAN_STANDARD_ID;
                                 filter_config.FilterIndex = i;
                                 filter_config.FilterType = FDCAN_FILTER_MASK;
-                                filter_config.FilterConfig = FDCAN_FILTER_TO_RXFIFO0;
-                                filter_config.FilterID1 = 0;
-                                filter_config.FilterID2 = 0x7FF;
-                                filter_config.RxBufferIndex = FDCAN_RX_BUFFER0;
-                                filter_config.IsCalibrationMsg = false;
-                                HAL_FDCAN_ConfigFilter(&hdl->hfdcan, &filter_config);
+                                filter_config.FilterConfig = FDCAN_FILTER_DISABLE;
+                                err = hal2errno(HAL_FDCAN_ConfigFilter(&hdl->hfdcan, &filter_config));
 
-                                filter_config.IdType = FDCAN_EXTENDED_ID;
-                                filter_config.FilterID1 = 0;
-                                filter_config.FilterID2 = 0x1FFFFFFF;
-                                HAL_FDCAN_ConfigFilter(&hdl->hfdcan, &filter_config);
+                                if (!err) {
+                                        filter_config.IdType = FDCAN_EXTENDED_ID;
+                                        err = hal2errno(HAL_FDCAN_ConfigFilter(&hdl->hfdcan, &filter_config));
+                                }
+                        }
 
-                                HAL_FDCAN_ConfigGlobalFilter(&hdl->hfdcan, FDCAN_REJECT, FDCAN_REJECT,
-                                        FDCAN_REJECT_REMOTE, FDCAN_REJECT_REMOTE);
+                        if (!err) {
+                                err = hal2errno(HAL_FDCAN_ConfigGlobalFilter(&hdl->hfdcan, FDCAN_REJECT, FDCAN_REJECT,
+                                        FDCAN_REJECT_REMOTE, FDCAN_REJECT_REMOTE));
                         }
                 }
 
@@ -795,7 +835,16 @@ static int set_init_mode(CAN_t *hdl)
                         hdl->mode = CAN_MODE__NORMAL;
                 }
 
-                err = HAL_FDCAN_Stop(&hdl->hfdcan);
+                if (hdl->hfdcan.State == HAL_FDCAN_STATE_BUSY) {
+                        err = hal2errno(HAL_FDCAN_Stop(&hdl->hfdcan));
+
+                } else if (hdl->hfdcan.State == HAL_FDCAN_STATE_READY) {
+                        // configured, but not started yet
+                        err = ESUCC;
+
+                } else {
+                        err = EIO;
+                }
 
                 if (!err) {
                         hdl->tx_bytes = 0;
@@ -826,10 +875,10 @@ static int set_normal_mode(CAN_t *hdl)
         int err = sys_mutex_lock(hdl->config_mtx, MTX_TIMEOUT);
         if (!err) {
                 if (hdl->mode == CAN_MODE__INIT) {
-                        err = HAL_FDCAN_Start(&hdl->hfdcan);
+                        err = hal2errno(HAL_FDCAN_Start(&hdl->hfdcan));
 
                 } else if (hdl->mode == CAN_MODE__SLEEP) {
-                        err = HAL_FDCAN_ExitPowerDownMode(&hdl->hfdcan);
+                        err = hal2errno(HAL_FDCAN_ExitPowerDownMode(&hdl->hfdcan));
 
                 } else {
                         err = ESUCC;
@@ -838,13 +887,13 @@ static int set_normal_mode(CAN_t *hdl)
                 if (!err) {
                         hdl->mode = CAN_MODE__NORMAL;
 
-                        HAL_FDCAN_ActivateNotification(&hdl->hfdcan, FDCAN_IT_RX_FIFO0_NEW_MESSAGE, 0);
-                        HAL_FDCAN_ActivateNotification(&hdl->hfdcan, FDCAN_IT_RX_FIFO0_MESSAGE_LOST, 0);
-                        HAL_FDCAN_ActivateNotification(&hdl->hfdcan, FDCAN_IT_RX_FIFO0_FULL, 0);
+                        HAL_FDCAN_ActivateNotification(&hdl->hfdcan,
+                                FDCAN_IT_RX_FIFO0_NEW_MESSAGE | FDCAN_IT_RX_FIFO0_MESSAGE_LOST | FDCAN_IT_BUS_OFF, 0);
 
-                        HAL_FDCAN_ActivateNotification(&hdl->hfdcan, FDCAN_IT_RX_FIFO1_NEW_MESSAGE, 0);
-                        HAL_FDCAN_ActivateNotification(&hdl->hfdcan, FDCAN_IT_RX_FIFO1_MESSAGE_LOST, 0);
-                        HAL_FDCAN_ActivateNotification(&hdl->hfdcan, FDCAN_IT_RX_FIFO1_FULL, 0);
+                        // TX notifications of all buffers are enabled once
+                        // (register access is not thread safe)
+                        HAL_FDCAN_ActivateNotification(&hdl->hfdcan, FDCAN_IT_TX_ABORT_COMPLETE | FDCAN_IT_TX_COMPLETE,
+                                TX_BUFFERS_MASK);
                 }
 
                 sys_mutex_unlock(hdl->config_mtx);
@@ -866,7 +915,7 @@ static int set_sleep_mode(CAN_t *hdl)
 {
         int err = sys_mutex_lock(hdl->config_mtx, MTX_TIMEOUT);
         if (!err) {
-                err = HAL_FDCAN_EnterPowerDownMode(&hdl->hfdcan);
+                err = hal2errno(HAL_FDCAN_EnterPowerDownMode(&hdl->hfdcan));
                 if (!err) {
                         hdl->mode = CAN_MODE__SLEEP;
                 }
@@ -895,16 +944,19 @@ static int set_filter(CAN_t *hdl, const CAN_filter_t *filter)
         int err = sys_mutex_lock(hdl->config_mtx, MTX_TIMEOUT);
         if (!err) {
 
+                u32_t ID_mask = filter->extended_ID ? 0x1FFFFFFF : 0x7FF;
+
                 FDCAN_FilterTypeDef filter_config;
+                memset(&filter_config, 0, sizeof(filter_config));
                 filter_config.IdType = filter->extended_ID ? FDCAN_EXTENDED_ID : FDCAN_STANDARD_ID;
                 filter_config.FilterIndex = filter->number;
                 filter_config.FilterType = FDCAN_FILTER_MASK;
                 filter_config.FilterConfig = FDCAN_FILTER_TO_RXFIFO0;
-                filter_config.FilterID1 = filter->ID;
-                filter_config.FilterID2 = filter->mask;
+                filter_config.FilterID1 = filter->ID & ID_mask;
+                filter_config.FilterID2 = filter->mask & ID_mask;
                 filter_config.RxBufferIndex = FDCAN_RX_BUFFER0;
                 filter_config.IsCalibrationMsg = false;
-                err = HAL_FDCAN_ConfigFilter(&hdl->hfdcan, &filter_config);
+                err = hal2errno(HAL_FDCAN_ConfigFilter(&hdl->hfdcan, &filter_config));
 
                 sys_mutex_unlock(hdl->config_mtx);
         }
@@ -914,8 +966,7 @@ static int set_filter(CAN_t *hdl, const CAN_filter_t *filter)
 
 //==============================================================================
 /**
- * @brief  Function disable selected filter number. To disable filter INIT mode
- *         must be activated.
+ * @brief  Function disable selected filter number.
  *
  * @param  hdl                  module instance
  * @param  filter_no            filter number
@@ -933,19 +984,16 @@ static int disable_filter(CAN_t *hdl, u32_t filter_no)
         if (!err) {
 
                 FDCAN_FilterTypeDef filter_config;
+                memset(&filter_config, 0, sizeof(filter_config));
                 filter_config.IdType = FDCAN_STANDARD_ID;
                 filter_config.FilterIndex = filter_no;
                 filter_config.FilterType = FDCAN_FILTER_MASK;
-                filter_config.FilterConfig = FDCAN_FILTER_TO_RXFIFO0;
-                filter_config.FilterID1 = 0;
-                filter_config.FilterID2 = 0;
-                filter_config.RxBufferIndex = FDCAN_RX_BUFFER0;
-                filter_config.IsCalibrationMsg = false;
+                filter_config.FilterConfig = FDCAN_FILTER_DISABLE;
 
-                err = HAL_FDCAN_ConfigFilter(&hdl->hfdcan, &filter_config);
+                err = hal2errno(HAL_FDCAN_ConfigFilter(&hdl->hfdcan, &filter_config));
                 if (!err) {
                         filter_config.IdType = FDCAN_EXTENDED_ID;
-                        err = HAL_FDCAN_ConfigFilter(&hdl->hfdcan, &filter_config);
+                        err = hal2errno(HAL_FDCAN_ConfigFilter(&hdl->hfdcan, &filter_config));
                 }
 
                 sys_mutex_unlock(hdl->config_mtx);
@@ -1004,6 +1052,10 @@ static int send_msg(CAN_t *hdl, const CAN_msg_t *msg, u32_t timeout_ms)
                 return EILSEQ;
         }
 
+        if ((msg->frame_mode == CAN_FRAME_MODE__CLASSIC) && (msg->data_length > 8)) {
+                return EILSEQ;
+        }
+
         sys_scheduler_lock();
         hdl->txpend_ctr++;
         sys_scheduler_unlock();
@@ -1014,19 +1066,39 @@ static int send_msg(CAN_t *hdl, const CAN_msg_t *msg, u32_t timeout_ms)
 
         clock_t tref = sys_get_uptime_ms();
 
-        while (loop && !sys_is_time_expired(tref, timeout)) {
+        // in blocking mode task waits on busy mailbox mutex (task in mutex
+        // wait queue, priority inheritance), in non-blocking mode only try
+        u32_t lock_timeout = (timeout_ms == 0) ? 0 : 1;
 
-                err = ETIME;
+        while (loop && !hdl->stop && !sys_is_time_expired(tref, timeout)) {
+
+                bool waited = false;
 
                 for (int i = 0; loop && (i < TX_BUFFERS); i++) {
 
-                        err = sys_mutex_trylock(hdl->txbuf_mtx[i]);
-                        if (err) {
+                        int lerr = sys_mutex_lock(hdl->txbuf_mtx[i], lock_timeout);
+                        if (lerr == ECANCELED) {
+                                // process kill requested
+                                err = lerr;
+                                loop = false;
+                                break;
+
+                        } else if (lerr != ESUCC) {
+                                waited |= (lock_timeout > 0);
+                                continue;
+                        }
+
+                        u32_t buffer_index = FDCAN_TX_BUFFER0 << i;
+
+                        if (HAL_FDCAN_IsTxBufferMessagePending(&hdl->hfdcan, buffer_index)) {
+                                // buffer still in use (e.g. non-blocking transfer)
+                                sys_mutex_unlock(hdl->txbuf_mtx[i]);
                                 continue;
                         }
 
                         FDCAN_TxHeaderTypeDef tx_header;
-                        tx_header.Identifier = msg->ID;
+                        memset(&tx_header, 0, sizeof(tx_header));
+                        tx_header.Identifier = msg->ID & (msg->extended_ID ? 0x1FFFFFFF : 0x7FF);
                         tx_header.MessageMarker = i;
                         tx_header.TxEventFifoControl = FDCAN_NO_TX_EVENTS;
                         tx_header.DataLength = DLC;
@@ -1043,32 +1115,37 @@ static int send_msg(CAN_t *hdl, const CAN_msg_t *msg, u32_t timeout_ms)
                         tx_header.FDFormat = msg->frame_mode == CAN_FRAME_MODE__CLASSIC ? FDCAN_CLASSIC_CAN
                                                                                         : FDCAN_FD_CAN;
 
-                        u32_t buffer_index = FDCAN_TX_BUFFER0 << i;
-
-                        err = HAL_FDCAN_AddMessageToTxBuffer(&hdl->hfdcan, &tx_header, msg->data, buffer_index);
+                        err = hal2errno(HAL_FDCAN_AddMessageToTxBuffer(&hdl->hfdcan, &tx_header,
+                                cast(u8_t *, msg->data), buffer_index));
 
                         if (not err) {
                                 sys_queue_reset(hdl->txrdy_q[i]);
 
-                                HAL_FDCAN_ActivateNotification(&hdl->hfdcan,
-                                        FDCAN_IT_TX_ABORT_COMPLETE | FDCAN_IT_TX_COMPLETE, buffer_index);
+                                hdl->tx_len[i] = msg->data_length;
 
                                 HAL_FDCAN_EnableTxBufferRequest(&hdl->hfdcan, buffer_index);
 
-                                int erri = EIO;
-                                err = sys_queue_receive(hdl->txrdy_q[i], &erri, timeout);
-                                if (!err) {
-                                        err = erri;
-
-                                        if (!err) {
-                                                hdl->tx_frames++;
-                                                hdl->tx_bytes += msg->data_length;
-                                        }
+                                if (timeout_ms == 0) {
+                                        // non-blocking mode: message queued in
+                                        // buffer, result is not checked
+                                        err = ESUCC;
 
                                 } else {
-                                        dev_dbg(hdl, "aborting message in buffer %lu", i);
-                                        if (HAL_FDCAN_AbortTxRequest(&hdl->hfdcan, buffer_index) == HAL_OK) {
-                                                sys_queue_receive(hdl->txrdy_q[i], &erri, _WAIT_FOREVER_MS);
+                                        int erri = EIO;
+                                        err = sys_queue_receive(hdl->txrdy_q[i], &erri, timeout);
+                                        if (!err) {
+                                                err = erri;
+
+                                        } else {
+                                                dev_dbg(hdl, "aborting message in buffer %d", i);
+                                                if (HAL_FDCAN_AbortTxRequest(&hdl->hfdcan, buffer_index) == HAL_OK) {
+                                                        // message can be sent before abort
+                                                        if ((sys_queue_receive(hdl->txrdy_q[i], &erri, ABORT_TIMEOUT) ==
+                                                                    ESUCC) &&
+                                                                (erri == ESUCC)) {
+                                                                err = ESUCC;
+                                                        }
+                                                }
                                         }
                                 }
                         }
@@ -1079,8 +1156,21 @@ static int send_msg(CAN_t *hdl, const CAN_msg_t *msg, u32_t timeout_ms)
                 }
 
                 if (loop) {
-                        sys_sleep_ms(1);
+                        if (timeout_ms == 0) {
+                                err = EAGAIN;
+                                break;
+                        }
+
+                        // mutexes free but buffers still in use (non-blocking
+                        // transfers): do not poll without delay
+                        if (!waited) {
+                                sys_sleep_ms(1);
+                        }
                 }
+        }
+
+        if (hdl->stop) {
+                err = ECANCELED;
         }
 
         sys_scheduler_lock();
@@ -1107,6 +1197,9 @@ static int recv_msg(CAN_t *hdl, CAN_msg_t *msg, u32_t timeout_ms)
         sys_scheduler_unlock();
 
         int err = sys_queue_receive(hdl->rxqueue_q, msg, timeout_ms);
+        if (!err && hdl->stop) {
+                err = ECANCELED;
+        }
 
         sys_scheduler_lock();
         hdl->rxpend_ctr--;
@@ -1220,9 +1313,11 @@ void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hfdcan, uint32_t RxFifo0ITs)
 {
         CAN_t *hdl = hfdcan->UserContext;
 
-        if (RxFifo0ITs & FDCAN_IT_RX_FIFO0_NEW_MESSAGE) {
+        if (RxFifo0ITs & FDCAN_IT_RX_FIFO0_MESSAGE_LOST) {
+                hdl->rx_overrun++;
+        }
 
-                HAL_FDCAN_ActivateNotification(hfdcan, FDCAN_IT_RX_FIFO0_NEW_MESSAGE, 0);
+        if (RxFifo0ITs & FDCAN_IT_RX_FIFO0_NEW_MESSAGE) {
 
                 CAN_msg_t msg;
                 FDCAN_RxHeaderTypeDef rx_header;
@@ -1306,16 +1401,6 @@ void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hfdcan, uint32_t RxFifo0ITs)
 
                         hdl->irq_yield |= irq_yield;
                 }
-
-        } else if (RxFifo0ITs & FDCAN_IT_RX_FIFO0_MESSAGE_LOST) {
-
-                hdl->rx_overrun++;
-                HAL_FDCAN_ActivateNotification(hfdcan, FDCAN_IT_RX_FIFO0_MESSAGE_LOST, 0);
-
-        } else if (RxFifo0ITs & FDCAN_IT_RX_FIFO0_FULL) {
-
-                hdl->rx_overrun++;
-                HAL_FDCAN_ActivateNotification(hfdcan, FDCAN_IT_RX_FIFO0_FULL, 0);
         }
 }
 
@@ -1401,9 +1486,12 @@ void HAL_FDCAN_TxBufferCompleteCallback(FDCAN_HandleTypeDef *hfdcan, uint32_t Bu
 {
         CAN_t *hdl = hfdcan->UserContext;
 
-        for (size_t i = 0; i < 32; i++) {
+        for (size_t i = 0; i < TX_BUFFERS; i++) {
 
-                if (BufferIndexes & (1 << i)) {
+                if (BufferIndexes & (1U << i)) {
+                        hdl->tx_frames++;
+                        hdl->tx_bytes += hdl->tx_len[i];
+
                         int err = ESUCC;
                         bool irq_yield = false;
                         sys_queue_send_from_ISR(hdl->txrdy_q[i], &err, &irq_yield);
@@ -1427,9 +1515,9 @@ void HAL_FDCAN_TxBufferAbortCallback(FDCAN_HandleTypeDef *hfdcan, uint32_t Buffe
 {
         CAN_t *hdl = hfdcan->UserContext;
 
-        for (size_t i = 0; i < 32; i++) {
+        for (size_t i = 0; i < TX_BUFFERS; i++) {
 
-                if (BufferIndexes & (1 << i)) {
+                if (BufferIndexes & (1U << i)) {
                         int err = ECANCELED;
                         bool irq_yield = false;
                         sys_queue_send_from_ISR(hdl->txrdy_q[i], &err, &irq_yield);
@@ -1506,9 +1594,15 @@ void HAL_FDCAN_ErrorCallback(FDCAN_HandleTypeDef *hfdcan)
 //==============================================================================
 void HAL_FDCAN_ErrorStatusCallback(FDCAN_HandleTypeDef *hfdcan, uint32_t ErrorStatusITs)
 {
-        /* Prevent unused argument(s) compilation warning */
-        UNUSED(hfdcan);
-        UNUSED(ErrorStatusITs);
+        CAN_t *hdl = hfdcan->UserContext;
+
+        if ((ErrorStatusITs & FDCAN_IT_BUS_OFF) && (hfdcan->Instance->PSR & FDCAN_PSR_BO)) {
+                // controller enters INIT mode in Bus_Off state; leaving INIT
+                // starts the recovery sequence (128 x 11 recessive bits)
+                if (hdl->auto_bus_off) {
+                        CLEAR_BIT(hfdcan->Instance->CCCR, FDCAN_CCCR_INIT);
+                }
+        }
 }
 
 //==============================================================================
@@ -1686,6 +1780,29 @@ void FDCAN_CAL_IRQHandler(void)
         IRQ_handler(CAN_HDL[_CAN1]);
 }
 #endif
+
+//==============================================================================
+/**
+ * @brief  Convert HAL status to errno value.
+ *
+ * @param  status       HAL status
+ *
+ * @return One of errno value.
+ */
+//==============================================================================
+static int hal2errno(HAL_StatusTypeDef status)
+{
+        switch (status) {
+        case HAL_OK:
+                return ESUCC;
+        case HAL_BUSY:
+                return EBUSY;
+        case HAL_TIMEOUT:
+                return ETIME;
+        default:
+                return EIO;
+        }
+}
 
 //==============================================================================
 /**

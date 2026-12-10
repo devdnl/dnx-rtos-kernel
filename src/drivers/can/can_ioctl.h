@@ -33,6 +33,7 @@ Driver handles CAN controller peripheral existing in microcontroller.
 \li stm32f3
 \li stm32f4
 \li stm32f7
+\li stm32h7 (FDCAN)
 
 \section drv-can-ddesc Details
 \subsection drv-can-ddesc-num Meaning of major and minor numbers
@@ -57,9 +58,14 @@ driver_release("CAN", 0, 0);
 
 \subsection drv-can-ddesc-cfg Driver configuration
 To configure CAN controller one should do following steps:
-1. CAN controller configuration (baud rate, transmission parameters),
-2. Acceptance filter setup,
+1. CAN controller configuration (baud rate, transmission parameters); the
+   controller must be in INIT mode (state after driver initialization),
+2. Acceptance filter setup (frames not matching any active filter are
+   rejected; after initialization all filters are disabled),
 3. Enter CAN controller to normal mode.
+
+Non-blocking write (O_NONBLOCK) only puts frames into free transmit
+mailboxes/buffers and does not wait for transmission result.
 
 Example code
 @code
@@ -72,26 +78,27 @@ FILE *f = fopen("/dev/can", "r+");
 if (f) {
         // basic configuration
         CAN_config_t cfg;
+        memset(&cfg, 0, sizeof(cfg));
         cfg.auto_bus_off_management = false;
         cfg.auto_retransmission = false;
         cfg.auto_wake_up = false;
         cfg.loopback = false;
         cfg.silent   = false;
-        cfg.time_triggered_comm = false;
-        cfg.SJW = 1;
-        cfg.TS1 = 3;
-        cfg.TS2 = 5;
-        cfg.prescaler = 4;
+        cfg.nominal_bit_rate.SJW = 1;
+        cfg.nominal_bit_rate.TS1 = 3;
+        cfg.nominal_bit_rate.TS2 = 5;
+        cfg.nominal_bit_rate.prescaler = 4;
+        cfg.data_bit_rate = cfg.nominal_bit_rate;
 
         if (ioctl(fileno(f), IOCTL_CAN__CONFIGURE, &cfg) != 0) {
                 perror("CAN configuration");
                 ...
         }
 
-        // filter 0 setup
+        // filter 0 setup: all standard frames (mask 0)
         CAN_filter_t filter;
         filter.number = 0;
-        filter.ID = 0xFF10;
+        filter.ID = 0;
         filter.mask = 0;
         filter.extended_ID = false;
 
@@ -100,11 +107,11 @@ if (f) {
                 ...
         }
 
-        // filter 1 setup
+        // filter 1 setup: extended frames 0xFF20-0xFF2F
         filter.number = 1;
         filter.ID = 0xFF20;
-        filter.mask = 0xFFF0;
-        filter.extended_ID = false;
+        filter.mask = 0x1FFFFFF0;
+        filter.extended_ID = true;
 
         if (ioctl(fileno(f), IOCTL_CAN__SET_FILTER, &filter) != 0) {
                 perror("CAN filter error");
@@ -143,16 +150,14 @@ value of column Omitted).
 | `sjw`                 | number | required  | resynchronization jump width of nominal bit rate (1..n) |
 | `ts1`                 | number | required  | time segment 1 of nominal bit rate (1..n) |
 | `ts2`                 | number | required  | time segment 2 of nominal bit rate (1..n) |
-| `prescaler`           | number | required  | prescaler of nominal bit rate (1..n), baud = fPCLK / (prescaler * (1 + ts1 + ts2)) |
-| `data_sjw`            | number | sjw       | resynchronization jump width of data bit rate (CAN FD) |
-| `data_ts1`            | number | ts1       | time segment 1 of data bit rate (CAN FD) |
-| `data_ts2`            | number | ts2       | time segment 2 of data bit rate (CAN FD) |
-| `data_prescaler`      | number | prescaler | prescaler of data bit rate (CAN FD) |
-| `loopback`            | bool   | 0         | loopback mode (test) |
-| `silent`              | bool   | 0         | silent mode (no transmission) |
-| `auto_bus_off`        | bool   | 0         | automatic bus-off management |
-| `auto_wake_up`        | bool   | 0         | automatic wake-up mode |
-| `auto_retransmission` | bool   | 0         | automatic retransmission |
+| `prescaler`           | number | required  | prescaler of nominal bit rate (1..n), baud = fPCLK / (prescaler * (1 +
+ts1 + ts2)) | | `data_sjw`            | number | sjw       | resynchronization jump width of data bit rate (CAN FD) | |
+`data_ts1`            | number | ts1       | time segment 1 of data bit rate (CAN FD) | | `data_ts2`            | number
+| ts2       | time segment 2 of data bit rate (CAN FD) | | `data_prescaler`      | number | prescaler | prescaler of
+data bit rate (CAN FD) | | `loopback`            | bool   | 0         | loopback mode (test) | | `silent`              |
+bool   | 0         | silent mode (no transmission) | | `auto_bus_off`        | bool   | 0         | automatic bus-off
+management | | `auto_wake_up`        | bool   | 0         | automatic wake-up mode | | `auto_retransmission` | bool   |
+0         | automatic retransmission |
 
 @code
 modprobe -c /dev/can0 auto_retransmission=1,sjw=1,ts1=13,ts2=2,prescaler=6
@@ -315,7 +320,7 @@ extern "C" {
   Exported macros
 ==============================================================================*/
 /**
- *  @brief  CAN controller configuration.
+ *  @brief  CAN controller configuration (only in INIT mode).
  *  @param  [WR] const @ref CAN_config_t * configuration container
  *  @return On success 0 is returned, otherwise -1.
  */

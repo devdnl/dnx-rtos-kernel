@@ -53,9 +53,9 @@ this:SetToolTip("Each buffer is 1524 bytes long.")
 
 /*--
 this:AddWidget("Spinbox", 2, 256, "Number of Tx buffers")
-this:SetToolTip("Each buffer is 1524 bytes long.")
+this:SetToolTip("Each buffer is 1524 bytes long. Number of buffers must be power of 2.")
 --*/
-#define __ETH_TXBUFNB__ 10
+#define __ETH_TXBUFNB__ 8
 
 #define DP83848 0
 #define LAN8700 1

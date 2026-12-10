@@ -52,6 +52,9 @@ Brief   CAN driver
 #define INIT_TIMEOUT  2000
 #define MTX_TIMEOUT   2000
 
+#define FMR_CAN2SB_POS  8
+#define FMR_CAN2SB_MASK (0x3FU << FMR_CAN2SB_POS)
+
 #if defined(ARCH_stm32f1)
 #if defined(STM32F10X_LD) || defined(STM32F10X_MD) || defined(STM32F10X_HD) || defined(STM32F10X_XL)
 #define CAN1_TX_IRQn        USB_HP_CAN1_TX_IRQn
@@ -149,6 +152,7 @@ typedef struct {
         u32_t rx_overrun;
         u32_t baud;
         CAN_mode_t mode;
+        bool stop;
 } CAN_t;
 
 /* CAN registers */
@@ -318,20 +322,20 @@ API_MOD_INIT(CAN, void **device_handle, u8_t major, u8_t minor, const char *conf
                         SET_BIT(CANX[hdl->major].CAN->MCR, CAN_MCR_TXFP);
 
                         NVIC_ClearPendingIRQ(CANX[hdl->major].TX_IRQn);
-                        NVIC_EnableIRQ(CANX[hdl->major].TX_IRQn);
                         NVIC_SetPriority(CANX[hdl->major].TX_IRQn, _CPU_IRQ_SAFE_PRIORITY_);
+                        NVIC_EnableIRQ(CANX[hdl->major].TX_IRQn);
 
                         NVIC_ClearPendingIRQ(CANX[hdl->major].RX0_IRQn);
-                        NVIC_EnableIRQ(CANX[hdl->major].RX0_IRQn);
                         NVIC_SetPriority(CANX[hdl->major].RX0_IRQn, _CPU_IRQ_SAFE_PRIORITY_);
+                        NVIC_EnableIRQ(CANX[hdl->major].RX0_IRQn);
 
                         NVIC_ClearPendingIRQ(CANX[hdl->major].RX1_IRQn);
-                        NVIC_EnableIRQ(CANX[hdl->major].RX1_IRQn);
                         NVIC_SetPriority(CANX[hdl->major].RX1_IRQn, _CPU_IRQ_SAFE_PRIORITY_);
+                        NVIC_EnableIRQ(CANX[hdl->major].RX1_IRQn);
 
                         NVIC_ClearPendingIRQ(CANX[hdl->major].SCE_IRQn);
-                        NVIC_EnableIRQ(CANX[hdl->major].SCE_IRQn);
                         NVIC_SetPriority(CANX[hdl->major].SCE_IRQn, _CPU_IRQ_SAFE_PRIORITY_);
+                        NVIC_EnableIRQ(CANX[hdl->major].SCE_IRQn);
 
                         err = set_init_mode(hdl);
                         if (err) {
@@ -380,6 +384,10 @@ API_MOD_RELEASE(CAN, void *device_handle)
 
         NVIC_ClearPendingIRQ(CANX[hdl->major].SCE_IRQn);
         NVIC_DisableIRQ(CANX[hdl->major].SCE_IRQn);
+
+        // stop pending transfers (also threads waiting for free mailbox)
+        hdl->stop = true;
+        WRITE_REG(CANX[hdl->major].CAN->TSR, CAN_TSR_ABRQ0 | CAN_TSR_ABRQ1 | CAN_TSR_ABRQ2);
 
         sys_sleep_ms(100);
 
@@ -627,12 +635,14 @@ API_MOD_IOCTL(CAN, void *device_handle, int request, void *arg)
         case IOCTL_CAN__SET_SEND_TIMEOUT:
                 if (arg) {
                         hdl->send_timeout = *cast(u32_t *, arg);
+                        err = ESUCC;
                 }
                 break;
 
         case IOCTL_CAN__SET_RECV_TIMEOUT:
                 if (arg) {
                         hdl->recv_timeout = *cast(u32_t *, arg);
+                        err = ESUCC;
                 }
                 break;
 
@@ -800,6 +810,13 @@ static int configure(CAN_t *hdl, const CAN_config_t *cfg)
 {
         int err = sys_mutex_lock(hdl->config_mtx, MTX_TIMEOUT);
         if (!err) {
+                // bit timing register is writable only in initialization mode
+                if (!(CANX[hdl->major].CAN->MSR & CAN_MSR_INAK)) {
+                        dev_dbg(hdl, "configuration possible only in INIT mode");
+                        sys_mutex_unlock(hdl->config_mtx);
+                        return EBUSY;
+                }
+
                 SET_BIT(CANX[hdl->major].CAN->MCR,
                         (CAN_MCR_DBF * __CAN_CFG_DEBUG_FREEZE__) | CAN_MCR_TXFP | CAN_MCR_RFLM);
 
@@ -846,14 +863,14 @@ static int configure(CAN_t *hdl, const CAN_config_t *cfg)
                         dev_dbg(hdl, "SJW out of range! Applied %d", SJW);
                 }
 
-                if ((TS1 < 1) || (TS1 > 15)) {
-                        TS1 = min(15, TS1);
+                if ((TS1 < 1) || (TS1 > 16)) {
+                        TS1 = min(16, TS1);
                         TS1 = max(1, TS1);
                         dev_dbg(hdl, "TS1 out of range! Applied %d", TS1);
                 }
 
-                if ((TS2 < 1) || (TS2 > 7)) {
-                        TS2 = min(7, TS2);
+                if ((TS2 < 1) || (TS2 > 8)) {
+                        TS2 = min(8, TS2);
                         TS2 = max(1, TS2);
                         dev_dbg(hdl, "TS2 out of range! Applied %d", TS2);
                 }
@@ -871,7 +888,7 @@ static int configure(CAN_t *hdl, const CAN_config_t *cfg)
                 LL_RCC_GetSystemClocksFreq(&freq);
                 u32_t PCLK = freq.PCLK1_Frequency;
 
-                hdl->baud = PCLK / (cfg->nominal_bit_rate.prescaler * (1 + TS1 + TS2));
+                hdl->baud = PCLK / (BRP * (1 + TS1 + TS2));
                 dev_dbg(hdl, "baud rate: %u bps", hdl->baud);
 
                 sys_mutex_unlock(hdl->config_mtx);
@@ -934,7 +951,6 @@ static int set_normal_mode(CAN_t *hdl)
 
                 clock_t tref = sys_get_uptime_ms();
 
-                CLEAR_BIT(CANX[hdl->major].CAN->FMR, CAN_FMR_FINIT);
                 CLEAR_BIT(CANX[hdl->major].CAN->MCR, CAN_MCR_INRQ | CAN_MCR_SLEEP);
 
                 while (not sys_is_time_expired(tref, INIT_TIMEOUT)) {
@@ -972,6 +988,59 @@ static int set_sleep_mode(CAN_t *hdl)
 
 //==============================================================================
 /**
+ * @brief  Enter filter initialization mode. CAN2 filters are located in CAN1
+ *         filter bank (CAN1 is filter master). Reception of all CANs that
+ *         share the filter bank is stopped until filter_init_exit().
+ *
+ * @param  hdl          module instance
+ * @param  filter_no    filter number (converted to filter bank number)
+ *
+ * @return Filter bank owner.
+ */
+//==============================================================================
+static CAN_TypeDef *filter_init_enter(CAN_t *hdl, u32_t *filter_no)
+{
+        u8_t major = hdl->major;
+
+#if defined(RCC_APB1ENR_CAN2EN)
+        // CAN2 is slave of CAN1
+        // CAN1 and CAN2 have common registers
+        if (hdl->major == _CAN2) {
+                *filter_no += CANX[_CAN1].FILTERS_COUNT;
+                major = _CAN1;
+        }
+#else
+        UNUSED_ARG1(filter_no);
+#endif
+
+        CAN_TypeDef *CAN = CANX[major].CAN;
+
+        SET_BIT(CAN->FMR, CAN_FMR_FINIT);
+
+#if defined(RCC_APB1ENR_CAN2EN)
+        if (major == _CAN1) {
+                // CAN2 start bank
+                MODIFY_REG(CAN->FMR, FMR_CAN2SB_MASK, CANX[_CAN1].FILTERS_COUNT << FMR_CAN2SB_POS);
+        }
+#endif
+
+        return CAN;
+}
+
+//==============================================================================
+/**
+ * @brief  Exit filter initialization mode (reception activated).
+ *
+ * @param  CAN          filter bank owner
+ */
+//==============================================================================
+static void filter_init_exit(CAN_TypeDef *CAN)
+{
+        CLEAR_BIT(CAN->FMR, CAN_FMR_FINIT);
+}
+
+//==============================================================================
+/**
  * @brief  Set acceptance filter.
  *
  * @param  hdl          module instance
@@ -988,41 +1057,39 @@ static int set_filter(CAN_t *hdl, const CAN_filter_t *filter)
 
         int err = sys_mutex_lock(hdl->config_mtx, MTX_TIMEOUT);
         if (!err) {
-                u8_t major = hdl->major;
-                u8_t filter_no = filter->number;
+                u32_t filter_no = filter->number;
+                CAN_TypeDef *CAN = filter_init_enter(hdl, &filter_no);
 
-#if defined(RCC_APB1ENR_CAN2EN)
-                // CAN2 is slave of CAN1
-                // CAN1 and CAN2 have common registers
-                if (hdl->major == _CAN2) {
-                        filter_no += CANX[_CAN1].FILTERS_COUNT;
-                        major = _CAN1;
-                }
-#endif
-
-                // CAN2 filter offset + filter initialization bit
-                CANX[major].CAN->FMR = (CANX[_CAN1].FILTERS_COUNT << 8) | CAN_FMR_FINIT;
+                // filter deactivation
+                CLEAR_BIT(CAN->FA1R, CAN_FA1R_FACT0 << filter_no);
 
                 // mask mode
-                CLEAR_BIT(CANX[major].CAN->FM1R, CAN_FM1R_FBM0 << filter_no);
+                CLEAR_BIT(CAN->FM1R, CAN_FM1R_FBM0 << filter_no);
 
                 // 32b ID
-                SET_BIT(CANX[major].CAN->FS1R, CAN_FS1R_FSC0 << filter_no);
+                SET_BIT(CAN->FS1R, CAN_FS1R_FSC0 << filter_no);
 
-                // FIFO0: odd filters, FIFO1: even filters)
-                WRITE_REG(CANX[major].CAN->FFA1R, 0xAAAAAAAA);
-
-                // set ID and mask
-                if (filter->extended_ID) {
-                        CANX[major].CAN->sFilterRegister[filter_no].FR1 = (filter->ID << 3) | CAN_TI0R_IDE;
-                        CANX[major].CAN->sFilterRegister[filter_no].FR2 = (filter->mask << 3) | CAN_TI0R_IDE;
-
+                // even filters: FIFO0, odd filters: FIFO1
+                if (filter_no & 1) {
+                        SET_BIT(CAN->FFA1R, 1U << filter_no);
                 } else {
-                        CANX[major].CAN->sFilterRegister[filter_no].FR1 = (filter->ID << 21);
-                        CANX[major].CAN->sFilterRegister[filter_no].FR2 = (filter->mask << 21);
+                        CLEAR_BIT(CAN->FFA1R, 1U << filter_no);
                 }
 
-                SET_BIT(CANX[major].CAN->FA1R, CAN_FA1R_FACT0 << filter_no);
+                // set ID and mask (IDE bit is always compared, so standard
+                // filter does not accept extended frames and vice versa)
+                if (filter->extended_ID) {
+                        CAN->sFilterRegister[filter_no].FR1 = ((filter->ID & 0x1FFFFFFF) << 3) | CAN_TI0R_IDE;
+                        CAN->sFilterRegister[filter_no].FR2 = ((filter->mask & 0x1FFFFFFF) << 3) | CAN_TI0R_IDE;
+
+                } else {
+                        CAN->sFilterRegister[filter_no].FR1 = ((filter->ID & 0x7FF) << 21);
+                        CAN->sFilterRegister[filter_no].FR2 = ((filter->mask & 0x7FF) << 21) | CAN_TI0R_IDE;
+                }
+
+                SET_BIT(CAN->FA1R, CAN_FA1R_FACT0 << filter_no);
+
+                filter_init_exit(CAN);
 
                 sys_mutex_unlock(hdl->config_mtx);
         }
@@ -1032,8 +1099,7 @@ static int set_filter(CAN_t *hdl, const CAN_filter_t *filter)
 
 //==============================================================================
 /**
- * @brief  Function disable selected filter number. To disable filter INIT mode
- *         must be activated.
+ * @brief  Function disable selected filter number.
  *
  * @param  hdl                  module instance
  * @param  filter_no            filter number
@@ -1049,21 +1115,11 @@ static int disable_filter(CAN_t *hdl, u32_t filter_no)
 
                 err = sys_mutex_lock(hdl->config_mtx, MTX_TIMEOUT);
                 if (!err) {
-                        u8_t major = hdl->major;
+                        CAN_TypeDef *CAN = filter_init_enter(hdl, &filter_no);
 
-#if defined(RCC_APB1ENR_CAN2EN)
-                        // CAN2 is slave of CAN1
-                        // CAN1 and CAN2 have common registers
-                        if (hdl->major == _CAN2) {
-                                filter_no += CANX[_CAN1].FILTERS_COUNT;
-                                major = _CAN1;
-                        }
-#endif
+                        CLEAR_BIT(CAN->FA1R, CAN_FA1R_FACT0 << filter_no);
 
-                        // CAN2 filter offset + filter initialization bit
-                        CANX[major].CAN->FMR = (CANX[_CAN1].FILTERS_COUNT << 8) | CAN_FMR_FINIT;
-
-                        CLEAR_BIT(CANX[major].CAN->FA1R, CAN_FA1R_FACT0 << filter_no);
+                        filter_init_exit(CAN);
 
                         sys_mutex_unlock(hdl->config_mtx);
                 }
@@ -1099,66 +1155,94 @@ static int send_msg(CAN_t *hdl, const CAN_msg_t *msg, u32_t timeout_ms)
 
         clock_t tref = sys_get_uptime_ms();
 
-        while (loop && !sys_is_time_expired(tref, timeout)) {
+        // in blocking mode task waits on busy mailbox mutex (task in mutex
+        // wait queue, priority inheritance), in non-blocking mode only try
+        u32_t lock_timeout = (timeout_ms == 0) ? 0 : 1;
 
-                err = ETIME;
+        while (loop && !hdl->stop && !sys_is_time_expired(tref, timeout)) {
+
+                bool waited = false;
 
                 for (int i = 0; loop && (i < TX_MAILBOXES); i++) {
 
-                        err = sys_mutex_trylock(hdl->txmbox_mtx[i]);
-                        if (!err) {
-                                CAN_TxMailBox_TypeDef *mbox = &CANX[hdl->major].CAN->sTxMailBox[i];
+                        int lerr = sys_mutex_lock(hdl->txmbox_mtx[i], lock_timeout);
+                        if (lerr == ECANCELED) {
+                                // process kill requested
+                                err = lerr;
+                                loop = false;
+                                break;
 
-                                if (!(mbox->TIR & CAN_TI0R_TXRQ)) {
-                                        mbox->TIR = CAN_TI0R_RTR * msg->remote_transmission;
+                        } else if (lerr != ESUCC) {
+                                waited |= (lock_timeout > 0);
+                                continue;
+                        }
 
-                                        if (msg->extended_ID) {
-                                                mbox->TIR |= (msg->ID << 3);
-                                                mbox->TIR |= CAN_TI0R_IDE;
-                                        } else {
-                                                mbox->TIR |= (msg->ID << 21);
-                                        }
+                        CAN_TxMailBox_TypeDef *mbox = &CANX[hdl->major].CAN->sTxMailBox[i];
 
-                                        mbox->TDTR = min(8, msg->data_length) & CAN_TDT0R_DLC;
+                        if (!(mbox->TIR & CAN_TI0R_TXRQ)) {
+                                u32_t TIR = CAN_TI0R_RTR * msg->remote_transmission;
 
-                                        mbox->TDLR = msg->data[0] << 0 | msg->data[1] << 8 | msg->data[2] << 16 |
-                                                msg->data[3] << 24;
+                                if (msg->extended_ID) {
+                                        TIR |= ((msg->ID & 0x1FFFFFFF) << 3);
+                                        TIR |= CAN_TI0R_IDE;
+                                } else {
+                                        TIR |= ((msg->ID & 0x7FF) << 21);
+                                }
 
-                                        mbox->TDHR = msg->data[4] << 0 | msg->data[5] << 8 | msg->data[6] << 16 |
-                                                msg->data[7] << 24;
+                                mbox->TIR = TIR;
 
-                                        sys_queue_reset(hdl->txrdy_q[i]);
+                                mbox->TDTR = msg->data_length & CAN_TDT0R_DLC;
 
-                                        SET_BIT(mbox->TIR, CAN_TI0R_TXRQ);
+                                mbox->TDLR = msg->data[0] << 0 | msg->data[1] << 8 | msg->data[2] << 16 |
+                                        msg->data[3] << 24;
 
+                                mbox->TDHR = msg->data[4] << 0 | msg->data[5] << 8 | msg->data[6] << 16 |
+                                        msg->data[7] << 24;
+
+                                sys_queue_reset(hdl->txrdy_q[i]);
+
+                                SET_BIT(mbox->TIR, CAN_TI0R_TXRQ);
+
+                                if (timeout_ms == 0) {
+                                        // non-blocking mode: message queued in
+                                        // mailbox, result is not checked
+                                        err = ESUCC;
+
+                                } else {
                                         int erri = EIO;
                                         err = sys_queue_receive(hdl->txrdy_q[i], &erri, timeout);
                                         if (!err) {
                                                 err = erri;
 
-                                                if (!err) {
-                                                        hdl->tx_frames++;
-                                                        hdl->tx_bytes += msg->data_length;
-                                                }
-
                                         } else {
-                                                dev_dbg(hdl, "message send abort in buffer %lu", i);
-                                                SET_BIT(CANX[hdl->major].CAN->TSR, CAN_TSR_ABRQ0 << (i * 8));
+                                                dev_dbg(hdl, "message send abort in buffer %d", i);
+                                                WRITE_REG(CANX[hdl->major].CAN->TSR, CAN_TSR_ABRQ0 << (i * 8));
                                                 sys_sleep_ms(1);
                                         }
-
-                                        loop = false;
-                                } else {
-                                        err = EBUSY;
                                 }
 
-                                sys_mutex_unlock(hdl->txmbox_mtx[i]);
+                                loop = false;
                         }
+
+                        sys_mutex_unlock(hdl->txmbox_mtx[i]);
                 }
 
                 if (loop) {
-                        sys_sleep_ms(1);
+                        if (timeout_ms == 0) {
+                                err = EAGAIN;
+                                break;
+                        }
+
+                        // mutexes free but buffers still in use (non-blocking
+                        // transfers): do not poll without delay
+                        if (!waited) {
+                                sys_sleep_ms(1);
+                        }
                 }
+        }
+
+        if (hdl->stop) {
+                err = ECANCELED;
         }
 
         sys_scheduler_lock();
@@ -1187,6 +1271,10 @@ static int recv_msg(CAN_t *hdl, CAN_msg_t *msg, u32_t timeout_ms)
         CAN_FIFOMailBox_TypeDef mbox;
 
         int err = sys_queue_receive(hdl->rxqueue_q, &mbox, timeout_ms);
+        if (!err && hdl->stop) {
+                err = ECANCELED;
+        }
+
         if (!err) {
                 if (mbox.RIR & CAN_RI0R_IDE) {
                         msg->ID = mbox.RIR >> 3;
@@ -1263,7 +1351,14 @@ static bool CAN_TX_IRQ(CAN_t *hdl)
                                 err = ESUCC;
                         }
 
-                        SET_BIT(CANX[hdl->major].CAN->TSR, CAN_TSR_RQCP[i]);
+                        if (err == ESUCC) {
+                                hdl->tx_frames++;
+                                hdl->tx_bytes += CANX[hdl->major].CAN->sTxMailBox[i].TDTR & CAN_TDT0R_DLC;
+                        }
+
+                        // write 1 to clear (read-modify-write clears flags
+                        // of other mailboxes)
+                        WRITE_REG(CANX[hdl->major].CAN->TSR, CAN_TSR_RQCP[i]);
 
                         bool woken = false;
                         sys_queue_send_from_ISR(hdl->txrdy_q[i], &err, &woken);
@@ -1289,14 +1384,19 @@ static bool CAN_RX_IRQ(CAN_t *hdl, u8_t fifo)
 {
         bool yield = false;
 
-        CAN_FIFOMailBox_TypeDef *mbox = &CANX[hdl->major].CAN->sFIFOMailBox[fifo];
+        // 32-bit access to peripheral registers
+        CAN_FIFOMailBox_TypeDef mbox;
+        mbox.RIR = CANX[hdl->major].CAN->sFIFOMailBox[fifo].RIR;
+        mbox.RDTR = CANX[hdl->major].CAN->sFIFOMailBox[fifo].RDTR;
+        mbox.RDLR = CANX[hdl->major].CAN->sFIFOMailBox[fifo].RDLR;
+        mbox.RDHR = CANX[hdl->major].CAN->sFIFOMailBox[fifo].RDHR;
 
-        if (sys_queue_send_from_ISR(hdl->rxqueue_q, mbox, &yield) != 0) {
+        if (sys_queue_send_from_ISR(hdl->rxqueue_q, &mbox, &yield) != 0) {
                 hdl->rx_overrun++;
 
         } else {
                 hdl->rx_frames++;
-                hdl->rx_bytes += mbox->RDTR & CAN_RDT0R_DLC;
+                hdl->rx_bytes += mbox.RDTR & CAN_RDT0R_DLC;
         }
 
         if (fifo == 0) {
