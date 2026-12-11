@@ -178,7 +178,9 @@ SYS_CPU_LOC     = $(SYS_LOC)/cpu
 #---------------------------------------------------------------------------------------------------
 SHELL      = /bin/bash
 ECHO       = /bin/echo -e
+PRINTF     = /bin/printf
 RM         = /bin/rm -f
+MV         = /bin/mv
 MKDIR      = /bin/mkdir -p
 DATE       = /bin/date
 CAT        = /bin/cat
@@ -430,11 +432,13 @@ generate :
 	@$(ECHO) "Obtaining git hash..."
 	@$(MKDIR) $(TARGET_DIR_NAME)/build
 	@$(MKDIR) $(TARGET_DIR_NAME)/build-tmp
-	@$(ECHO) "#include \"../$(CONFIG)\"" > $(TARGET_DIR_NAME)/build-tmp/defs.h
 	@$(VERSION_SH) check
-	@$(ECHO) "#define DNX_RTOS_VERSION \"$(shell $(VERSION_SH))\"" >> $(TARGET_DIR_NAME)/build-tmp/defs.h
-	@$(ECHO) "#define COMMIT_HASH \"$(shell $(VERSION_SH) hash)\"" >> $(TARGET_DIR_NAME)/build-tmp/defs.h
-	@$(ECHO) "#define BRANCH_NAME \"$(shell git symbolic-ref --short HEAD 2>/dev/null)\"" >> $(TARGET_DIR_NAME)/build-tmp/defs.h
+	@{ $(ECHO) "#include \"../$(CONFIG)\""; \
+	   $(ECHO) "#define DNX_RTOS_VERSION \"$(shell $(VERSION_SH))\""; \
+	   $(ECHO) "#define COMMIT_HASH \"$(shell $(VERSION_SH) hash)\""; \
+	   $(ECHO) "#define BRANCH_NAME \"$(shell git symbolic-ref --short HEAD 2>/dev/null)\""; \
+	   } > $(TARGET_DIR_NAME)/build-tmp/defs.h.tmp && \
+	   $(MV) -f $(TARGET_DIR_NAME)/build-tmp/defs.h.tmp $(TARGET_DIR_NAME)/build-tmp/defs.h
 	@$(ECHO) "#define COMPILE_EPOCH_TIME $(shell $(DATE) "+%s")" > $(TARGET_DIR_NAME)/build-tmp/vars.h
 	@$(SYNCDIR) $(TARGET_DIR_NAME)/build-tmp/ $(TARGET_DIR_NAME)/build/
 
@@ -457,8 +461,9 @@ apply_git_hooks :
 # linking rules
 ####################################################################################################
 $(TARGET_PATH)/objects.list : $(OBJECTS_ALL)
-	$(file >$@)
-	$(foreach f,$(OBJECTS_ALL),$(file >>$@,$(f)))
+	@$(PRINTF) '%s\n' $(OBJECTS_ALL) > $@.tmp && $(MV) -f $@.tmp $@
+#	$(file >$@)
+#	$(foreach f,$(OBJECTS_ALL),$(file >>$@,$(f)))
 
 .PHONY : linkobjects
 linkobjects : $(TARGET_PATH)/objects.list
