@@ -63,6 +63,7 @@
 #define EVENT_QUEUE_LEN 1024
 #define I2C_BUSES       16
 #define SPI_BUSES       16
+#define DCI_COUNT       4   /* DCI:0..DCI:3 (camera interfaces) */
 #define REQUEST_TIMEOUT 5000 /* ms */
 #define PANEL_LINE_MAX  4096 /* max length of panel message */
 #define PANEL_SEND_TMO  1000 /* ms */
@@ -105,6 +106,7 @@ typedef enum {
         REQUEST__I2C_READ,
         REQUEST__I2C_STOP,
         REQUEST__SPI_TRANSFER,
+        REQUEST__DCI_CAPTURE,
 } request_type_t;
 
 /* synchronous request (caller waits for result) */
@@ -193,6 +195,7 @@ typedef struct {
   Local function prototypes
 ==============================================================================*/
 static void *board_thread(void *arg);
+static void handle_dci_request(const request_t *req);
 
 /*==============================================================================
   Local objects
@@ -214,6 +217,7 @@ static struct {
         uint32_t drive_mask[GPIO_PORTS];  /* pins driven by board */
         uint32_t drive_level[GPIO_PORTS]; /* levels of driven pins */
         uint32_t adc_uv[ADC_COUNT][ADC_CHANNELS]; /* voltages of ADC channels [uV] */
+        bool dci_attached[DCI_COUNT];     /* camera models attached to camera interfaces */
 
         pthread_mutex_t req_mtx;          /* one request at a time */
         pthread_cond_t req_cond;          /* request finished */
@@ -224,6 +228,7 @@ static struct {
         int ref_gpio_event;
         int ref_i2c_request;
         int ref_spi_request;
+        int ref_dci_request;
         int ref_run_exit;
         int ref_panel_event;
         int ref_uart_event;
@@ -684,6 +689,47 @@ static const char PRELUDE[] =
         "    return res\n"
         "end\n"
         "\n"
+        "-- dci -------------------------------------------------------------------\n"
+        "dci = {}\n"
+        "\n"
+        "local dci_devs = {}\n"
+        "\n"
+        "-- 'DCI:<major>': camera interface (major of the DCI driver)\n"
+        "local function dci_index(name)\n"
+        "    local n = major_of('DCI', name, B.DCI_COUNT, 3)   -- no tail call (error level)\n"
+        "    return n\n"
+        "end\n"
+        "\n"
+        "-- attach camera model to camera interface: dev:capture(max_size) returns\n"
+        "-- the frame (string of bytes, nil: no frame)\n"
+        "function dci.attach(bus, dev)\n"
+        "    local idx = dci_index(bus)\n"
+        "    if type(dev) ~= 'table' then error('dci.attach: device table expected', 2) end\n"
+        "    if dci_devs[idx] then error('dci.attach: ' .. bus .. ' is used', 2) end\n"
+        "    dci_devs[idx] = dev\n"
+        "    B.dci_attach(idx, true)\n"
+        "    return dev\n"
+        "end\n"
+        "\n"
+        "-- detach camera model from camera interface\n"
+        "function dci.detach(bus)\n"
+        "    local idx = dci_index(bus)\n"
+        "    dci_devs[idx] = nil\n"
+        "    B.dci_attach(idx, false)\n"
+        "end\n"
+        "\n"
+        "-- camera model attached to camera interface\n"
+        "function dci.device(bus) return dci_devs[dci_index(bus)] end\n"
+        "\n"
+        "-- frame of the camera model (nil: no frame, system reports timeout)\n"
+        "local function dci_request(idx, max_size)\n"
+        "    local dev = dci_devs[idx]\n"
+        "    if not dev then return nil end\n"
+        "    local ok, r = dcall(dev, 'capture', max_size)\n"
+        "    if not ok or type(r) ~= 'string' then return nil end\n"
+        "    return r\n"
+        "end\n"
+        "\n"
         "-- uart ------------------------------------------------------------------\n"
         "uart = {}\n"
         "\n"
@@ -1085,7 +1131,7 @@ static const char PRELUDE[] =
         "end\n"
         "\n"
         "return next_timeout, run_timers, gpio_event, i2c_request, run_exit, spi_request, panel_event, uart_event,\n"
-        "       eth_event\n";
+        "       eth_event, dci_request\n";
 
 /*==============================================================================
   Function definitions
@@ -2097,6 +2143,26 @@ static int l_eth_attach(lua_State *L)
 
 //==============================================================================
 /**
+ * @brief  Camera model is attached to (or detached from) the camera interface:
+ *         B.dci_attach(index, attached).
+ */
+//==============================================================================
+static int l_dci_attach(lua_State *L)
+{
+        int idx = (int)luaL_checkinteger(L, 1);
+        bool attached = lua_toboolean(L, 2);
+
+        if ((idx >= 0) && (idx < DCI_COUNT)) {
+                pthread_mutex_lock(&board.mtx);
+                board.dci_attached[idx] = attached;
+                pthread_mutex_unlock(&board.mtx);
+        }
+
+        return 0;
+}
+
+//==============================================================================
+/**
  * @brief  Lua: B.eth_send(frame) -> true if frame is queued for the network
  */
 //==============================================================================
@@ -2321,6 +2387,11 @@ static void handle_request(void)
                 return;
         }
 
+        if (req.type == REQUEST__DCI_CAPTURE) {
+                handle_dci_request(&req);
+                return;
+        }
+
         /* data are copied, caller can give up waiting (timeout) */
         uint8_t *data = NULL;
         if (req.type == REQUEST__I2C_WRITE) {
@@ -2390,6 +2461,58 @@ static void handle_request(void)
                         if ((result == _HOST_BOARD_I2C_ACK) && (n < req.len)) {
                                 result = _HOST_BOARD_I2C_ERROR;
                         }
+                }
+
+                board.req.result = result;
+                board.req.done = done;
+                board.req.pending = false;
+                pthread_cond_broadcast(&board.req_cond);
+        }
+
+        lua_settop(L, top);
+}
+
+//==============================================================================
+/**
+ * @brief  Handle frame request of the camera interface (board thread). Called
+ *         with locked mutex, the mutex is unlocked during Lua call.
+ *
+ * @param  req          request
+ */
+//==============================================================================
+static void handle_dci_request(const request_t *req)
+{
+        lua_State *L = board.L;
+
+        pthread_mutex_unlock(&board.mtx);
+
+        int result = -1;
+        size_t done = 0;
+        const char *frame = NULL;
+        size_t flen = 0;
+        int top = lua_gettop(L);
+
+        lua_pushinteger(L, req->bus);
+        lua_pushinteger(L, (lua_Integer)req->len);
+
+        if (call_ref(board.ref_dci_request, 2, 1)) {
+                frame = lua_tolstring(L, -1, &flen);
+                if (frame) {
+                        result = 0;
+                }
+        }
+
+        pthread_mutex_lock(&board.mtx);
+
+        if (board.req.pending && (board.req.seq == req->seq)) {
+                if (result == 0) {
+                        /* frame longer than the buffer is truncated, the length of the whole
+                         * frame is returned (the driver reports the truncated frame) */
+                        size_t n = (flen < req->len) ? flen : req->len;
+                        if (n && req->dst) {
+                                memcpy(req->dst, frame, n);
+                        }
+                        done = flen;
                 }
 
                 board.req.result = result;
@@ -2474,6 +2597,7 @@ static bool board_load(void)
                 {"adc_get", l_adc_get},
                 {"eth_attach", l_eth_attach},
                 {"eth_send", l_eth_send},
+                {"dci_attach", l_dci_attach},
                 {NULL, NULL},
         };
 
@@ -2494,6 +2618,8 @@ static bool board_load(void)
         lua_setfield(L, -2, "ETH_FRAME_MAX");
         lua_pushinteger(L, ADC_COUNT);
         lua_setfield(L, -2, "ADC_COUNT");
+        lua_pushinteger(L, DCI_COUNT);
+        lua_setfield(L, -2, "DCI_COUNT");
         lua_pushinteger(L, ADC_CHANNELS);
         lua_setfield(L, -2, "ADC_CHANNELS");
         lua_pushinteger(L, _HOST_BOARD_SPI_LSB_FIRST);
@@ -2505,11 +2631,12 @@ static bool board_load(void)
         lcd_metatable(L);
         lua_setfield(L, -2, "LCD_METHODS");
 
-        if (lua_pcall(L, 1, 9, 1) != LUA_OK) {
+        if (lua_pcall(L, 1, 10, 1) != LUA_OK) {
                 board_log(lua_tostring(L, -1));
                 return false;
         }
 
+        board.ref_dci_request = luaL_ref(L, LUA_REGISTRYINDEX);
         board.ref_eth_event = luaL_ref(L, LUA_REGISTRYINDEX);
         board.ref_uart_event = luaL_ref(L, LUA_REGISTRYINDEX);
         board.ref_panel_event = luaL_ref(L, LUA_REGISTRYINDEX);
@@ -3320,6 +3447,47 @@ int _host_board_spi_transfer(int bus, const uint8_t *tx, uint8_t *rx, size_t cou
         request_t req = {.type = REQUEST__SPI_TRANSFER, .bus = bus, .src = tx, .dst = rx, .len = count,
                          .fill = fill, .flags = flags};
         return request(&req);
+}
+
+//==============================================================================
+/**
+ * @brief  Check if camera model is attached to camera interface.
+ */
+//==============================================================================
+bool _host_board_dci_attached(int dci)
+{
+        bool attached = false;
+
+        if ((dci >= 0) && (dci < DCI_COUNT)) {
+                pthread_mutex_lock(&board.mtx);
+                attached = board.dci_attached[dci];
+                pthread_mutex_unlock(&board.mtx);
+        }
+
+        return attached;
+}
+
+//==============================================================================
+/**
+ * @brief  Camera interface: capture frame of the camera model.
+ */
+//==============================================================================
+int _host_board_dci_capture(int dci, void *buf, size_t size, size_t *len)
+{
+        *len = 0;
+
+        if ((dci < 0) || (dci >= DCI_COUNT) || (size == 0)) {
+                return -1;
+        }
+
+        request_t req = {.type = REQUEST__DCI_CAPTURE, .bus = dci, .dst = buf, .len = size};
+        int result = request(&req);
+
+        if (result == 0) {
+                *len = req.done;
+        }
+
+        return result;
 }
 
 //==============================================================================

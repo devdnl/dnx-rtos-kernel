@@ -41,22 +41,38 @@ Brief    Digital Camera Interface Driver
 #define DMA_MAX_TRANSFER 65535
 #define DMA_TIMEOUT      1000
 
+/* size of the captured frame: crop window (in pixels) or the whole image */
+#define FRAME_WIDTH  (_DCI_CROP ? _DCI_CROP_WIDTH : _DCI_CAM_RES_X)
+#define FRAME_HEIGHT (_DCI_CROP ? _DCI_CROP_HEIGHT : _DCI_CAM_RES_Y)
+#define LINE_SIZE    (FRAME_WIDTH * _DCI_BYTES_PER_PIXEL)
+#define FRAME_SIZE   (LINE_SIZE * FRAME_HEIGHT)
+
+/* JPEG buffer is transferred by words */
+#define JPEG_BUF_ALIGN ((_CPUCTL_CACHE_ALIGN > 4) ? _CPUCTL_CACHE_ALIGN : 4)
+
+/* end of JPEG frame: polling of the FIFO of the DCMI and of the DMA stream flush */
+#define STOP_POLL_LOOPS 100000
+
 /*==============================================================================
   Local object types
 ==============================================================================*/
 typedef struct {
-        ksem_t *event;   // event
-        dev_lock_t lock; // device lock
-        u16_t lines;     // number of lines to capture
-        u16_t tleft;     // number of DMA transfers to do
-        u16_t TSIZEW;    // DMA transfer size (in Words)
-        u16_t TCOUNT;    // DMA transfers count
+        ksem_t *event;     // event
+        dev_lock_t lock;   // device lock
+        u8_t *frame;       // JPEG mode: DMA buffer of the compressed frame
+        size_t frame_size; // JPEG mode: size of the DMA buffer
+        volatile bool dma_error; // DMA transfer error (set in ISR)
+        u16_t tleft;       // number of DMA transfers to do
+        u16_t TSIZEW;      // DMA transfer size (in Words)
+        u16_t TCOUNT;      // DMA transfers count
 } DCI_t;
 
 /*==============================================================================
   Local function prototypes
 ==============================================================================*/
 static bool DMA_callback(DMA_Stream_TypeDef *stream, u8_t SR, void *arg);
+static int allocate_frame_buffer(DCI_t *hdl, const char *config);
+static int stop_jpeg_transfer(DCI_t *hdl, u32_t dmad, size_t *received);
 
 /*==============================================================================
   Local object
@@ -87,8 +103,6 @@ static DCI_t *DCI;
 //==============================================================================
 API_MOD_INIT(DCI, void **device_handle, u8_t major, u8_t minor, const char *config)
 {
-        UNUSED_ARG1(config);
-
         int err = EFAULT;
 
         if (major == 0 && minor == 0) {
@@ -111,9 +125,18 @@ API_MOD_INIT(DCI, void **device_handle, u8_t major, u8_t minor, const char *conf
 
                                 DCMI->ESUR = (_DCI_FSU << 0) | (_DCI_LSU << 8) | (_DCI_LEU << 16) | (_DCI_FEU << 24);
 
-                                DCMI->CWSTRTR = (_DCI_CROP_START_X << 0) | (_DCI_CROP_START_Y << 16);
+                                /*
+                                 * crop window: HOFFCNT and CAPCNT are counts of pixel clocks
+                                 * (bytes of 8-bit interface), VST and VLINE are lines; CAPCNT
+                                 * and VLINE are counts - 1 (RM0090, DCMI_CWSTRT, DCMI_CWSIZE)
+                                 */
+                                if (_DCI_CROP) {
+                                        DCMI->CWSTRTR = ((_DCI_CROP_START_X * _DCI_BYTES_PER_PIXEL) << 0) |
+                                                (_DCI_CROP_START_Y << 16);
 
-                                DCMI->CWSIZER = (_DCI_CROP_HEIGHT << 0) | (_DCI_CROP_WIDTH << 16);
+                                        DCMI->CWSIZER = ((_DCI_CROP_WIDTH * _DCI_BYTES_PER_PIXEL - 1) << 0) |
+                                                ((_DCI_CROP_HEIGHT - 1) << 16);
+                                }
 
                                 if (_DCI_JPEG) {
                                         NVIC_EnableIRQ(DCMI_IRQn);
@@ -125,32 +148,79 @@ API_MOD_INIT(DCI, void **device_handle, u8_t major, u8_t minor, const char *conf
 
                                 // calculate max DMA transfer size and number of transfers
                                 if (_DCI_JPEG) {
+                                        /*
+                                         * JPEG stream has unknown length: the whole frame is
+                                         * captured by a single DMA transfer to the buffer of the
+                                         * driver (DMA capable memory) and the transfer is finished
+                                         * by the frame interrupt of the peripheral.
+                                         */
                                         printk("%s: enabled JPEG mode", GET_MODULE_NAME());
-                                        DCI->TSIZEW = 256;
-                                        DCI->TCOUNT = DMA_MAX_TRANSFER;
+
+                                        err = allocate_frame_buffer(DCI, config);
+                                        if (err) {
+                                                NVIC_DisableIRQ(DCMI_IRQn);
+                                                CLEAR_BIT(DCMI->CR, DCMI_CR_ENABLE);
+                                                CLEAR_BIT(RCC->AHB2ENR, RCC_AHB2ENR_DCMIEN);
+                                                goto finish;
+                                        }
+
+                                        DCI->TSIZEW = DCI->frame_size / sizeof(u32_t);
+                                        DCI->TCOUNT = 1;
                                 } else {
-                                        size_t tc = (sizeof(u32_t) * (DMA_MAX_TRANSFER + 1) /
-                                                (_DCI_CAM_RES_X * _DCI_BYTES_PER_PIXEL));
+                                        /*
+                                         * frame is captured by transfers of the same size: the
+                                         * biggest number of lines which divides the frame, fits in
+                                         * the DMA counter (words) and gives whole words
+                                         */
+                                        size_t max_lines = (sizeof(u32_t) * DMA_MAX_TRANSFER) / LINE_SIZE;
 
-                                        DCI->TSIZEW = (_DCI_CAM_RES_X * _DCI_BYTES_PER_PIXEL) / sizeof(u32_t);
+                                        DCI->TSIZEW = 0;
+                                        DCI->TCOUNT = 0;
 
-                                        DCI->TCOUNT = _DCI_CAM_RES_Y;
-
-                                        for (int i = tc - 1; i > 0; i--) {
-                                                if (_DCI_CAM_RES_Y % i == 0) {
-                                                        DCI->TSIZEW = ((_DCI_CAM_RES_X * _DCI_BYTES_PER_PIXEL) * i) /
-                                                                sizeof(u32_t);
-
-                                                        DCI->TCOUNT = _DCI_CAM_RES_Y / i;
+                                        for (size_t i = min(max_lines, cast(size_t, FRAME_HEIGHT)); i > 0; i--) {
+                                                if (((FRAME_HEIGHT % i) == 0) && (((LINE_SIZE * i) % sizeof(u32_t)) == 0)) {
+                                                        DCI->TSIZEW = (LINE_SIZE * i) / sizeof(u32_t);
+                                                        DCI->TCOUNT = FRAME_HEIGHT / i;
                                                         break;
                                                 }
+                                        }
+
+                                        if (DCI->TCOUNT == 0) {
+                                                printk("%s: frame %ux%u (%u B/px) cannot be divided into DMA transfers",
+                                                        GET_MODULE_NAME(), FRAME_WIDTH, FRAME_HEIGHT,
+                                                        _DCI_BYTES_PER_PIXEL);
+                                                err = EINVAL;
+                                        }
+
+                                        if (_DCI_CROP and (((_DCI_CROP_WIDTH * _DCI_BYTES_PER_PIXEL) % sizeof(u32_t)) != 0)) {
+                                                printk("%s: crop line is not word aligned (%u bytes)", GET_MODULE_NAME(),
+                                                        _DCI_CROP_WIDTH * _DCI_BYTES_PER_PIXEL);
+                                                err = EINVAL;
+                                        }
+
+                                        if (err) {
+                                                CLEAR_BIT(DCMI->CR, DCMI_CR_ENABLE);
+                                                CLEAR_BIT(RCC->AHB2ENR, RCC_AHB2ENR_DCMIEN);
+                                                goto finish;
                                         }
                                 }
 
                                 printk("%s: transfer size: %d bytes", GET_MODULE_NAME(), DCI->TSIZEW * 4);
                                 printk("%s: number of transfers: %d", GET_MODULE_NAME(), DCI->TCOUNT);
-                        } else {
+                        }
+
+                        finish:
+                        if (err) {
+                                if (DCI->event) {
+                                        sys_semaphore_destroy(DCI->event);
+                                }
+
+                                if (DCI->frame) {
+                                        sys_free(cast(void **, &DCI->frame));
+                                }
+
                                 sys_free(device_handle);
+                                DCI = NULL;
                         }
                 }
         }
@@ -173,9 +243,21 @@ API_MOD_RELEASE(DCI, void *device_handle)
 
         int err = drv_lock(&hdl->lock);
         if (!err) {
+                if (_DCI_JPEG) {
+                        NVIC_DisableIRQ(DCMI_IRQn);
+                }
+
                 SET_BIT(RCC->AHB2RSTR, RCC_AHB2RSTR_DCMIRST);
                 CLEAR_BIT(RCC->AHB2RSTR, RCC_AHB2RSTR_DCMIRST);
                 CLEAR_BIT(RCC->AHB2ENR, RCC_AHB2ENR_DCMIEN);
+
+                sys_semaphore_destroy(hdl->event);
+
+                if (hdl->frame) {
+                        sys_free(cast(void **, &hdl->frame));
+                }
+
+                DCI = NULL;
 
                 sys_free(&device_handle);
         }
@@ -261,22 +343,24 @@ API_MOD_READ(DCI, void *device_handle, u8_t *dst, size_t count, fpos_t *fpos, si
 
         DCI_t *hdl = device_handle;
 
-        size_t frame_size = _DCI_CROP ? (_DCI_CROP_WIDTH * _DCI_CROP_HEIGHT * (_DCI_JPEG ? 1 : _DCI_BYTES_PER_PIXEL))
-                                      : (_DCI_CAM_RES_X * _DCI_CAM_RES_Y * (_DCI_JPEG ? 1 : _DCI_BYTES_PER_PIXEL));
-
-        if (count != frame_size) {
-                printk("DCI: invalid frame size: %u vs %u", count, frame_size);
-                return ENOTSUP;
-        }
+        size_t frame_size = FRAME_SIZE;
 
         if (*fpos != 0) {
                 printk("DCI: file seek not 0");
                 return ESPIPE;
         }
 
-        if (not drv_mem_is_dma_capable(dst)) {
-                printk("DCI: destination address not DMA capable");
-                return EFAULT;
+        if (not _DCI_JPEG) {
+                /* raw frame is captured directly to the buffer of the application */
+                if (count != frame_size) {
+                        printk("DCI: invalid frame size: %u vs %u", count, frame_size);
+                        return ENOTSUP;
+                }
+
+                if (not drv_mem_is_dma_capable(dst)) {
+                        printk("DCI: destination address not DMA capable");
+                        return EFAULT;
+                }
         }
 
         u32_t dmad = _DMA_DDI_reserve(_DMA_DDI_DMA2, DMA_STREAM_PRI);
@@ -294,8 +378,9 @@ API_MOD_READ(DCI, void *device_handle, u8_t *dst, size_t count, fpos_t *fpos, si
         config.cb_next = NULL;
         config.data_number = hdl->TSIZEW;
         config.peripheral_address = cast(u32_t, &DCMI->DR);
-        config.memory_address[0] = cast(u32_t, dst);
-        config.memory_address[1] = cast(u32_t, dst) + (hdl->TSIZEW * sizeof(u32_t));
+        config.memory_address[0] = _DCI_JPEG ? cast(u32_t, hdl->frame) : cast(u32_t, dst);
+        config.memory_address[1] = _DCI_JPEG ? cast(u32_t, hdl->frame)
+                                             : (cast(u32_t, dst) + (hdl->TSIZEW * sizeof(u32_t)));
         config.IRQ_priority = _DCI_IRQ_PRIORITY;
         config.channel = DMA_CHANNEL;
         config.release = false;
@@ -303,59 +388,137 @@ API_MOD_READ(DCI, void *device_handle, u8_t *dst, size_t count, fpos_t *fpos, si
         config.fifo_threshold = _DMA_DDI_FIFO_THRESHOLD_1_2;
         config.memory_burst = _DMA_DDI_MEMORY_BURST_SINGLE_TRANSFER;
         config.peripheral_burst = _DMA_DDI_PERIPHERAL_BURST_SINGLE_TRANSFER;
-        config.double_buffer_mode = _DMA_DDI_DOUBLE_BUFFER_MODE_ENABLED;
+        config.double_buffer_mode = _DCI_JPEG ? _DMA_DDI_DOUBLE_BUFFER_MODE_DISABLED
+                                              : _DMA_DDI_DOUBLE_BUFFER_MODE_ENABLED;
         config.priority_level = _DMA_DDI_PRIORITY_LEVEL_HIGH;
         config.peripheral_increment_offset = _DMA_DDI_PERIPHERAL_INCREMENT_OFFSET_ACCORDING_TO_PERIPHERAL_SIZE;
-        config.memory_data_size = _DMA_DDI_MEMORY_DATA_SIZE_BYTE;
+        /*
+         * words are written to the memory (4x less memory accesses: important when the buffer
+         * is in the external SDRAM), byte writes only for not word aligned buffer of the
+         * application (raw frame); the buffer of the JPEG frame is word aligned
+         */
+        config.memory_data_size = (_DCI_JPEG or ((cast(u32_t, dst) % sizeof(u32_t)) == 0))
+                                ? _DMA_DDI_MEMORY_DATA_SIZE_WORD
+                                : _DMA_DDI_MEMORY_DATA_SIZE_BYTE;
         config.peripheral_data_size = _DMA_DDI_PERIPHERAL_DATA_SIZE_WORD;
         config.memory_address_increment = _DMA_DDI_MEMORY_ADDRESS_POINTER_INCREMENTED;
         config.peripheral_address_increment = _DMA_DDI_PERIPHERAL_ADDRESS_POINTER_IS_FIXED;
-        config.circular_mode = _DMA_DDI_CIRCULAR_MODE_ENABLED;
+        /*
+         * raw frame: double buffer mode works as circular mode (the DMA driver stops a stream
+         * without CIRC bit after the first transfer complete interrupt); JPEG: single transfer
+         * to the buffer of the driver, finished by the frame interrupt or by the end of buffer
+         */
+        config.circular_mode = _DCI_JPEG ? _DMA_DDI_CIRCULAR_MODE_DISABLED : _DMA_DDI_CIRCULAR_MODE_ENABLED;
         config.transfer_direction = _DMA_DDI_TRANSFER_DIRECTION_PERIPHERAL_TO_MEMORY;
         config.flow_controller = _DMA_DDI_FLOW_CONTROLLER_DMA;
 
         hdl->tleft = hdl->TCOUNT - 1;
+        hdl->dma_error = false;
+
+        /* signal of the previous capture (e.g. frame interrupt after DMA end of buffer) */
+        sys_semaphore_wait(hdl->event, 0);
+
+        /* status of the previous capture (overrun, synchronization error, frame) */
+        DCMI->ICR = DCMI_ICR_FRAME_ISC | DCMI_ICR_OVR_ISC | DCMI_ICR_ERR_ISC | DCMI_ICR_VSYNC_ISC |
+                DCMI_ICR_LINE_ISC;
 
         int err = _DMA_DDI_transfer(dmad, &config);
         if (!err) {
 
+                if (_DCI_JPEG) {
+                        /* the frame interrupt finishes the transfer of the JPEG stream */
+                        NVIC_ClearPendingIRQ(DCMI_IRQn);
+                        SET_BIT(DCMI->IER, DCMI_IER_FRAME_IE);
+                }
+
                 SET_BIT(DCMI->CR, DCMI_CR_CAPTURE);
 
                 err = sys_semaphore_wait(hdl->event, DMA_TIMEOUT);
+
+                /* JPEG: data of the frame which are still in the FIFOs are moved to the buffer */
+                size_t received = 0;
+                if (_DCI_JPEG) {
+                        int serr = stop_jpeg_transfer(hdl, dmad, &received);
+                        if (!err) {
+                                err = serr;
+                        }
+                }
+
                 _DMA_DDI_release(dmad);
 
-                *rdcnt = frame_size;
+                CLEAR_BIT(DCMI->IER, DCMI_IER_FRAME_IE);
+                u32_t RIS = DCMI->RISR;
                 CLEAR_BIT(DCMI->CR, DCMI_CR_CAPTURE | DCMI_CR_ENABLE);
                 SET_BIT(DCMI->CR, DCMI_CR_ENABLE);
 
-                if (_DCI_JPEG) {
-                        u32_t *frame = cast(u32_t *, dst);
+                if (!err and hdl->dma_error) {
+                        err = EIO;
+                }
 
-                        size_t imgsz = (hdl->TCOUNT - hdl->tleft + 1) * sizeof(u32_t) * DCI->TSIZEW;
-                        imgsz = min(imgsz, count);
+                if (!err and (RIS & DCMI_RIS_OVR_RIS)) {
+                        /* data of the camera lost: DMA does not keep up (bus load, e.g. SDRAM) */
+                        printk("%s: overrun of the DCMI FIFO (data lost)", GET_MODULE_NAME());
+                        err = EIO;
+                }
 
-                        for (int i = imgsz / sizeof(u32_t) - 1; i > 0; i--) {
-                                if (frame[i] == 0) {
-                                        imgsz -= 4;
-                                } else {
-                                        if (((frame[i] & 0xFFFF0000) == 0xD9FF0000) ||
-                                                ((frame[i] & 0x00FFFF00) == 0x00D9FF00) ||
-                                                ((frame[i] & 0x0000FFFF) == 0x0000D9FF) ||
-                                                ((frame[i] & 0x000000FF) == 0x000000D9)) {
+                if (!err and (RIS & DCMI_RIS_ERR_RIS)) {
+                        printk("%s: synchronization error", GET_MODULE_NAME());
+                        err = EIO;
+                }
 
+                if (err) {
+                        printk("%s: transfer error %d", GET_MODULE_NAME(), err);
+
+                } else if (_DCI_JPEG) {
+                        const u32_t *frame = cast(const u32_t *, hdl->frame);
+
+                        /*
+                         * length of the stream is known from the DMA counter; zero words
+                         * at the end (zero padding of the DCMI or of the camera) are skipped,
+                         * the stream must end with the EOI marker (FFh D9h) in the last data
+                         * word or at the end of the previous word (marker split between
+                         * words), bytes after the marker are not returned
+                         */
+                        const u8_t *bytes = hdl->frame;
+                        size_t words = received / sizeof(u32_t);
+                        size_t imgsz = 0;
+                        err = EIO;
+
+                        while ((words > 0) and (frame[words - 1] == 0)) {
+                                words--;
+                        }
+
+                        if (words > 0) {
+                                size_t first = (words >= 2) ? ((words - 2) * sizeof(u32_t)) : 0;
+
+                                for (size_t i = (words * sizeof(u32_t)) - 1; i > first; i--) {
+                                        if ((bytes[i] == 0xD9) and (bytes[i - 1] == 0xFF)) {
+                                                imgsz = i + 1;
                                                 err = ESUCC;
-                                        } else {
-                                                printk("DCI: broken JPG stream");
-                                                err = EIO;
+                                                break;
                                         }
-                                        break;
                                 }
                         }
 
-                        *rdcnt = imgsz;
+                        if (err) {
+                                printk("%s: broken JPEG stream (no EOI, %u bytes received)", GET_MODULE_NAME(),
+                                        received);
+                        } else {
+                                if (count < imgsz) {
+                                        printk("%s: JPEG frame truncated: %u of %u bytes",
+                                                GET_MODULE_NAME(), count, imgsz);
+                                        imgsz = count;
+                                }
+
+                                memcpy(dst, hdl->frame, imgsz);
+                                *rdcnt = imgsz;
+                        }
                 } else {
                         if (hdl->tleft > 0) {
                                 printk("%s: %d transfers not captured", GET_MODULE_NAME(), hdl->tleft);
+                                err = EIO;
+                        } else {
+                                *rdcnt = frame_size;
                         }
                 }
         }
@@ -382,11 +545,14 @@ API_MOD_IOCTL(DCI, void *device_handle, int request, void *arg)
 
         switch (request) {
         case IOCTL_DCI__GET_PARAMS:
-                cast(DCI_params_t *, arg)->x_resolution = _DCI_CAM_RES_X;
-                cast(DCI_params_t *, arg)->y_resolution = _DCI_CAM_RES_Y;
-                cast(DCI_params_t *, arg)->bytes_per_pixel = _DCI_JPEG ? 1 : _DCI_BYTES_PER_PIXEL;
-                cast(DCI_params_t *, arg)->JPEG_mode = _DCI_JPEG;
-                err = ESUCC;
+                if (arg) {
+                        /* size of the captured frame (crop window or the whole image) */
+                        cast(DCI_params_t *, arg)->x_resolution = FRAME_WIDTH;
+                        cast(DCI_params_t *, arg)->y_resolution = FRAME_HEIGHT;
+                        cast(DCI_params_t *, arg)->bytes_per_pixel = _DCI_JPEG ? 1 : _DCI_BYTES_PER_PIXEL;
+                        cast(DCI_params_t *, arg)->JPEG_mode = _DCI_JPEG;
+                        err = ESUCC;
+                }
                 break;
 
         default:
@@ -426,12 +592,7 @@ API_MOD_STAT(DCI, void *device_handle, struct vfs_dev_stat *device_stat)
 {
         UNUSED_ARG1(device_handle);
 
-        if (_DCI_CROP) {
-                device_stat->st_size = _DCI_CROP_WIDTH * _DCI_CROP_HEIGHT * (_DCI_JPEG ? 1 : _DCI_BYTES_PER_PIXEL);
-
-        } else {
-                device_stat->st_size = _DCI_CAM_RES_X * _DCI_CAM_RES_Y * (_DCI_JPEG ? 1 : _DCI_BYTES_PER_PIXEL);
-        }
+        device_stat->st_size = _DCI_JPEG ? _DCI_JPEG_TRANSFER_SIZE : FRAME_SIZE;
 
         return ESUCC;
 }
@@ -446,12 +607,6 @@ static bool DMA_callback(DMA_Stream_TypeDef *stream, u8_t SR, void *arg)
         DCI_t *hdl = arg;
 
         bool yield = false;
-
-        if (_DCI_JPEG) {
-                NVIC_ClearPendingIRQ(DCMI_IRQn);
-                SET_BIT(DCMI->ICR, DCMI_IER_VSYNC_IE);
-                SET_BIT(DCMI->IER, DCMI_IER_VSYNC_IE);
-        }
 
         if (SR & DMA_SR_TCIF) {
                 if (hdl->tleft > 0) {
@@ -470,6 +625,7 @@ static bool DMA_callback(DMA_Stream_TypeDef *stream, u8_t SR, void *arg)
 
         if (SR & DMA_SR_TEIF) {
                 stream->CR = 0;
+                hdl->dma_error = true;
                 sys_semaphore_signal_from_ISR(hdl->event, &yield);
         }
 
@@ -483,10 +639,113 @@ static bool DMA_callback(DMA_Stream_TypeDef *stream, u8_t SR, void *arg)
 //==============================================================================
 void DCMI_IRQHandler(void)
 {
-        CLEAR_BIT(DCMI->IER, DCMI_IER_VSYNC_IE);
-        bool yield = false;
-        sys_semaphore_signal_from_ISR(DCI->event, &yield);
-        sys_thread_yield_from_ISR(yield);
+        CLEAR_BIT(DCMI->IER, DCMI_IER_FRAME_IE | DCMI_IER_VSYNC_IE);
+        DCMI->ICR = DCMI_ICR_FRAME_ISC | DCMI_ICR_VSYNC_ISC;
+
+        if (DCI) {
+                bool yield = false;
+                sys_semaphore_signal_from_ISR(DCI->event, &yield);
+                sys_thread_yield_from_ISR(yield);
+        }
+}
+
+//==============================================================================
+/**
+ * @brief  Allocate the DMA buffer of the JPEG frame (JPEG mode only).
+ *
+ * @param  hdl          device handle
+ * @param  config       configuration string (NULL: not given)
+ *
+ * @return One of errno value (errno.h).
+ */
+//==============================================================================
+static int allocate_frame_buffer(DCI_t *hdl, const char *config)
+{
+        char region_name[24];
+        const char *region[] = {NULL, NULL};
+
+        if (config and sys_opt_get_str_copy(config, "mem_region", region_name, sizeof(region_name))) {
+                region[0] = region_name;
+        }
+
+        /* transfer size is rounded down to the DMA word, the stream is terminated by the EOI marker */
+        hdl->frame_size = (_DCI_JPEG_TRANSFER_SIZE / sizeof(u32_t)) * sizeof(u32_t);
+
+        if ((hdl->frame_size == 0) or ((hdl->frame_size / sizeof(u32_t)) > DMA_MAX_TRANSFER)) {
+                printk("%s: invalid JPEG transfer size: %u bytes", GET_MODULE_NAME(), hdl->frame_size);
+                return EINVAL;
+        }
+
+        int err = sys_zalloc2(hdl->frame_size, JPEG_BUF_ALIGN, region, _MM_FLAG__DMA, _MM_FLAG__DMA,
+                cast(void **, &hdl->frame));
+        if (err) {
+                printk("%s: unable to allocate %u bytes of the JPEG buffer", GET_MODULE_NAME(), hdl->frame_size);
+        } else {
+                printk("%s: JPEG buffer: %u bytes @ %p", GET_MODULE_NAME(), hdl->frame_size, hdl->frame);
+        }
+
+        return err;
+}
+
+//==============================================================================
+/**
+ * @brief  Stop the DMA transfer of the JPEG frame (thread context, after the
+ *         frame interrupt). The last words of the frame can still be in the
+ *         FIFO of the DCMI and in the FIFO of the DMA stream: the DCMI FIFO is
+ *         emptied by the DMA requests and the DMA FIFO is flushed to the memory
+ *         when the stream is disabled (peripheral-to-memory mode, RM0090). The
+ *         number of received words is known from the DMA counter (NDTR keeps
+ *         the number of not transferred words after the flush).
+ *
+ * @param  hdl          device handle
+ * @param  dmad         DMA descriptor
+ * @param  received     number of received bytes (in the JPEG buffer)
+ *
+ * @return One of errno value (errno.h).
+ */
+//==============================================================================
+static int stop_jpeg_transfer(DCI_t *hdl, u32_t dmad, size_t *received)
+{
+        *received = 0;
+
+        /* words of the frame in the FIFO of the DCMI are taken by DMA requests */
+        for (u32_t i = 0; (i < STOP_POLL_LOOPS) and (DCMI->SR & DCMI_SR_FNE); i++) {
+                __DSB();
+        }
+
+        DMA_Stream_TypeDef *stream = NULL;
+        int err = _DMA_DDI_get_stream(dmad, &stream);
+        if (err) {
+                return err;
+        }
+
+        if (stream->CR & DMA_SxCR_EN) {
+                /*
+                 * interrupts of the stream are disabled first: the transfer complete flag set
+                 * at the end of the flush is not the end of the transfer of the driver
+                 */
+                CLEAR_BIT(stream->CR, DMA_SxCR_TCIE | DMA_SxCR_TEIE | DMA_SxCR_HTIE | DMA_SxCR_DMEIE);
+                CLEAR_BIT(stream->CR, DMA_SxCR_EN);
+
+                for (u32_t i = 0; (i < STOP_POLL_LOOPS) and (stream->CR & DMA_SxCR_EN); i++) {
+                        __DSB();
+                }
+
+                if (stream->CR & DMA_SxCR_EN) {
+                        printk("%s: DMA stream not stopped", GET_MODULE_NAME());
+                        return EIO;
+                }
+
+        } else if (stream->NDTR == 0) {
+                /* stream stopped by the end of the buffer: JPEG frame does not fit */
+                printk("%s: JPEG frame bigger than the buffer (%u bytes)", GET_MODULE_NAME(),
+                        hdl->frame_size);
+                return EFBIG;
+        }
+
+        *received = (hdl->TSIZEW - min(cast(u32_t, hdl->TSIZEW), stream->NDTR)) * sizeof(u32_t);
+
+        return ESUCC;
 }
 
 /*==============================================================================

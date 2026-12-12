@@ -156,6 +156,7 @@
 		["__DCI_FSU__"]="0xFF";
 		["__DCI_HSPOL__"]="(0 << 6)";
 		["__DCI_IRQ_PRIORITY__"]="12";
+		["__DCI_JPEG_TRANSFER_SIZE__"]="65536";
 		["__DCI_JPEG__"]="(0 << 3)";
 		["__DCI_LEC__"]="0xFF";
 		["__DCI_LEU__"]="0xFF";

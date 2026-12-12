@@ -33,6 +33,7 @@ Driver handles watchdog peripheral.
 \li stm32f1
 \li stm32f4
 \li stm32f7
+\li posix
 
 \section drv-wdg-ddesc Details
 \subsection drv-wdg-ddesc-num Meaning of major and minor numbers
@@ -59,6 +60,27 @@ There is not possibility to release WDG driver.
 \subsection drv-wdg-ddesc-cfg Driver configuration
 Watchdog can be configured only at project configuration by using Configtool.
 There is no possibility to reconfigure watchdog peripheral at runtime.
+
+\subsection drv-wdg-ddesc-cfgstr Configuration string
+The POSIX simulator accepts the reset time in the configuration string of
+driver_init() (other architectures ignore the string, the watchdog is configured
+by Configtool). Not given key keeps the value of the configuration
+(`__WDG_RESET_TIME_SEC__`).
+
+| Key          | Value  | Omitted       | Description |
+|--------------|--------|---------------|-------------|
+| `reset_time` | number | configuration | reset time in seconds (1..60), POSIX simulator only |
+
+@code
+modprobe -i WDG 0 0 /dev/wdg -c reset_time=30
+@endcode
+
+\subsection drv-wdg-ddesc-sim POSIX simulator
+The watchdog of the simulator is simulated by the host in its own thread
+(independently of the system, as the watchdog peripheral): when the system does
+not reset the watchdog in the configured time the simulator is restarted (the
+simulator program is started again, as the system after the watchdog reset). The
+watchdog cannot be stopped after initialization of the driver.
 
 \subsection drv-wdg-ddesc-write Data write
 Operation not supported.

@@ -164,6 +164,13 @@ extern int _host_adc_read(int adc, int channel, uint32_t *uv);
 /* random data of host generator, result: 0 or -1 */
 extern int _host_random(void *buf, size_t len);
 
+/* watchdog (WDG driver): the simulator is restarted when the system does not reset the watchdog
+ * on time. The watchdog works independently of the system (own host thread), as the watchdog
+ * peripheral, so it resets the simulator also when the system hangs. Timeout is set once (the
+ * watchdog cannot be stopped), results: 0 or -1 */
+extern int _host_wdg_start(uint32_t timeout_ms);
+extern void _host_wdg_reset(void);
+
 /* I2C master (board model), results: 0: ACK, 1: NACK, -1: error */
 #define _HOST_I2C_ADDR_10BIT 0x8000
 extern int _host_i2c_start(int bus);
@@ -171,6 +178,11 @@ extern int _host_i2c_address(int bus, uint16_t address, bool read);
 extern int _host_i2c_write(int bus, const uint8_t *src, size_t count, size_t *written);
 extern int _host_i2c_read(int bus, uint8_t *dst, size_t count);
 extern void _host_i2c_stop(int bus);
+
+/* DCI (digital camera interface, board model): frame of the camera model (len: length of the
+ * whole frame, greater than size: frame is truncated), result: 0 or -1 */
+extern bool _host_dci_is_available(int dci);
+extern int _host_dci_capture(int dci, void *buf, size_t size, size_t *len);
 
 /* SPI master (board model), flags: bits 0-1 SPI mode, _HOST_SPI_LSB_FIRST; result: 0 or -1 */
 #define _HOST_SPI_LSB_FIRST 0x04

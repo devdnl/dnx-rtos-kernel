@@ -66,6 +66,7 @@
 ==============================================================================*/
 #define DEFAULT_RAM_SIZE_KIB __CPU_RAM_SIZE_KIB__
 #define MAX_RAM_SIZE_KIB     1048576
+#define WDG_CHECK_PERIOD_MS  20 /* period of watchdog thread (resolution of the timeout) */
 
 /* kernel panic causes (kernel/kpanic.h) */
 #define KERNEL_PANIC_CAUSE_SEGFAULT   0
@@ -114,6 +115,7 @@ static bool uart_board(int port);
 static bool eth_board(void);
 static void terminal_restore(void);
 static void host_cleanup(void);
+static void restart_system(void) __attribute__((noreturn));
 
 /* kernel function (kernel/kpanic.h) */
 extern void _kernel_panic_report_from_exception(int suggested_cause, uint32_t exc_num);
@@ -141,6 +143,15 @@ static struct {
         bool board;
         int tap_fd;
         char *drvset_path;
+
+        /* watchdog of the WDG driver (own thread, works independently of the system) */
+        struct {
+                pthread_t thread;
+                pthread_mutex_t mtx;
+                bool started;
+                uint32_t timeout_ms;
+                uint64_t deadline_us;
+        } wdg;
 } host;
 
 /*==============================================================================
@@ -1046,6 +1057,17 @@ void _host_exit(int status)
 void _host_restart(void)
 {
         lock();
+        restart_system();
+}
+
+//==============================================================================
+/**
+ * @brief  Restart the simulator process (host call section is not entered, so
+ *         the function can be called by host threads, e.g. by the watchdog).
+ */
+//==============================================================================
+static void restart_system(void)
+{
         if (host.board) {
                 _host_board_exit();
         }
@@ -1313,6 +1335,96 @@ int _host_random(void *buf, size_t len)
 
 //==============================================================================
 /**
+ * @brief  Watchdog thread: resets the simulator when the system does not reset
+ *         the watchdog on time. The thread works independently of the system
+ *         (as the watchdog peripheral), so a hang of the system is detected too.
+ */
+//==============================================================================
+static void *wdg_thread(void *arg)
+{
+        (void)arg;
+
+        for (;;) {
+                struct timespec period = {.tv_sec = 0, .tv_nsec = WDG_CHECK_PERIOD_MS * 1000000L};
+                nanosleep(&period, NULL);
+
+                pthread_mutex_lock(&host.wdg.mtx);
+                uint64_t deadline = host.wdg.deadline_us;
+                uint32_t timeout = host.wdg.timeout_ms;
+                pthread_mutex_unlock(&host.wdg.mtx);
+
+                if (_host_get_monotonic_us() >= deadline) {
+                        fprintf(stderr, "\nWDG: watchdog not reset in %u ms: system reset\n", timeout);
+                        fflush(stderr);
+                        restart_system();
+                }
+        }
+
+        return NULL;
+}
+
+//==============================================================================
+/**
+ * @brief  Start watchdog: the simulator is restarted when the watchdog is not
+ *         reset in the given time. The watchdog cannot be stopped (as the
+ *         independent watchdog of the microcontroller).
+ *
+ * @param  timeout_ms   reset time in milliseconds
+ *
+ * @return 0 on success, otherwise -1.
+ */
+//==============================================================================
+int _host_wdg_start(uint32_t timeout_ms)
+{
+        lock();
+
+        int result = -1;
+
+        if (!host.wdg.started && (timeout_ms > 0)) {
+                pthread_mutex_init(&host.wdg.mtx, NULL);
+                host.wdg.timeout_ms = timeout_ms;
+                host.wdg.deadline_us = _host_get_monotonic_us() + ((uint64_t)timeout_ms * 1000);
+
+                /* watchdog thread does not handle any signal (scheduler signals are sent to tasks) */
+                sigset_t all, old;
+                sigfillset(&all);
+                pthread_sigmask(SIG_SETMASK, &all, &old);
+                int err = pthread_create(&host.wdg.thread, NULL, wdg_thread, NULL);
+                pthread_sigmask(SIG_SETMASK, &old, NULL);
+
+                if (err) {
+                        pthread_mutex_destroy(&host.wdg.mtx);
+                } else {
+                        host.wdg.started = true;
+                        result = 0;
+                }
+        }
+
+        unlock();
+
+        return result;
+}
+
+//==============================================================================
+/**
+ * @brief  Reset watchdog counter.
+ */
+//==============================================================================
+void _host_wdg_reset(void)
+{
+        lock();
+
+        if (host.wdg.started) {
+                pthread_mutex_lock(&host.wdg.mtx);
+                host.wdg.deadline_us = _host_get_monotonic_us() + ((uint64_t)host.wdg.timeout_ms * 1000);
+                pthread_mutex_unlock(&host.wdg.mtx);
+        }
+
+        unlock();
+}
+
+//==============================================================================
+/**
  * @brief  Get voltage of ADC channel (board model). Without board model all
  *         channels are 0 V.
  *
@@ -1450,6 +1562,48 @@ void _host_i2c_stop(int bus)
                 _host_board_i2c_stop(bus);
                 unlock();
         }
+}
+
+//==============================================================================
+/**
+ * @brief  Check if camera model is attached to the camera interface by the
+ *         board script.
+ *
+ * @param  dci          camera interface index (DCI driver major)
+ *
+ * @return true if camera model is attached.
+ */
+//==============================================================================
+bool _host_dci_is_available(int dci)
+{
+        return host.board && _host_board_dci_attached(dci);
+}
+
+//==============================================================================
+/**
+ * @brief  Capture frame of the camera model (board model).
+ *
+ * @param  dci          camera interface index (DCI driver major)
+ * @param  buf          buffer of the frame
+ * @param  size         buffer size (longer frame is truncated)
+ * @param  len          length of the frame of the model (greater than size: frame is truncated)
+ *
+ * @return 0 on success, otherwise -1.
+ */
+//==============================================================================
+int _host_dci_capture(int dci, void *buf, size_t size, size_t *len)
+{
+        int result = -1;
+
+        *len = 0;
+
+        if (host.board) {
+                lock();
+                result = _host_board_dci_capture(dci, buf, size, len);
+                unlock();
+        }
+
+        return result;
 }
 
 //==============================================================================

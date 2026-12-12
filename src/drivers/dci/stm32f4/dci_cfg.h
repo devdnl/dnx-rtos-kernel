@@ -47,6 +47,7 @@ extern "C" {
 #define _DCI_HSPOL           __DCI_HSPOL__
 #define _DCI_PCKPOL          __DCI_PCKPOL__
 #define _DCI_JPEG            __DCI_JPEG__
+#define _DCI_JPEG_TRANSFER_SIZE __DCI_JPEG_TRANSFER_SIZE__
 #define _DCI_ESS             __DCI_ESS__
 #define _DCI_FEC             __DCI_FEC__
 #define _DCI_FEU             __DCI_FEU__

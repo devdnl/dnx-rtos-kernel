@@ -11,6 +11,9 @@ ifeq ($(__ENABLE_WDG__), _YES_)
    else ifeq ($(TARGET), stm32f7)
       CSRC_ARCH   += drivers/wdg/stm32fx/wdg.c
       CXXSRC_ARCH +=
+   else ifeq ($(TARGET), posix)
+      CSRC_ARCH   += drivers/wdg/posix/wdg.c
+      CXXSRC_ARCH +=
    else
       UNSUPPORTED_MODULES += WDG
    endif

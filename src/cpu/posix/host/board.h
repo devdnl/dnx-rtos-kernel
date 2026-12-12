@@ -50,7 +50,7 @@ extern "C" {
   Exported macros
 ==============================================================================*/
 /** version of board interface */
-#define _HOST_BOARD_INTERFACE_VERSION 7
+#define _HOST_BOARD_INTERFACE_VERSION 8
 
 /** I2C address flag: 10-bit address */
 #define _HOST_BOARD_I2C_ADDR_10BIT 0x8000
@@ -199,6 +199,30 @@ extern void _host_board_i2c_stop(int bus);
  */
 extern int _host_board_spi_transfer(int bus, const uint8_t *tx, uint8_t *rx, size_t count, uint8_t fill,
                                     unsigned flags);
+
+/**
+ * @brief  Check if camera model is attached by board script to the camera
+ *         interface (dci.attach()).
+ *
+ * @param  dci          camera interface index (DCI driver major, board script name "DCI:<major>")
+ *
+ * @return true if camera model is attached.
+ */
+extern bool _host_board_dci_attached(int dci);
+
+/**
+ * @brief  Camera interface: capture frame of the camera model (the model
+ *         returns the frame, e.g. the image of the configured resolution and
+ *         pixel format).
+ *
+ * @param  dci          camera interface index (DCI driver major, board script name "DCI:<major>")
+ * @param  buf          buffer of the frame
+ * @param  size         buffer size (longer frame is truncated)
+ * @param  len          length of the frame of the model (greater than size: frame is truncated)
+ *
+ * @return 0 on success, -1 when the model does not return a frame (or board does not respond).
+ */
+extern int _host_board_dci_capture(int dci, void *buf, size_t size, size_t *len);
 
 /**
  * @brief  Allow connection of UART to board model (uart.attach() of board

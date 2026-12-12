@@ -111,6 +111,17 @@ this:SetToolTip("JPEG data transfer: crop and embedded sync. cannot be used.")
 --*/
 #define __DCI_JPEG__ (0 << 3)
 
+/*--
+this:AddWidget("Spinbox", 1024, 262140, "JPEG transfer size [B]")
+this:SetToolTip("JPEG mode only: size of the DMA buffer of the compressed frame\n"..
+                "(the length of the JPEG stream is not known before the capture).\n"..
+                "The buffer is allocated by the driver in a DMA capable memory,\n"..
+                "the memory region can be selected by the configuration string:\n"..
+                "mem_region=<name> (e.g. heap region of the external SDRAM).\n"..
+                "Too small buffer is reported by the error EFBIG.")
+--*/
+#define __DCI_JPEG_TRANSFER_SIZE__ 65536
+
 
 /*--
 this:AddWidget("Combobox", "Embedded synchronization select")
