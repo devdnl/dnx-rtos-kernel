@@ -447,7 +447,12 @@ both the C preprocessor and make**:
   so). Without the option such image is not mounted (`ENOTSUP`). Images
   without compressed files are the same as before. Decoder: `fastlz2.c` (MIT,
   rewritten FastLZ decoder, own `LICENSE.spdx`), the same in the workspace
-  `fpkg` library. File systems without modes (procfs,
+  `fpkg` library. Identical files (`mkfpkg.py -l`): descriptor flag
+  `FLAG_FILE_LINK` (bit 3), content is `u32` address of the descriptor of the
+  first identical file (earlier in the image, not a link, the same
+  `file_size`); name, mode, UID and GID are of the link, `file_crc32` covers
+  the address; resolved by `resolve_link()` at open and in `validate`. Always
+  supported (no option), the same in `fpkg`. File systems without modes (procfs,
   appsetfs) are readable by everybody.
 
 ## Compatibility with the workspace (important)

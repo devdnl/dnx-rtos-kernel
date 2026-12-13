@@ -47,6 +47,11 @@ Brief   ROM File System (FPKG container)
   header. One block buffer per mounted image (block size + margin): compressed
   data is read to its end and decoded in place (mkfpkg.py checks each block).
 
+  Identical files (mkfpkg.py -l): a file with descriptor flag FLAG_FILE_LINK
+  has as content u32 address of the descriptor of the file holding the data
+  (not a link, the same file_size); name, mode, UID and GID are its own,
+  file_crc32 covers the address.
+
   NOTE: "encryption" is an obfuscation only - all seeds are stored in the
         container, no key is required to decode it.
 ==============================================================================*/
@@ -80,6 +85,7 @@ Brief   ROM File System (FPKG container)
 #define FLAG_MODE      (1 << 1) /* file descriptor: mode of file in bits 16..24 */
 #define FLAG_FILE_COMPRESSED (1 << 2) /* file descriptor: content compressed in blocks */
 #define FLAG_COMPRESSED      (1 << 3) /* container header: compressed files, block size 2^(bits 8..11) */
+#define FLAG_FILE_LINK       (1 << 3) /* file descriptor: content is address of descriptor of identical file */
 #define MODE_SHIFT     16
 
 #define BLOCK_SHIFT_POS    8
@@ -224,6 +230,8 @@ static int read_file_descriptor_name(romfs_t *hdl, file_entry_t *entry, file_des
         size_t buf_len, bool *truncated);
 
 static int read_item(romfs_t *hdl, uint32_t n, file_entry_t *entry, file_descriptor_t *desc, bool *truncated);
+
+static int resolve_link(romfs_t *hdl, file_entry_t *entry, file_descriptor_t *desc);
 
 static int region_crc32(romfs_t *hdl, uint32_t offset, uint32_t len, uint32_t seed, bool decrypt, uint32_t *crc_out);
 
@@ -375,30 +383,38 @@ API_FS_OPEN(romfs, void *fs_handle, void **fhdl, fpos_t *fpos, const char *path,
                 err = EISDIR;
         }
 
+        /* data of file (descriptor of identical file for link) */
+        file_entry_t data_entry = item.entry;
+        file_descriptor_t data_desc = item.desc;
+
+        if (not err) {
+                err = resolve_link(hdl, &data_entry, &data_desc);
+        }
+
         if (not err) {
                 struct fpkg_file *file;
                 err = sys_malloc(sizeof(*file), cast(void **, &file));
                 if (not err) {
-                        file->content_offset = item.entry.file_descriptor_address + sizeof(file_descriptor_t) +
-                                item.desc.file_name_len;
+                        file->content_offset = data_entry.file_descriptor_address + sizeof(file_descriptor_t) +
+                                data_desc.file_name_len;
 
-                        file->content_prng_seed = item.desc.content_prng_seed;
-                        file->current_seed = item.desc.content_prng_seed;
-                        file->size = item.desc.file_size;
+                        file->content_prng_seed = data_desc.content_prng_seed;
+                        file->current_seed = data_desc.content_prng_seed;
+                        file->size = data_desc.file_size;
                         file->seek = 0;
                         file->uid = item.entry.reserved & 0xFFFF;
                         file->gid = item.entry.reserved >> 16;
                         file->mode = file_mode(hdl, &item.desc);
 
 #if __ROMFS_CFG_COMPRESSION__ > 0
-                        file->compressed = item.desc.flags & FLAG_FILE_COMPRESSED;
+                        file->compressed = data_desc.flags & FLAG_FILE_COMPRESSED;
 
                         if (file->compressed) {
                                 uint32_t stored;
                                 err = compressed_file_size(hdl, file, &stored);
                         }
 #else
-                        if (item.desc.flags & FLAG_FILE_COMPRESSED) {
+                        if (data_desc.flags & FLAG_FILE_COMPRESSED) {
                                 err = ENOTSUP;
                         }
 #endif
@@ -1753,6 +1769,70 @@ static int read_file_descriptor(romfs_t *hdl, file_entry_t *entry, file_descript
 
 //==============================================================================
 /**
+ * @brief  Get descriptor of file holding data of link (identical file).
+ *
+ * @param  hdl          FS handler
+ * @param  entry        file entry, replaced by entry of data file
+ * @param  desc         file descriptor, replaced by descriptor of data file
+ *
+ * @return One of errno value (ESUCC also when the file is not a link).
+ */
+//==============================================================================
+static int resolve_link(romfs_t *hdl, file_entry_t *entry, file_descriptor_t *desc)
+{
+        if (not(desc->flags & FLAG_FILE_LINK)) {
+                return ESUCC;
+        }
+
+        if (desc->flags & FLAG_FILE_COMPRESSED) {
+                return EILSEQ;
+        }
+
+        uint32_t content_offset = entry->file_descriptor_address + sizeof(file_descriptor_t) + desc->file_name_len;
+
+        if ((cast(uint64_t, content_offset) + sizeof(uint32_t)) > hdl->entries_offset) {
+                return EILSEQ;
+        }
+
+        uint32_t address;
+        int err = sys_fseek(hdl->file, content_offset, VFS_SEEK_SET);
+        if (not err) {
+                err = read_file(&address, sizeof(address), hdl->file);
+        }
+
+        if (err) {
+                return err;
+        }
+
+        if (is_encrypted(hdl)) {
+                uint32_t seed = desc->content_prng_seed;
+                xcrypt(&address, sizeof(address), &seed);
+        }
+
+        file_entry_t data_entry = *entry;
+        data_entry.file_descriptor_address = address;
+
+        file_descriptor_t data_desc;
+        err = read_file_descriptor(hdl, &data_entry, &data_desc);
+        if (err) {
+                return err;
+        }
+
+        /* data file: valid descriptor before the link, not a link, the same size */
+        if ((address >= entry->file_descriptor_address) or (data_desc.flags & FLAG_FILE_LINK) or
+                (data_desc.file_size != desc->file_size) or
+                not is_file_descriptor_valid(hdl, &data_entry, &data_desc)) {
+                return EILSEQ;
+        }
+
+        *entry = data_entry;
+        *desc = data_desc;
+
+        return ESUCC;
+}
+
+//==============================================================================
+/**
  * @brief  Read file name. Name longer than buffer is truncated.
  *
  * @param  hdl          FS handler
@@ -1943,7 +2023,17 @@ static int file_validity_check(romfs_t *hdl)
                         break;
                 }
 
-                uint32_t content_size = desc.file_size;
+                uint32_t content_size = (desc.flags & FLAG_FILE_LINK) ? sizeof(uint32_t) : desc.file_size;
+
+                if (desc.flags & FLAG_FILE_LINK) {
+                        file_entry_t data_entry = entry;
+                        file_descriptor_t data_desc = desc;
+
+                        err = resolve_link(hdl, &data_entry, &data_desc);
+                        if (err) {
+                                break;
+                        }
+                }
 
 #if __ROMFS_CFG_COMPRESSION__ > 0
                 struct fpkg_file file = {
@@ -2083,7 +2173,8 @@ static bool is_file_descriptor_valid(romfs_t *hdl, const file_entry_t *file_entr
                 sizeof(*file_desc) - offsetof(file_descriptor_t, file_name_len), FPKG_CRC32_INIT);
 
         /* compressed file: size of stored content is checked by compressed_file_size() */
-        uint32_t content_size = (file_desc->flags & FLAG_FILE_COMPRESSED) ? sizeof(uint32_t) : file_desc->file_size;
+        uint32_t content_size = (file_desc->flags & (FLAG_FILE_COMPRESSED | FLAG_FILE_LINK)) ? sizeof(uint32_t)
+                                                                                             : file_desc->file_size;
 
         uint64_t end = cast(uint64_t, file_entry->file_descriptor_address) + sizeof(file_descriptor_t) +
                 file_desc->file_name_len + content_size;

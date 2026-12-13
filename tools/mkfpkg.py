@@ -37,6 +37,12 @@ the -c option. romfs decodes a block in place: compressed data at the end of the
 buffer of block size + margin (block size / 32 + 16 B), decoded data from its
 beginning; a block that cannot be decoded so is stored raw.
 
+Identical files (-l, optional): the first file (in name order) holds the
+content, each next file with the same content has descriptor flag FLAG_FILE_LINK
+(bit 3) and its content is u32 address of the descriptor of that first file.
+File size is the size of the first file, CRC32 (and encryption) cover the
+address. Name, mode, UID and GID are of the link itself.
+
 NOTE: -e is an obfuscation only. All seeds are stored in the container and no
       key is needed to decode it.
 """
@@ -60,6 +66,7 @@ FLAG_SORTED            = 1 << 1            # container header
 FLAG_DIR_MODE          = 1 << 2            # container header: mode of directories in bits 16..24
 FLAG_MODE              = 1 << 1            # file descriptor: mode of file in bits 16..24
 FLAG_FILE_COMPRESSED   = 1 << 2            # file descriptor: content is compressed
+FLAG_FILE_LINK         = 1 << 3            # file descriptor: content is address of descriptor of identical file
 FLAG_COMPRESSED        = 1 << 3            # container header: compressed files, block size 2^(bits 8..11)
 BLOCK_SHIFT_SHIFT      = 8
 BLOCK_SHIFT_MIN        = 9                 # 512 B
@@ -384,12 +391,14 @@ def check_ids(uid, gid, mode):
 
 
 def make_image(files, encrypted, uid=0, gid=0, file_mode=0o444, dir_mode=0o555, perms=None, block_size=0,
-               stats=None):
-    """Create image; block_size > 0 compresses files, stats (list) gets (name, size, stored size)."""
+               stats=None, link=False):
+    """Create image; block_size > 0 compresses files, link stores identical files once, stats (list) gets
+    (name, size, stored size, name of linked file or None)."""
     perms = dict(perms or {})
     desc_seed = random_seed() if encrypted else 0
     flags = FLAG_SORTED | FLAG_DIR_MODE | (dir_mode << MODE_SHIFT) | (FLAG_ENCRYPTED if encrypted else 0)
     compressed_files = 0
+    stored_files = {}                                   # content -> (address of descriptor, name)
 
     img = bytearray(b'FPKG\n')
     img += bytes(HEADER_SIZE - len(img))
@@ -412,15 +421,24 @@ def make_image(files, encrypted, uid=0, gid=0, file_mode=0o444, dir_mode=0o555, 
 
         # size is the size of file, CRC32 of stored content
         size = len(data)
-        content = compress_content(data, block_size) if block_size else None
-        if content is None:
-            content = data
+        target = stored_files.get(data) if link else None
+
+        if target is not None:
+            content = pack('<I', target[0])
+            desc_flags |= FLAG_FILE_LINK
         else:
-            desc_flags |= FLAG_FILE_COMPRESSED
-            compressed_files += 1
+            if link and size > 4:
+                stored_files[data] = (address, name)
+
+            content = compress_content(data, block_size) if block_size else None
+            if content is None:
+                content = data
+            else:
+                desc_flags |= FLAG_FILE_COMPRESSED
+                compressed_files += 1
 
         if stats is not None:
-            stats.append((name, size, len(content)))
+            stats.append((name, size, len(content), target[1] if target else None))
 
         data = content
 
@@ -479,7 +497,9 @@ def main():
                         'is built with __ROMFS_CFG_COMPRESSION__)')
     parser.add_argument('-b', default=str(BLOCK_SIZE_DEFAULT), help='block size of compression (power of 2, 512 to '
                         '32768, default {})'.format(BLOCK_SIZE_DEFAULT))
-    parser.add_argument('-v', action='store_true', help='print compression of each file')
+    parser.add_argument('-l', action='store_true', help='store identical files once, the next ones are links to '
+                        'the first one (romfs and fpkg read them since Dec 2026)')
+    parser.add_argument('-v', action='store_true', help='print compression and links of each file')
     parser.add_argument('search_path', help='directory with files')
     parser.add_argument('output_file', help='output container')
     args = parser.parse_args()
@@ -509,18 +529,25 @@ def main():
 
     files = collect_files(args.search_path, os.path.abspath(args.output_file))
     stats = []
-    img = make_image(files, args.e, args.u, args.g, file_mode, dir_mode, perms, block_size, stats)
+    img = make_image(files, args.e, args.u, args.g, file_mode, dir_mode, perms, block_size, stats, args.l)
+
+    if args.v and (args.c or args.l):
+        for name, size, stored, target in stats:
+            print('{:>10} {:>10} {:>6.1f}%  {}{}'.format(size, stored, 100.0 * stored / size if size else 100.0,
+                                                       os.fsdecode(name),
+                                                       ' -> ' + os.fsdecode(target) if target else ''))
 
     if args.c:
-        if args.v:
-            for name, size, stored in stats:
-                print('{:>10} {:>10} {:>6.1f}%  {}'.format(size, stored, 100.0 * stored / size if size else 100.0,
-                                                         os.fsdecode(name)))
-        size = sum(s[1] for s in stats)
-        stored = sum(s[2] for s in stats)
+        data = [s for s in stats if s[3] is None]
+        size = sum(s[1] for s in data)
+        stored = sum(s[2] for s in data)
         print('Compressed {} of {} files, content {} -> {} bytes ({:.1f}%), block size {} B.'.format(
-            sum(1 for s in stats if s[2] != s[1]), len(stats), size, stored, 100.0 * stored / size if size else 100.0,
+            sum(1 for s in data if s[2] != s[1]), len(data), size, stored, 100.0 * stored / size if size else 100.0,
             block_size))
+
+    if args.l:
+        links = [s for s in stats if s[3] is not None]
+        print('Linked {} identical files, {} bytes saved.'.format(len(links), sum(s[1] - s[2] for s in links)))
 
     try:
         partition_size = int(args.s, 0)
