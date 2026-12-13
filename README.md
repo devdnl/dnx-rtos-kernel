@@ -95,6 +95,8 @@ syntax in `IOCTL_DEVICE__CONFIGURE_STR` (`src/include/drivers/class/device/ioctl
 | USBD     | USB device                           | stm32f1 |
 | USBH     | USB host (mass storage)              | stm32f4 |
 | WDG      | watchdog                             | stm32f1, stm32f4, stm32f7 |
+| CRYPT    | block device encryption (LUKS1)      | noarch |
+| CRYPTO   | /dev/crypto (cryptodev API): AES, SHA, HMAC | noarch; CRYP/HASH of stm32f4, stm32f7, stm32h7 |
 | DHT11    | DHT11 humidity/temperature sensor    | noarch |
 | ENC28J60 | SPI Ethernet controller              | noarch |
 | FBRIDGE  | file bridge                          | noarch |

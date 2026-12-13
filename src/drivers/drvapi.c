@@ -211,6 +211,21 @@ bool drv_is_locked(dev_lock_t *dev_lock)
 
 //==============================================================================
 /**
+ * @brief Function checks that process exists.
+ *
+ * @param pid           process ID
+ *
+ * @return If process exists then true is returned, otherwise false.
+ */
+//==============================================================================
+bool drv_process_exists(pid_t pid)
+{
+        _process_t *proc;
+        return (pid > 0) && (_process_get_container(pid, &proc) == ESUCC);
+}
+
+//==============================================================================
+/**
  * @brief  Function allocates memory for driver.
  *
  * @param module_name           module name (memory is accounted to the module)

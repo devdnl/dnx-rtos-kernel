@@ -56,7 +56,7 @@ extern "C" {
 #define _HOST_UART_COUNT 16
 
 /** maximal number of host disks */
-#define _HOST_DISK_COUNT 8
+#define _HOST_DISK_COUNT 10
 
 /** maximal length of host file system path */
 #define _HOST_FS_PATH_MAX 1024

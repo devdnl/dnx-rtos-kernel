@@ -442,6 +442,7 @@ int _ADC_LLD__configure(u8_t major, u8_t res, u32_t sample_ns, u16_t oversamplin
         ADC_regs_t *ADC_ = inst->REGS;
 
 #if defined(IP_F1)
+        UNUSED_ARG1(ADC_);
         UNUSED_ARG1(oversampling);
         if (res != 12) {
                 return EINVAL;

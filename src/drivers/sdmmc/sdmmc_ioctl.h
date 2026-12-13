@@ -97,7 +97,7 @@ level driver (`host_disk`) are not changed by @ref IOCTL_SDMMC__CONFIGURE.
 | `clock_div`        | number                                          | 1         | clock divider (1..256) |
 | `clock_power_save` | bool                                            | no        | clock stopped when bus is idle |
 | `hw_flow_ctrl`     | bool                                            | no        | hardware flow control |
-| `host_disk`        | number                                          | none      | posix only: host disk of the card (0..7) |
+| `host_disk`        | number                                          | none      | posix only: host disk of the card (0..9) |
 
 \subsection drv-sdmmc-ddesc-write Data write
 Writing data to device is the same as writing data to regular file with some

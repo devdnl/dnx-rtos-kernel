@@ -267,7 +267,25 @@
         /* drivers (driver.h) */ \
         X(drv_module_instance_init) \
         X(drv_module_instance_release) \
-        X(drv_mem_set_sdram_region)
+        X(drv_mem_set_sdram_region) \
+        X(drv_process_exists) \
+        /* driver interface of CRYPTO driver (optional) */ \
+        X(_CRYPTO_DDI_aes_create) \
+        X(_CRYPTO_DDI_aes_destroy) \
+        X(_CRYPTO_DDI_aes_ecb) \
+        X(_CRYPTO_DDI_aes_cbc) \
+        X(_CRYPTO_DDI_aes_ctr) \
+        X(_CRYPTO_DDI_aes_xts) \
+        X(_CRYPTO_DDI_aes_gcm) \
+        X(_CRYPTO_DDI_hash_size) \
+        X(_CRYPTO_DDI_hash) \
+        X(_CRYPTO_DDI_hash_create) \
+        X(_CRYPTO_DDI_hash_destroy) \
+        X(_CRYPTO_DDI_hash_reset) \
+        X(_CRYPTO_DDI_hash_update) \
+        X(_CRYPTO_DDI_hash_final) \
+        X(_CRYPTO_DDI_pbkdf2) \
+        X(_CRYPTO_DDI_get_hw)
 
 /*
  * Optional symbols (driver interfaces) with fallback used when the driver is
@@ -293,7 +311,23 @@
         X(_MDMA_DDI_get_channel, ENODEV) \
         X(_MDMA_DDI_memcpy, ENODEV) \
         X(_IRQ_DDI_attach, ENODEV) \
-        X(_IRQ_DDI_detach, ENODEV)
+        X(_IRQ_DDI_detach, ENODEV) \
+        X(_CRYPTO_DDI_aes_create, ENODEV) \
+        X(_CRYPTO_DDI_aes_destroy, ZERO) \
+        X(_CRYPTO_DDI_aes_ecb, ENODEV) \
+        X(_CRYPTO_DDI_aes_cbc, ENODEV) \
+        X(_CRYPTO_DDI_aes_ctr, ENODEV) \
+        X(_CRYPTO_DDI_aes_xts, ENODEV) \
+        X(_CRYPTO_DDI_aes_gcm, ENODEV) \
+        X(_CRYPTO_DDI_hash_size, ZERO) \
+        X(_CRYPTO_DDI_hash, ENODEV) \
+        X(_CRYPTO_DDI_hash_create, ENODEV) \
+        X(_CRYPTO_DDI_hash_destroy, ZERO) \
+        X(_CRYPTO_DDI_hash_reset, ENODEV) \
+        X(_CRYPTO_DDI_hash_update, ENODEV) \
+        X(_CRYPTO_DDI_hash_final, ENODEV) \
+        X(_CRYPTO_DDI_pbkdf2, ENODEV) \
+        X(_CRYPTO_DDI_get_hw, ZERO)
 
 #ifndef __ASSEMBLER__
 

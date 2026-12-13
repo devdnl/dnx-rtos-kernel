@@ -5,6 +5,8 @@
 		["__ENABLE_CAN__"]="_YES_";
 		["__ENABLE_CLK__"]="_YES_";
 		["__ENABLE_CRC__"]="_YES_";
+		["__ENABLE_CRYPT__"]="_YES_";
+		["__ENABLE_CRYPTO__"]="_YES_";
 		["__ENABLE_DCI__"]="_YES_";
 		["__ENABLE_DHT11__"]="_YES_";
 		["__ENABLE_DMA__"]="_YES_";

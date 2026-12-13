@@ -822,6 +822,24 @@ __ENABLE_CRC__=_NO_
 #*/
 
 #/*--
+# this:PutWidgets("CRYPT")
+# this:SetToolTip("Block device encryption driver (LUKS1, compatible with Linux cryptsetup). Requires CRYPTO driver.")
+#--*/
+#define __ENABLE_CRYPT__ _NO_
+#/*
+__ENABLE_CRYPT__=_NO_
+#*/
+
+#/*--
+# this:PutWidgets("CRYPTO")
+# this:SetToolTip("Cryptographic functions for applications (/dev/crypto, cryptodev API) and drivers. Hardware accelerators are used when present (STM32F4/F7/H7 CRYP, HASH). Required by CRYPT driver.")
+#--*/
+#define __ENABLE_CRYPTO__ _NO_
+#/*
+__ENABLE_CRYPTO__=_NO_
+#*/
+
+#/*--
 # if this:PeripheralExist("DCI") then
 #     this:PutWidgets("DCI", "arch/"..uC.ARCH.."/dci_flags.h")
 #     this:SetToolTip("Digital Camera Interface Driver.")

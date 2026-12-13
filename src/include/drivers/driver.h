@@ -504,6 +504,23 @@ extern int drv_check_access(dev_lock_t *dev_lock);
 //==============================================================================
 extern bool drv_is_locked(dev_lock_t *dev_lock);
 
+//==============================================================================
+/**
+ * @brief Function checks that process exists (also finished process which
+ *        was not waited for).
+ *
+ * Function is used e.g. to release resources of driver owned by processes
+ * (owner set by drv_lock()) that do not exist anymore.
+ *
+ * @note Function can be used only by driver code.
+ *
+ * @param pid           process ID
+ *
+ * @return If process exists then @b true is returned, otherwise @b false.
+ */
+//==============================================================================
+extern bool drv_process_exists(pid_t pid);
+
 #ifdef DOXYGEN /* Doxygen documentation only. Macro defined in this file. */
 //==============================================================================
 /**

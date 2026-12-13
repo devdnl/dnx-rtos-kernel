@@ -321,6 +321,34 @@ both the C preprocessor and make**:
     `API_MOD_STAT` (stacked drivers such as `part` and `loop` report 1, the
     underlying device handles alignment). File systems get the type with
     `fs_dev_type(dev)`.
+  - `crypt` (LUKS1 of Linux cryptsetup, `src/drivers/crypt`): stacked block
+    device with `st_blksize` 512 (sector is the unit of encryption, the
+    block layer splits other requests); data are read to the buffer of the
+    caller and decrypted in place, writes are encrypted in the write buffer
+    (`wrbuf`, cache line aligned, DMA capable). Internal interfaces in
+    `crypt.h`: sector cipher of dm-crypt (`cipher.c`), header and key slots
+    (`luks1.c`); AES, hashes and PBKDF2 of the CRYPTO driver interface (the
+    CRYPT build requires CRYPTO). Driver instances are listed (static list): device of an
+    open volume is not formatted or opened by other instance. Program
+    `cryptsetup` of the workspace, tests `sim-env/tests/crypt.lua` and
+    `tools/luks1.py` (host check by libcryptsetup).
+  - `crypto` (`src/drivers/crypto`): `/dev/crypto` of applications with the
+    API of Linux cryptodev (`crypto_ioctl.h`, libc `<crypto/cryptodev.h>`:
+    sessions of AES ECB/CBC/CTR/GCM, SHA-1/SHA-256 and HMAC, owner process
+    of session, sessions of ended processes released by
+    `drv_process_exists()`) and interface of kernel drivers
+    `_CRYPTO_DDI_*` (`crypto_ddi.h`, exported as optional ksymtab
+    symbols): AES modes incl. XTS of data units, GCM, hash/HMAC (one part:
+    hardware; multi-part: software), PBKDF2. Software implementation
+    (`sw_aes.c`, `sw_hash.c`, `ddi.c`), hardware by `<arch>/crypto_lld.c`
+    (`_CRYPTO_LLD__*` of `crypto_int.h`; `stm32fx` for CRYP/HASH of F4/F7/H7
+    found by `CRYP`/`HASH` of the device header, `noarch` stub). Hardware
+    rules: each function is compared with software at the first use
+    (failed function is not used, `printk`), busy hardware (mutex taken
+    without waiting) means software, a hardware error means software unless
+    the operation is in place (`EIO`); GCM by hardware only for IV of 12
+    bytes and whole blocks, CTR hardware counter is 32-bit (DDI splits).
+    Program `cryptotest` of the workspace (known answers, `-b` speed).
   - `part` reads GPT (CRC checked, backup GPT when primary is damaged, GPT
     header checked also when protective MBR is damaged) or
     MBR (`IOCTL_STORAGE__READ_PARTITION_TABLE`). Disk instance (minor 0,

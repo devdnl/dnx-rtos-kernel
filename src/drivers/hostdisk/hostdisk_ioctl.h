@@ -42,7 +42,7 @@ dnx-sim --disk 0=romfs.bin:ro --disk 1=sdcard.img --disk 2=flash.img:ro
 Major number selects host disk (simulator option --disk <major>=<file>).
 
 \subsubsection drv-hostdisk-ddesc-numres Numeration restrictions
-Major number: 0-7. Minor number is not used and should be set to 0.
+Major number: 0-9. Minor number is not used and should be set to 0.
 
 \subsection drv-hostdisk-ddesc-init Driver initialization
 To initialize driver the following code can be used:
