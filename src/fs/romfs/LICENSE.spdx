@@ -1,0 +1,9 @@
+# decoder of FastLZ (romfs compressed files); romfs.c: license of the kernel
+PackageName: FastLZ (decoder)
+PackageVersion: 0.5.0
+PackageDownloadLocation: https://github.com/ariya/FastLZ
+PackageLicenseDeclared: MIT
+PackageCopyrightText: Copyright (C) 2005-2020 Ariya Hidayat <ariya.hidayat@gmail.com>
+PackageCopyrightText: Copyright (C) 2026 Daniel Zorychta <daniel.zorychta@gmail.com>
+PackageComment: level 2 decoder rewritten for in-place decoding of FPKG blocks (romfs, fpkg library)
+FilesMatch: fastlz2.c fastlz2.h

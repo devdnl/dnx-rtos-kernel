@@ -37,6 +37,16 @@ Brief   ROM File System (FPKG container)
   early termination of directory listing. Images without the flag (created by
   older mkfpkg.py) are handled by linear search.
 
+  Compressed files (mkfpkg.py -c, __ROMFS_CFG_COMPRESSION__): descriptor flag
+  FLAG_FILE_COMPRESSED, file_size is the size of uncompressed data, content
+  (CRC32, encryption) is the stored data: u32 offsets[n + 1] of n blocks
+  relative to the content (offsets[n]: size of stored data) and blocks. A block
+  of the same size as uncompressed data is raw, a smaller one is compressed by
+  FastLZ level 2. Block size (2^(bits 8..11) of the header flags, 512 B..32 KiB)
+  is the same for the whole image, marked by FLAG_COMPRESSED in the container
+  header. One block buffer per mounted image (block size + margin): compressed
+  data is read to its end and decoded in place (mkfpkg.py checks each block).
+
   NOTE: "encryption" is an obfuscation only - all seeds are stored in the
         container, no key is required to decode it.
 ==============================================================================*/
@@ -48,11 +58,17 @@ Brief   ROM File System (FPKG container)
 ==============================================================================*/
 #include "fs/fs.h"
 #include <build/vars.h>
+#include "fastlz2.h"
 
 /*==============================================================================
   Local macros
 ==============================================================================*/
 #define FPKG_CRC32_INIT 0xFFFFFFFF
+
+/* compressed files, disabled when not configured */
+#ifndef __ROMFS_CFG_COMPRESSION__
+#define __ROMFS_CFG_COMPRESSION__ 0
+#endif
 
 #define FILE_DESCRIPTOR_MAGIC  0x43534446
 #define FILE_ENTRY_MAGIC       0x544E4546
@@ -62,7 +78,16 @@ Brief   ROM File System (FPKG container)
 #define FLAG_SORTED    (1 << 1) /* container header: entries sorted by name */
 #define FLAG_DIR_MODE  (1 << 2) /* container header: mode of directories in bits 16..24 */
 #define FLAG_MODE      (1 << 1) /* file descriptor: mode of file in bits 16..24 */
+#define FLAG_FILE_COMPRESSED (1 << 2) /* file descriptor: content compressed in blocks */
+#define FLAG_COMPRESSED      (1 << 3) /* container header: compressed files, block size 2^(bits 8..11) */
 #define MODE_SHIFT     16
+
+#define BLOCK_SHIFT_POS    8
+#define BLOCK_SHIFT_MASK   0xF
+#define BLOCK_SHIFT_MIN    9                    /* 512 B */
+#define BLOCK_SHIFT_MAX    15                   /* 32 KiB */
+#define BLOCK_MARGIN(size) (((size) >> 5) + 16) /* in-place decoding, the same as in mkfpkg.py */
+#define NO_BLOCK           UINT32_MAX
 #define MODE_DEFAULT   (S_IRUSR | S_IRGRP | S_IROTH) /* image without permissions */
 
 #define is_encrypted(hdl) ((hdl)->flags & FLAG_ENCRYPTED)
@@ -118,6 +143,13 @@ typedef struct {
         uint32_t open_dirs_ctr;
         char tmp[NAME_BUF_LEN];
         bool exec_reg_files;
+#if __ROMFS_CFG_COMPRESSION__ > 0
+        uint8_t *block_buf;   /* decoded block (block size + margin), NULL: no compressed files */
+        uint32_t block_shift; /* block size = 1 << block_shift */
+        uint32_t block_file;  /* content offset of file of decoded block */
+        uint32_t block_num;   /* decoded block, NO_BLOCK: none */
+        uint32_t block_len;   /* size of decoded block */
+#endif
 } romfs_t;
 
 typedef struct {
@@ -136,6 +168,9 @@ struct fpkg_file {
         uid_t uid;
         gid_t gid;
         mode_t mode;
+#if __ROMFS_CFG_COMPRESSION__ > 0
+        bool compressed;
+#endif
 };
 
 struct fpkg_dir {
@@ -193,6 +228,16 @@ static int read_item(romfs_t *hdl, uint32_t n, file_entry_t *entry, file_descrip
 static int region_crc32(romfs_t *hdl, uint32_t offset, uint32_t len, uint32_t seed, bool decrypt, uint32_t *crc_out);
 
 static uint32_t calc_CRC32(const void *buf, uint32_t buflen, uint32_t init);
+
+#if __ROMFS_CFG_COMPRESSION__ > 0
+static int read_content(romfs_t *hdl, const struct fpkg_file *file, uint32_t pos, void *buf, uint32_t len);
+
+static int compressed_file_size(romfs_t *hdl, const struct fpkg_file *file, uint32_t *stored);
+
+static int load_block(romfs_t *hdl, const struct fpkg_file *file, uint32_t blk);
+
+static int read_compressed(romfs_t *hdl, const struct fpkg_file *file, uint8_t *dst, size_t len);
+#endif
 
 /*==============================================================================
   Local objects
@@ -345,9 +390,25 @@ API_FS_OPEN(romfs, void *fs_handle, void **fhdl, fpos_t *fpos, const char *path,
                         file->gid = item.entry.reserved >> 16;
                         file->mode = file_mode(hdl, &item.desc);
 
-                        hdl->open_files_ctr++;
+#if __ROMFS_CFG_COMPRESSION__ > 0
+                        file->compressed = item.desc.flags & FLAG_FILE_COMPRESSED;
 
-                        *fhdl = file;
+                        if (file->compressed) {
+                                uint32_t stored;
+                                err = compressed_file_size(hdl, file, &stored);
+                        }
+#else
+                        if (item.desc.flags & FLAG_FILE_COMPRESSED) {
+                                err = ENOTSUP;
+                        }
+#endif
+
+                        if (err) {
+                                sys_free(cast(void **, &file));
+                        } else {
+                                hdl->open_files_ctr++;
+                                *fhdl = file;
+                        }
                 }
         }
 
@@ -443,6 +504,20 @@ API_FS_READ(romfs, void *fs_handle, void *fhdl, u8_t *dst, size_t count, fpos_t 
         fpkg__fseek(hdl, file, (pos > file->size) ? file->size : cast(uint32_t, pos));
 
         size_t len = min(cast(size_t, file->size - file->seek), count);
+
+#if __ROMFS_CFG_COMPRESSION__ > 0
+        if ((len > 0) and file->compressed) {
+                err = read_compressed(hdl, file, dst, len);
+
+                if (not err) {
+                        file->seek += len;
+                        *rdcnt = len;
+                }
+
+                len = 0;
+        }
+#endif
+
         if (len > 0) {
                 err = sys_fseek(hdl->file, file->content_offset + file->seek, VFS_SEEK_SET);
 
@@ -938,6 +1013,12 @@ static int romfs_destroy(void **fs_handle)
                 sys_mutex_destroy(hdl->mtx);
         }
 
+#if __ROMFS_CFG_COMPRESSION__ > 0
+        if (hdl->block_buf) {
+                sys_free(cast(void **, &hdl->block_buf));
+        }
+#endif
+
         return sys_free(fs_handle);
 }
 
@@ -1020,7 +1101,26 @@ static int read_image_info(romfs_t *hdl)
         hdl->number_of_files = header.number_of_files;
         hdl->flags = header.flags;
 
-        return ESUCC;
+        if (hdl->flags & FLAG_COMPRESSED) {
+#if __ROMFS_CFG_COMPRESSION__ > 0
+                uint32_t shift = (hdl->flags >> BLOCK_SHIFT_POS) & BLOCK_SHIFT_MASK;
+
+                if ((shift < BLOCK_SHIFT_MIN) or (shift > BLOCK_SHIFT_MAX)) {
+                        return EILSEQ;
+                }
+
+                uint32_t block_size = 1UL << shift;
+
+                hdl->block_shift = shift;
+                hdl->block_num = NO_BLOCK;
+
+                err = sys_malloc(block_size + BLOCK_MARGIN(block_size), cast(void **, &hdl->block_buf));
+#else
+                err = ENOTSUP; // kernel built without __ROMFS_CFG_COMPRESSION__
+#endif
+        }
+
+        return err;
 }
 
 //==============================================================================
@@ -1843,7 +1943,30 @@ static int file_validity_check(romfs_t *hdl)
                         break;
                 }
 
-                err = region_crc32(hdl, name_offset + desc.file_name_len, desc.file_size, desc.content_prng_seed,
+                uint32_t content_size = desc.file_size;
+
+#if __ROMFS_CFG_COMPRESSION__ > 0
+                struct fpkg_file file = {
+                        .size = desc.file_size,
+                        .content_prng_seed = desc.content_prng_seed,
+                        .content_offset = name_offset + desc.file_name_len,
+                        .compressed = desc.flags & FLAG_FILE_COMPRESSED,
+                };
+
+                if (file.compressed) {
+                        err = compressed_file_size(hdl, &file, &content_size);
+                        if (err) {
+                                break;
+                        }
+                }
+#else
+                if (desc.flags & FLAG_FILE_COMPRESSED) {
+                        err = ENOTSUP;
+                        break;
+                }
+#endif
+
+                err = region_crc32(hdl, name_offset + desc.file_name_len, content_size, desc.content_prng_seed,
                         is_encrypted(hdl), &crc);
                 if (err) {
                         break;
@@ -1853,6 +1976,17 @@ static int file_validity_check(romfs_t *hdl)
                         err = EILSEQ;
                         break;
                 }
+
+#if __ROMFS_CFG_COMPRESSION__ > 0
+                /* all blocks can be decoded */
+                for (uint32_t blk = 0; file.compressed and not err and ((blk << hdl->block_shift) < file.size); blk++) {
+                        err = load_block(hdl, &file, blk);
+                }
+
+                if (err) {
+                        break;
+                }
+#endif
 
                 if (prev) {
                         bool trunc;
@@ -1948,12 +2082,191 @@ static bool is_file_descriptor_valid(romfs_t *hdl, const file_entry_t *file_entr
         uint32_t crc = calc_CRC32(&file_desc->file_name_len,
                 sizeof(*file_desc) - offsetof(file_descriptor_t, file_name_len), FPKG_CRC32_INIT);
 
+        /* compressed file: size of stored content is checked by compressed_file_size() */
+        uint32_t content_size = (file_desc->flags & FLAG_FILE_COMPRESSED) ? sizeof(uint32_t) : file_desc->file_size;
+
         uint64_t end = cast(uint64_t, file_entry->file_descriptor_address) + sizeof(file_descriptor_t) +
-                file_desc->file_name_len + file_desc->file_size;
+                file_desc->file_name_len + content_size;
 
         return ((file_desc->magic == FILE_DESCRIPTOR_MAGIC) and (file_desc->crc32 == crc) and
                 (file_desc->file_name_len > 0) and (end <= hdl->entries_offset));
 }
+
+#if __ROMFS_CFG_COMPRESSION__ > 0
+//==============================================================================
+/**
+ * @brief  Read (and decode) part of stored content of file.
+ *
+ * Keystream byte depends only on 8 LSB of LCG state, so seed of position is
+ * the content seed advanced by (position mod 256) steps (see fpkg__fseek()).
+ *
+ * @param  hdl          FS handler
+ * @param  file         file
+ * @param  pos          position in stored content
+ * @param  buf          destination buffer
+ * @param  len          number of bytes
+ *
+ * @return One of errno value.
+ */
+//==============================================================================
+static int read_content(romfs_t *hdl, const struct fpkg_file *file, uint32_t pos, void *buf, uint32_t len)
+{
+        uint64_t offset = cast(uint64_t, file->content_offset) + pos;
+
+        if ((offset + len) > hdl->entries_offset) {
+                return EILSEQ;
+        }
+
+        int err = sys_fseek(hdl->file, offset, VFS_SEEK_SET);
+
+        if (not err) {
+                err = read_file(buf, len, hdl->file);
+        }
+
+        if (not err and is_encrypted(hdl)) {
+                uint32_t seed = file->content_prng_seed;
+
+                for (uint32_t n = pos & 0xFF; n > 0; n--) {
+                        prng(&seed);
+                }
+
+                xcrypt(buf, len, &seed);
+        }
+
+        return err;
+}
+
+//==============================================================================
+/**
+ * @brief  Check block table of compressed file and get size of stored content.
+ *
+ * @param  hdl          FS handler
+ * @param  file         file
+ * @param  stored       size of stored content
+ *
+ * @return One of errno value.
+ */
+//==============================================================================
+static int compressed_file_size(romfs_t *hdl, const struct fpkg_file *file, uint32_t *stored)
+{
+        if (not hdl->block_buf) {
+                return EILSEQ; // compressed file in image without block size
+        }
+
+        uint32_t blocks = (file->size >> hdl->block_shift) + ((file->size & ((1UL << hdl->block_shift) - 1)) ? 1 : 0);
+
+        uint32_t first;
+        int err = read_content(hdl, file, 0, &first, sizeof(first));
+
+        if (not err) {
+                err = read_content(hdl, file, blocks * sizeof(uint32_t), stored, sizeof(*stored));
+        }
+
+        if (not err) {
+                if ((first != ((blocks + 1) * sizeof(uint32_t))) or (*stored < first) or
+                        ((cast(uint64_t, file->content_offset) + *stored) > hdl->entries_offset)) {
+                        err = EILSEQ;
+                }
+        }
+
+        return err;
+}
+
+//==============================================================================
+/**
+ * @brief  Load (decode) block of compressed file to the block buffer.
+ *
+ * Compressed data is read to the end of the buffer and decoded in place to its
+ * beginning (mkfpkg.py stores raw blocks which cannot be decoded so).
+ *
+ * @param  hdl          FS handler
+ * @param  file         file
+ * @param  blk          block number
+ *
+ * @return One of errno value.
+ */
+//==============================================================================
+static int load_block(romfs_t *hdl, const struct fpkg_file *file, uint32_t blk)
+{
+        if ((hdl->block_num == blk) and (hdl->block_file == file->content_offset)) {
+                return ESUCC;
+        }
+
+        hdl->block_num = NO_BLOCK;
+
+        uint32_t block_size = 1UL << hdl->block_shift;
+        uint32_t size = min(block_size, file->size - (blk << hdl->block_shift));
+
+        uint32_t range[2];
+        int err = read_content(hdl, file, blk * sizeof(uint32_t), range, sizeof(range));
+        if (err) {
+                return err;
+        }
+
+        uint32_t len = range[1] - range[0];
+
+        if ((range[1] <= range[0]) or (len > size)) {
+                return EILSEQ;
+        }
+
+        if (len == size) {
+                err = read_content(hdl, file, range[0], hdl->block_buf, size);
+        } else {
+                uint8_t *src = hdl->block_buf + block_size + BLOCK_MARGIN(block_size) - len;
+
+                err = read_content(hdl, file, range[0], src, len);
+
+                if (not err and (fastlz2_decompress(src, len, hdl->block_buf, size) != size)) {
+                        err = EILSEQ;
+                }
+        }
+
+        if (not err) {
+                hdl->block_file = file->content_offset;
+                hdl->block_num = blk;
+                hdl->block_len = size;
+        }
+
+        return err;
+}
+
+//==============================================================================
+/**
+ * @brief  Read data of compressed file from the current position.
+ *
+ * @param  hdl          FS handler
+ * @param  file         file
+ * @param  dst          destination
+ * @param  len          number of bytes (not beyond end of file)
+ *
+ * @return One of errno value.
+ */
+//==============================================================================
+static int read_compressed(romfs_t *hdl, const struct fpkg_file *file, uint8_t *dst, size_t len)
+{
+        uint32_t pos = file->seek;
+
+        while (len > 0) {
+                uint32_t blk = pos >> hdl->block_shift;
+
+                int err = load_block(hdl, file, blk);
+                if (err) {
+                        return err;
+                }
+
+                uint32_t offset = pos - (blk << hdl->block_shift);
+                size_t n = min(len, cast(size_t, hdl->block_len - offset));
+
+                memcpy(dst, hdl->block_buf + offset, n);
+
+                dst += n;
+                pos += n;
+                len -= n;
+        }
+
+        return ESUCC;
+}
+#endif
 
 /*==============================================================================
   End of file

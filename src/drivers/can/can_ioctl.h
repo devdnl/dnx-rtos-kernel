@@ -150,14 +150,16 @@ value of column Omitted).
 | `sjw`                 | number | required  | resynchronization jump width of nominal bit rate (1..n) |
 | `ts1`                 | number | required  | time segment 1 of nominal bit rate (1..n) |
 | `ts2`                 | number | required  | time segment 2 of nominal bit rate (1..n) |
-| `prescaler`           | number | required  | prescaler of nominal bit rate (1..n), baud = fPCLK / (prescaler * (1 +
-ts1 + ts2)) | | `data_sjw`            | number | sjw       | resynchronization jump width of data bit rate (CAN FD) | |
-`data_ts1`            | number | ts1       | time segment 1 of data bit rate (CAN FD) | | `data_ts2`            | number
-| ts2       | time segment 2 of data bit rate (CAN FD) | | `data_prescaler`      | number | prescaler | prescaler of
-data bit rate (CAN FD) | | `loopback`            | bool   | 0         | loopback mode (test) | | `silent`              |
-bool   | 0         | silent mode (no transmission) | | `auto_bus_off`        | bool   | 0         | automatic bus-off
-management | | `auto_wake_up`        | bool   | 0         | automatic wake-up mode | | `auto_retransmission` | bool   |
-0         | automatic retransmission |
+| `prescaler`           | number | required  | prescaler of nominal bit rate (1..n), baud = fPCLK / (prescaler * (1 + ts1 + ts2)) |
+| `data_sjw`            | number | sjw       | resynchronization jump width of data bit rate (CAN FD) |
+| `data_ts1`            | number | ts1       | time segment 1 of data bit rate (CAN FD) |
+| `data_ts2`            | number | ts2       | time segment 2 of data bit rate (CAN FD) |
+| `data_prescaler`      | number | prescaler | prescaler of data bit rate (CAN FD) |
+| `loopback`            | bool   | 0         | loopback mode (test) |
+| `silent`              | bool   | 0         | silent mode (no transmission) |
+| `auto_bus_off`        | bool   | 0         | automatic bus-off management |
+| `auto_wake_up`        | bool   | 0         | automatic wake-up mode |
+| `auto_retransmission` | bool   | 0         | automatic retransmission |
 
 @code
 modprobe -c /dev/can0 auto_retransmission=1,sjw=1,ts1=13,ts2=2,prescaler=6

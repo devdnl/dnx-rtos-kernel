@@ -26,6 +26,10 @@ BitFieldColonSpacing: Before
 PenaltyBreakAssignment: 1000
 InsertNewlineAtEOF: true
 ColumnLimit: 120
+# rows of documentation tables in comments ("| ... |", e.g. configuration strings
+# in <driver>_ioctl.h) are not reflowed: a row longer than ColumnLimit would be
+# joined with the following rows into one paragraph
+CommentPragmas: '^ *\|'
 ConstructorInitializerIndentWidth: 8
 ContinuationIndentWidth: 8
 Cpp11BracedListStyle: true

@@ -1132,6 +1132,7 @@
 		["__RAMFS_FILE_CHAIN_SIZE__"]="32";
 	};
 	["config/filesystems/romfs_flags.h"]={
+		["__ROMFS_CFG_COMPRESSION__"]="_YES_";
 		["__ROMFS_CFG_EXEC_FILES__"]="_YES_";
 	};
 	["config/network/cannet_flags.h"]={

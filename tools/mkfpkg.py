@@ -19,6 +19,24 @@ are read as files 0444 and directories 0444 of root.
 File names are absolute paths ("/dir/file"), UTF-8 (raw bytes on POSIX), and
 entries are sorted by name bytes (FLAG_SORTED), so romfs can use binary search.
 
+Compression (-c, optional): content of a file is split into blocks (-b, 512 B
+to 32 KiB, the same for the whole image) compressed by FastLZ level 2, so a
+block can be read without reading the file from its beginning. Compressed file:
+descriptor flag FLAG_COMPRESSED (bit 2), file size is the size of uncompressed
+data, content (and its CRC32 and encryption) is the stored data:
+
+    u32 offsets[n + 1]      offsets of blocks relative to the content, offsets[n]
+                            is the size of stored data (n = number of blocks)
+    blocks                  block of the same size as uncompressed data is stored
+                            raw, a smaller block is compressed
+
+Container header flags: FLAG_COMPRESSED (bit 3) when at least one file is
+compressed, block size is 2^(bits 8..11). A file that does not get smaller is
+stored as before, so an image without compressed files is the same as without
+the -c option. romfs decodes a block in place: compressed data at the end of the
+buffer of block size + margin (block size / 32 + 16 B), decoded data from its
+beginning; a block that cannot be decoded so is stored raw.
+
 NOTE: -e is an obfuscation only. All seeds are stored in the container and no
       key is needed to decode it.
 """
@@ -41,6 +59,12 @@ FLAG_ENCRYPTED         = 1 << 0
 FLAG_SORTED            = 1 << 1            # container header
 FLAG_DIR_MODE          = 1 << 2            # container header: mode of directories in bits 16..24
 FLAG_MODE              = 1 << 1            # file descriptor: mode of file in bits 16..24
+FLAG_FILE_COMPRESSED   = 1 << 2            # file descriptor: content is compressed
+FLAG_COMPRESSED        = 1 << 3            # container header: compressed files, block size 2^(bits 8..11)
+BLOCK_SHIFT_SHIFT      = 8
+BLOCK_SHIFT_MIN        = 9                 # 512 B
+BLOCK_SHIFT_MAX        = 15                # 32 KiB
+BLOCK_SIZE_DEFAULT     = 2048
 MODE_SHIFT             = 16
 MODE_MASK              = 0o777
 ID_MAX                 = 0xFFFF
@@ -75,6 +99,232 @@ def random_seed():
 
 def pad_to_align(img):
     img += bytes((-len(img)) % ALIGN)
+
+
+# --------------------------------------------------------------------------------------------------
+# FastLZ level 2 (port of FastLZ 0.5.0 by Ariya Hidayat, MIT License, https://github.com/ariya/FastLZ):
+# output is the same as fastlz_compress_level(2) of the C library (32-bit CPU), so images are
+# reproducible; Python only, no compiled module is needed.
+# --------------------------------------------------------------------------------------------------
+FLZ_MAX_COPY        = 32
+FLZ_MAX_L2_DISTANCE = 8191
+FLZ_MAX_FARDISTANCE = 65535 + FLZ_MAX_L2_DISTANCE - 1
+FLZ_HASH_LOG        = 13
+FLZ_HASH_MASK       = (1 << FLZ_HASH_LOG) - 1
+
+
+def flz_hash(v):
+    return ((v * 2654435769) & U32_MASK) >> (32 - FLZ_HASH_LOG) & FLZ_HASH_MASK
+
+
+def flz_literals(out, src, start, runs):
+    while runs >= FLZ_MAX_COPY:
+        out.append(FLZ_MAX_COPY - 1)
+        out += src[start:start + FLZ_MAX_COPY]
+        start += FLZ_MAX_COPY
+        runs -= FLZ_MAX_COPY
+
+    if runs > 0:
+        out.append(runs - 1)
+        out += src[start:start + runs]
+
+
+def flz2_match(out, length, distance):
+    distance -= 1
+
+    if distance < FLZ_MAX_L2_DISTANCE:
+        if length < 7:
+            out.append((length << 5) + (distance >> 8))
+        else:
+            out.append((7 << 5) + (distance >> 8))
+            length -= 7
+            while length >= 255:
+                out.append(255)
+                length -= 255
+            out.append(length)
+        out.append(distance & 255)
+    else:
+        distance -= FLZ_MAX_L2_DISTANCE
+        if length < 7:
+            out.append((length << 5) + 31)
+        else:
+            out.append((7 << 5) + 31)
+            length -= 7
+            while length >= 255:
+                out.append(255)
+                length -= 255
+            out.append(length)
+        out.append(255)
+        out.append(distance >> 8)
+        out.append(distance & 255)
+
+
+def fastlz2_compress(data):
+    length = len(data)
+    ip_bound = length - 4
+    ip_limit = length - 12 - 1
+    out = bytearray()
+    htab = [0] * (1 << FLZ_HASH_LOG)
+
+    def u32(p):
+        return data[p] | (data[p + 1] << 8) | (data[p + 2] << 16) | (data[p + 3] << 24)
+
+    anchor = 0
+    ip = 2
+
+    while ip < ip_limit:
+        # find potential match
+        while True:
+            seq = u32(ip) & 0xFFFFFF
+            h = flz_hash(seq)
+            ref = htab[h]
+            htab[h] = ip
+            distance = ip - ref
+            cmp = (u32(ref) & 0xFFFFFF) if distance < FLZ_MAX_FARDISTANCE else 0x1000000
+            if ip >= ip_limit:
+                break
+            ip += 1
+            if seq == cmp:
+                break
+
+        if ip >= ip_limit:
+            break
+
+        ip -= 1
+
+        # far, needs at least 5-byte match
+        if distance >= FLZ_MAX_L2_DISTANCE:
+            if data[ref + 3] != data[ip + 3] or data[ref + 4] != data[ip + 4]:
+                ip += 1
+                continue
+
+        if ip > anchor:
+            flz_literals(out, data, anchor, ip - anchor)
+
+        # flz_cmp(ref + 3, ip + 3, ip_bound): the first different byte is counted too
+        p, q = ref + 3, ip + 3
+        while q < ip_bound:
+            p += 1
+            q += 1
+            if data[p - 1] != data[q - 1]:
+                break
+
+        match_len = p - (ref + 3)
+        flz2_match(out, match_len, distance)
+
+        # update the hash at match boundary
+        ip += match_len
+        seq = u32(ip)
+        htab[flz_hash(seq & 0xFFFFFF)] = ip
+        ip += 1
+        htab[flz_hash(seq >> 8)] = ip
+        ip += 1
+        anchor = ip
+
+    flz_literals(out, data, anchor, length - anchor)
+
+    # marker of level 2
+    out[0] |= 1 << 5
+
+    return bytes(out)
+
+
+def fastlz2_decompress(data, size, buf_size):
+    """Decode block as romfs does: data at the end of buffer of buf_size bytes, output of size bytes
+    from the buffer start. Returns None when data is incorrect or output would overwrite data not
+    read yet."""
+    ip, ip_limit = 0, len(data)
+    if ip_limit == 0 or (data[0] >> 5) != 1:
+        return None
+
+    base = buf_size - ip_limit
+    if base < 0:
+        return None
+
+    out = bytearray()
+    ctrl = data[ip] & 31
+    ip += 1
+
+    while True:
+        if ctrl >= 32:
+            match_len = (ctrl >> 5) - 1
+            ofs = (ctrl & 31) << 8
+            ref = len(out) - ofs - 1
+            if match_len == 7 - 1:
+                while True:
+                    if ip > ip_limit - 2:
+                        return None
+                    code = data[ip]
+                    ip += 1
+                    match_len += code
+                    if code != 255:
+                        break
+            if ip >= ip_limit:
+                return None
+            code = data[ip]
+            ip += 1
+            ref -= code
+            match_len += 3
+            # match from 16-bit distance
+            if code == 255 and ofs == (31 << 8):
+                if ip >= ip_limit - 2:
+                    return None
+                ofs = (data[ip] << 8) + data[ip + 1]
+                ip += 2
+                ref = len(out) - ofs - FLZ_MAX_L2_DISTANCE - 1
+            if len(out) + match_len > size or ref < 0:
+                return None
+            for k in range(match_len):
+                out.append(out[ref + k])
+        else:
+            ctrl += 1
+            if len(out) + ctrl > size or ip + ctrl > ip_limit:
+                return None
+            out += data[ip:ip + ctrl]
+            ip += ctrl
+
+        if len(out) > base + ip:
+            return None  # output overwrites input
+
+        if ip >= ip_limit:
+            break
+
+        ctrl = data[ip]
+        ip += 1
+
+    return bytes(out)
+
+
+def block_buffer_size(block_size):
+    """Buffer of block decoded in place by romfs (block size + margin)."""
+    return block_size + (block_size >> 5) + 16
+
+
+def compress_content(data, block_size):
+    """Returns stored content of compressed file, or None when the file does not get smaller."""
+    if not data:
+        return None
+
+    buf_size = block_buffer_size(block_size)
+    blocks = []
+
+    for pos in range(0, len(data), block_size):
+        block = data[pos:pos + block_size]
+        packed = fastlz2_compress(block)
+
+        if (len(packed) >= len(block)) or (fastlz2_decompress(packed, len(block), buf_size) != block):
+            packed = block  # stored raw (the same size as uncompressed block)
+
+        blocks.append(packed)
+
+    offsets = [4 * (len(blocks) + 1)]
+    for block in blocks:
+        offsets.append(offsets[-1] + len(block))
+
+    if offsets[-1] >= len(data):
+        return None
+
+    return pack('<%uI' % len(offsets), *offsets) + b''.join(blocks)
 
 
 def collect_files(root, exclude):
@@ -133,10 +383,13 @@ def check_ids(uid, gid, mode):
         sys.exit('error: invalid user ID, group ID or mode: {} {} {:o}'.format(uid, gid, mode))
 
 
-def make_image(files, encrypted, uid=0, gid=0, file_mode=0o444, dir_mode=0o555, perms=None):
+def make_image(files, encrypted, uid=0, gid=0, file_mode=0o444, dir_mode=0o555, perms=None, block_size=0,
+               stats=None):
+    """Create image; block_size > 0 compresses files, stats (list) gets (name, size, stored size)."""
     perms = dict(perms or {})
     desc_seed = random_seed() if encrypted else 0
     flags = FLAG_SORTED | FLAG_DIR_MODE | (dir_mode << MODE_SHIFT) | (FLAG_ENCRYPTED if encrypted else 0)
+    compressed_files = 0
 
     img = bytearray(b'FPKG\n')
     img += bytes(HEADER_SIZE - len(img))
@@ -157,7 +410,21 @@ def make_image(files, encrypted, uid=0, gid=0, file_mode=0o444, dir_mode=0o555, 
         mode, f_uid, f_gid = perms.pop(name, (file_mode, uid, gid))
         desc_flags = (FLAG_ENCRYPTED if encrypted else 0) | FLAG_MODE | (mode << MODE_SHIFT)
 
-        desc_data = pack('<IIIIII', len(name), crc32(name), len(data), crc32(data), seed, desc_flags)
+        # size is the size of file, CRC32 of stored content
+        size = len(data)
+        content = compress_content(data, block_size) if block_size else None
+        if content is None:
+            content = data
+        else:
+            desc_flags |= FLAG_FILE_COMPRESSED
+            compressed_files += 1
+
+        if stats is not None:
+            stats.append((name, size, len(content)))
+
+        data = content
+
+        desc_data = pack('<IIIIII', len(name), crc32(name), size, crc32(data), seed, desc_flags)
         desc = pack('<II', FILE_DESCRIPTOR_MAGIC, crc32(desc_data)) + desc_data
 
         entry_data = pack('<II', address, f_uid | (f_gid << 16))
@@ -174,6 +441,9 @@ def make_image(files, encrypted, uid=0, gid=0, file_mode=0o444, dir_mode=0o555, 
 
     pad_to_align(img)
     img += entries
+
+    if compressed_files:
+        flags |= FLAG_COMPRESSED | ((block_size.bit_length() - 1) << BLOCK_SHIFT_SHIFT)
 
     hdr_data = pack('<III', desc_seed, len(files), flags)
     hdr_crc = crc32(hdr_data)
@@ -205,6 +475,11 @@ def main():
     parser.add_argument('-p', default='', help='permissions of selected files: "path:mode[:uid[:gid]] ..." '
                         '(entries separated by spaces, path in the image, %%20: space, %%3A: colon, %%25: percent)')
     parser.add_argument('-s', default='0', help='size of partition, error when image is bigger (0: not checked)')
+    parser.add_argument('-c', action='store_true', help='compress files (FastLZ, romfs reads them when the kernel '
+                        'is built with __ROMFS_CFG_COMPRESSION__)')
+    parser.add_argument('-b', default=str(BLOCK_SIZE_DEFAULT), help='block size of compression (power of 2, 512 to '
+                        '32768, default {})'.format(BLOCK_SIZE_DEFAULT))
+    parser.add_argument('-v', action='store_true', help='print compression of each file')
     parser.add_argument('search_path', help='directory with files')
     parser.add_argument('output_file', help='output container')
     args = parser.parse_args()
@@ -222,8 +497,30 @@ def main():
     check_ids(args.u, args.g, dir_mode)
     perms = parse_permissions(args.p, args.u, args.g, file_mode)
 
+    block_size = 0
+    if args.c:
+        try:
+            block_size = int(args.b, 0)
+        except ValueError:
+            block_size = 0
+        if (block_size & (block_size - 1)) or not (1 << BLOCK_SHIFT_MIN) <= block_size <= (1 << BLOCK_SHIFT_MAX):
+            sys.exit('error: invalid block size (power of 2, {} to {}): {}'.format(
+                1 << BLOCK_SHIFT_MIN, 1 << BLOCK_SHIFT_MAX, args.b))
+
     files = collect_files(args.search_path, os.path.abspath(args.output_file))
-    img = make_image(files, args.e, args.u, args.g, file_mode, dir_mode, perms)
+    stats = []
+    img = make_image(files, args.e, args.u, args.g, file_mode, dir_mode, perms, block_size, stats)
+
+    if args.c:
+        if args.v:
+            for name, size, stored in stats:
+                print('{:>10} {:>10} {:>6.1f}%  {}'.format(size, stored, 100.0 * stored / size if size else 100.0,
+                                                         os.fsdecode(name)))
+        size = sum(s[1] for s in stats)
+        stored = sum(s[2] for s in stats)
+        print('Compressed {} of {} files, content {} -> {} bytes ({:.1f}%), block size {} B.'.format(
+            sum(1 for s in stats if s[2] != s[1]), len(stats), size, stored, 100.0 * stored / size if size else 100.0,
+            block_size))
 
     try:
         partition_size = int(args.s, 0)

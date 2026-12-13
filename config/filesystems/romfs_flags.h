@@ -51,6 +51,16 @@ this:AddItem("No", "_NO_")
 --*/
 #define __ROMFS_CFG_EXEC_FILES__ _YES_
 
+/*--
+this:AddWidget("Combobox", "Compressed files")
+this:AddItem("Yes", "_YES_")
+this:AddItem("No", "_NO_")
+this:SetToolTip("Support of compressed files (FastLZ blocks) created by mkfpkg.py -c (ROMFS configuration\n"..
+                "of the workspace: compression). Code about 1 KiB, RAM: block buffer of each mounted image\n"..
+                "with compressed files. Without support such image is not mounted (ENOTSUP).")
+--*/
+#define __ROMFS_CFG_COMPRESSION__ _YES_
+
 #endif /* _ROMFS_FLAGS_H_ */
 /*==============================================================================
   End of file

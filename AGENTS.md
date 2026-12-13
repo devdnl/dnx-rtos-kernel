@@ -436,7 +436,18 @@ both the C preprocessor and make**:
   the FPKG header (u32 at offset 64), so the device can be the whole
   partition (e.g. MEMBLOCK of partition size, rest erased); `statfs` gives
   the partition size and free space after the image, a device without image
-  gives `EILSEQ`. File systems without modes (procfs,
+  gives `EILSEQ`. Compressed files (`mkfpkg.py -c [-b <block size>]`,
+  `__ROMFS_CFG_COMPRESSION__`): descriptor flag `FLAG_FILE_COMPRESSED` (bit 2),
+  `file_size` is the uncompressed size, content (CRC32, encryption) is a table
+  of `u32` block offsets followed by blocks (raw when not smaller, otherwise
+  FastLZ level 2); container header `FLAG_COMPRESSED` (bit 3) with block size
+  2^(bits 8..11) (512 B..32 KiB). Each mounted image with compressed files has
+  one block buffer (block size + block size/32 + 16 B), compressed data is
+  decoded in place (`mkfpkg.py` stores a block raw when it cannot be decoded
+  so). Without the option such image is not mounted (`ENOTSUP`). Images
+  without compressed files are the same as before. Decoder: `fastlz2.c` (MIT,
+  rewritten FastLZ decoder, own `LICENSE.spdx`), the same in the workspace
+  `fpkg` library. File systems without modes (procfs,
   appsetfs) are readable by everybody.
 
 ## Compatibility with the workspace (important)
