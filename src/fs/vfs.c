@@ -56,10 +56,6 @@
 #define ENAMETOOLONG EINVAL
 #endif
 
-#ifndef EXDEV
-#define EXDEV ENOTSUP
-#endif
-
 #ifndef EOVERFLOW
 #define EOVERFLOW EINVAL
 #endif

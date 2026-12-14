@@ -831,7 +831,7 @@ static int host_errno(int err)
         case _HOST_EEXIST:
                 return EEXIST;
         case _HOST_EXDEV:
-                return ENOTSUP; // rename between host file systems
+                return EXDEV;
         case _HOST_ENOTDIR:
                 return ENOTDIR;
         case _HOST_EISDIR:
