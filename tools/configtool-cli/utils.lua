@@ -836,18 +836,20 @@ table.load = LoadTable
 --------------------------------------------------------------------------------
 -- @brief  Run dialog.
 -- @param  command  command
--- @return None
+-- @return Success (true when OK/Yes button selected), dialog output and
+--         dialog exit code (0: OK/Yes, 1: Cancel/No, 2: Help, 3: Extra,
+--         255: ESC or error).
 --------------------------------------------------------------------------------
 function RunDialog(command)
     -- no dialog windows in headless mode (command line operations)
     if headless then
-        return false, ""
+        return false, "", 255
     end
 
     local full_cmd = "dialog " .. command .. " --stdout"
     local handle = io.popen(full_cmd)
     if handle == nil then
-        return false, ""
+        return false, "", 255
     end
 
     local result = handle:read("*a")
@@ -857,5 +859,11 @@ function RunDialog(command)
         result = result:gsub("^%s*(.-)%s*$", "%1")
     end
 
-    return success, result
+    if success then
+        code = 0
+    elseif reason ~= "exit" or type(code) ~= "number" then
+        code = 255
+    end
+
+    return success, result, code
 end

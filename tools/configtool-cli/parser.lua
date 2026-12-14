@@ -161,6 +161,34 @@ local function ManageGUI(self, startEntry)
         return flag.ValueFormatterFunc(flag.ValueFormatterCtx, input)
     end
 
+    -- Values are kept only in the parser of the current menu, which is created
+    -- again (values read from file) when user comes back from submenu. Ask user
+    -- to save modified values before entering submenu, otherwise changes are
+    -- silently lost. Returns true if submenu can be entered.
+    local function ConfirmEnterSubmenu()
+        if not self:IsModified() then
+            return true
+        end
+
+        local scr = '--title "'
+            .. self._Layout.Title
+            .. '" --yes-label Save --extra-button --extra-label Discard --no-label Cancel --yesno '
+            .. "'The file was modified.\n\n"
+            .. "Do you want to save changes before entering the submenu?\n\n"
+            .. "Save: save changes and enter the submenu\n"
+            .. "Discard: drop changes and enter the submenu\n"
+            .. "Cancel: stay in the current menu' 0 0"
+
+        local _, _, code = RunDialog(scr)
+        if code == 0 then
+            return self:Save() ~= false
+        elseif code == 3 then
+            return true
+        end
+
+        return false
+    end
+
     while true do
         local menu = "--title '"
             .. self._Layout.Title
@@ -203,7 +231,9 @@ local function ManageGUI(self, startEntry)
                 if w.text == result then
                     if w.WidgetType == "Submenu" then
                         CallFlagEvent(w.flag, "clicked")
-                        return w.link, w.text
+                        if ConfirmEnterSubmenu() then
+                            return w.link, w.text
+                        end
                     elseif w.WidgetType == "Editline" then
                         local scr = '--ok-label Save --cancel-label Back --inputbox "'
                             .. w.text
@@ -1065,7 +1095,8 @@ local function Save(self)
     end
 
     for key, val in pairs(self._Flag) do
-        if key:match("(" .. self._KeyRegExp .. ")") then
+        -- only flags defined in file (extra widgets are not stored in file)
+        if val.Defined and key:match("(" .. self._KeyRegExp .. ")") then
             if val.OrginalValue ~= val.Value then
                 KeyWrite(self._FileName, key, val.Value)
                 val.OrginalValue = val.Value
@@ -1087,7 +1118,8 @@ local function Discard(self)
     CallParserEvent(self, "PreDiscard")
 
     for key, val in pairs(self._Flag) do
-        if key:match("(" .. self._KeyRegExp .. ")") then
+        -- only flags defined in file (extra widgets are not stored in file)
+        if val.Defined and key:match("(" .. self._KeyRegExp .. ")") then
             if val.OrginalValue ~= val.Value then
                 SetFlagValue(self._script, key, val.OrginalValue)
             end
@@ -1104,7 +1136,8 @@ end
 --------------------------------------------------------------------------------
 local function IsModified(self)
     for key, val in pairs(self._Flag) do
-        if key:match("(" .. self._KeyRegExp .. ")") then
+        -- only flags defined in file (extra widgets are not stored in file)
+        if val.Defined and key:match("(" .. self._KeyRegExp .. ")") then
             if val.OrginalValue ~= val.Value then
                 -- PrintWarning(self, key..": \""..val.OrginalValue.."\" -> \""..val.Value.."\"")
                 return true
