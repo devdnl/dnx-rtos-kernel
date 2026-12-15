@@ -178,6 +178,11 @@ both the C preprocessor and make**:
 - Run `clang-format -i <file>` on C/C++ files you change. Do not reformat
   files you did not otherwise touch. Never format third-party code (FreeRTOS,
   lwIP, FatFs, lwext4, CMSIS, vendor headers).
+- Formatting of Lua scripts (`tools/`) is defined by `.stylua.toml` (4-space
+  indent, 120 columns). Run `stylua -s <file>` on Lua files you change (`-s`
+  searches the configuration in parent directories); the same rule as for C:
+  do not reformat untouched files, never format third-party code
+  (`tools/configtool-cli/json.lua`).
 - C18 for C, C++11 for C++ (no RTTI, no exceptions), built with `-Os`,
   `-Wall -Wextra` and many `-Werror=…` flags. Code must compile warning-free.
 - Follow the existing file template:
@@ -489,7 +494,7 @@ The kernel and the application set are separate images built from separate
 repositories, so the interface between them must stay consistent:
 
 - **Syscall numbers**: the enum in `src/kernel/syscall.c` must match
-  `common/libs/libc/source/syscall.h` (`_LIBC_SYS_*`) in the workspace. Add new
+  `packages/dnx/libs/libc/source/syscall.h` (`_LIBC_SYS_*`) in the workspace. Add new
   syscalls at the end of both lists and update both sides together. Never
   reorder or remove entries without being asked.
 - **ioctl headers** (`<driver>_ioctl.h`, `drivers/ioctl_macros.h`,

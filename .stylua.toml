@@ -1,0 +1,5 @@
+# StyLua configuration of the kernel (Lua scripts formatting, as .clang-format for C/C++):
+# stylua -s <file> (-s: search this file in parent directories)
+column_width = 120
+indent_type = "Spaces"
+indent_width = 4
