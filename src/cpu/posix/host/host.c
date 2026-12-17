@@ -134,6 +134,7 @@ static struct {
         struct termios terminal_attr;
         disk_t disk[_HOST_DISK_COUNT];
         uart_t uart[_HOST_UART_COUNT];
+        int uart_stdio; /* UART selected by --uart <n>=stdio, -1: default (UART 0) */
         char fault_info[128];
         hostfs_dir_t *fs_dir;
         size_t fs_dir_count;
@@ -521,13 +522,15 @@ static void show_usage(const char *name)
         printf("                           host directory available by the hostfs file system\n");
         printf("                           as <name> (mount source path), option can be used\n");
         printf("                           many times; siminit mounts directory \"host\" in /host\n");
-        printf("  -u, --uart <n>=pty[:<link>]|<device>|board\n");
+        printf("  -u, --uart <n>=pty[:<link>]|<device>|board|stdio\n");
         printf("                           connect UART <n> (0-%d) to the new pseudo terminal\n", _HOST_UART_COUNT - 1);
         printf("                           (optional symbolic link to the terminal is created),\n");
-        printf("                           to the host serial port or to the board model (UART\n");
-        printf("                           <n> is \"UART:<n>\" of board script); UART 0 is connected\n");
-        printf("                           to the simulator terminal by default, other UARTs not\n");
-        printf("                           selected by this option can be used by board models\n");
+        printf("                           to the host serial port, to the board model (UART\n");
+        printf("                           <n> is \"UART:<n>\" of board script) or to the\n");
+        printf("                           simulator terminal (stdio: one UART, UART 0 is then\n");
+        printf("                           not connected); UART 0 is connected to the simulator\n");
+        printf("                           terminal by default, other UARTs not selected by this\n");
+        printf("                           option can be used by board models\n");
         printf("      --tap <name>         connect Ethernet interface (ETH driver) to the host\n");
         printf("                           TAP interface (e.g. tap0); Ethernet models of board\n");
         printf("                           script are connected with the system and TAP (hub)\n");
@@ -619,6 +622,16 @@ static bool parse_uart(char *arg)
 
         } else if (strcmp(val, "board") == 0) {
                 uart->type = UART_TYPE__BOARD;
+                uart->path = NULL;
+
+        } else if (strcmp(val, "stdio") == 0) {
+                if ((host.uart_stdio >= 0) && (host.uart_stdio != port)) {
+                        fprintf(stderr, "UART %d: simulator terminal is already connected to UART %d\n",
+                                port, host.uart_stdio);
+                        return false;
+                }
+                host.uart_stdio = port;
+                uart->type = UART_TYPE__STDIO;
                 uart->path = NULL;
 
         } else if (strncmp(val, "pty:", 4) == 0) {
@@ -961,10 +974,20 @@ int main(int argc, char *argv[])
                 host.uart[i].fd = -1;
                 host.uart[i].type = (i == 0) ? UART_TYPE__STDIO : UART_TYPE__NONE;
         }
+        host.uart_stdio = -1;
 
         if (!parse_args(argc, argv)) {
                 show_usage(argv[0]);
                 return EXIT_FAILURE;
+        }
+
+        /* simulator terminal moved to other UART (--uart <n>=stdio): UART 0 is
+         * not connected (when not selected by option) */
+        if ((host.uart_stdio > 0) && (host.uart[host.uart_stdio].type == UART_TYPE__STDIO) &&
+            (host.uart[0].type == UART_TYPE__STDIO)) {
+                host.uart[0].type = UART_TYPE__NONE;
+        } else {
+                host.uart_stdio = 0;
         }
 
         if (host.panel_socket && !host.board_script) {
@@ -1023,7 +1046,7 @@ int main(int argc, char *argv[])
                 }
         }
 
-        if (host.uart[0].type == UART_TYPE__STDIO) {
+        if (host.uart[host.uart_stdio].type == UART_TYPE__STDIO) {
                 terminal_configure();
         }
 

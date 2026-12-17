@@ -4,7 +4,8 @@
 @author  Daniel Zorychta
 
 @brief   UART low level driver (POSIX simulator). UART0 is connected to the
-         host terminal (standard input and output).
+         host terminal (standard input and output) by default, other UART by
+         the simulator option --uart <n>=stdio.
 
 @note    Copyright (C) 2026 Daniel Zorychta <daniel.zorychta@gmail.com>
 
