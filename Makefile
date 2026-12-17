@@ -536,10 +536,19 @@ MODULE_SRC_EXCLUDE = src/drivers/drvctrl.c src/drivers/drvapi.c src/drivers/drvs
 module_cflags      = $(if $(filter-out $(MODULE_SRC_EXCLUDE),$(filter src/drivers/% src/fs/%,$(1))),-D__DNX_MODULE__)
 
 ####################################################################################################
+# progress of compilation (as in CMake): "[ NN%]" is the position of the object in the list of all
+# objects. The table of positions is created at the first use (only by make that compiles objects).
+# Up-to-date objects are not compiled, so the progress jumps over them (as in CMake).
+####################################################################################################
+progress_init = $(if $(PROGRESS_TOTAL),,$(eval PROGRESS_TOTAL := $(words $(OBJECTS_ALL)))$(eval progress_n :=)\
+                $(foreach o,$(OBJECTS_ALL),$(eval progress_n += x)$(eval PROGRESS_$(o) := $(words $(progress_n)))))
+progress      = $(progress_init)$$(( $(or $(PROGRESS_$(1)),0) * 100 / $(PROGRESS_TOTAL) ))
+
+####################################################################################################
 # rule used to compile object files from c sources
 ####################################################################################################
 $(OBJ_PATH)/%.$(OBJ_EXT) : %.$(C_EXT) $(THIS_MAKEFILE)
-	@$(ECHO) "Compiling: $<"
+	@$(PRINTF) '[%3d%%] Compiling: %s\n' $(call progress,$@) "$<"
 	@$(MKDIR) $(dir $@)
 	@$(CC) $(CFLAGS) $(call module_cflags,$<) $(SEARCHPATH) $< -o $@
 
@@ -547,7 +556,7 @@ $(OBJ_PATH)/%.$(OBJ_EXT) : %.$(C_EXT) $(THIS_MAKEFILE)
 # rule used to compile object files that use host headers (POSIX simulator)
 ####################################################################################################
 $(OBJECTS_CSRC_HOST) : $(OBJ_PATH)/%.$(OBJ_EXT) : %.$(C_EXT) $(THIS_MAKEFILE)
-	@$(ECHO) "Compiling (host): $<"
+	@$(PRINTF) '[%3d%%] Compiling (host): %s\n' $(call progress,$@) "$<"
 	@$(MKDIR) $(dir $@)
 	@$(CC) $(CFLAGS_HOST) $(SEARCHPATH_HOST) $< -o $@
 
@@ -555,7 +564,7 @@ $(OBJECTS_CSRC_HOST) : $(OBJ_PATH)/%.$(OBJ_EXT) : %.$(C_EXT) $(THIS_MAKEFILE)
 # rule used to compile third party libraries for host (POSIX simulator)
 ####################################################################################################
 $(OBJECTS_CSRC_HOST_LIB) : $(OBJ_PATH)/%.$(OBJ_EXT) : %.$(C_EXT) $(THIS_MAKEFILE)
-	@$(ECHO) "Compiling (host library): $<"
+	@$(PRINTF) '[%3d%%] Compiling (host library): %s\n' $(call progress,$@) "$<"
 	@$(MKDIR) $(dir $@)
 	@$(CC) $(CFLAGS_HOST_LIB) $(SEARCHPATH_HOST) $< -o $@
 
@@ -563,7 +572,7 @@ $(OBJECTS_CSRC_HOST_LIB) : $(OBJ_PATH)/%.$(OBJ_EXT) : %.$(C_EXT) $(THIS_MAKEFILE
 # rule used to compile object files from C++ sources
 ####################################################################################################
 $(OBJ_PATH)/%.$(OBJ_EXT) : %.$(CXX_EXT) $(THIS_MAKEFILE)
-	@$(ECHO) "Compiling: $<"
+	@$(PRINTF) '[%3d%%] Compiling: %s\n' $(call progress,$@) "$<"
 	@$(MKDIR) $(dir $@)
 	@$(CXX) $(CXXFLAGS) $(call module_cflags,$<) $(SEARCHPATH) $< -o $@
 
@@ -571,7 +580,7 @@ $(OBJ_PATH)/%.$(OBJ_EXT) : %.$(CXX_EXT) $(THIS_MAKEFILE)
 # rule used to compile object files from assembler sources
 ####################################################################################################
 $(OBJ_PATH)/%.$(OBJ_EXT) : %.$(AS_EXT) $(THIS_MAKEFILE)
-	@$(ECHO) "Compiling: $<"
+	@$(PRINTF) '[%3d%%] Compiling: %s\n' $(call progress,$@) "$<"
 	@$(MKDIR) $(dir $@)
 	@$(AS) $(AFLAGS) $(SEARCHPATH) $< -o $@
 
