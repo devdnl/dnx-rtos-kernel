@@ -336,6 +336,11 @@ API_MOD_IOCTL(W5500, void *device_handle, int request, void *arg)
                 hdl->tx_timeout_ms = *cast(const u32_t *, arg);
                 break;
 
+        case IOCTL_ETHIF__SET_MULTICAST:
+                /* MACRAW socket with MAC filter receives multicast frames (MMB bit not set) */
+                err = arg ? ESUCC : EINVAL;
+                break;
+
         case IOCTL_ETHIF__GET_STATUS:
                 err = eth_status(hdl, arg);
                 break;

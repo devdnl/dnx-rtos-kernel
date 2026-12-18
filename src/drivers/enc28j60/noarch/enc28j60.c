@@ -796,6 +796,15 @@ API_MOD_IOCTL(ENC28J60, void *device_handle, int request, void *arg)
                 }
                 break;
 
+        case IOCTL_ETHIF__SET_MULTICAST:
+                if (arg) {
+                        err = *cast(const bool *, arg) ? enc28j60_set_register_bit(hdl, ERXFCON, ERXFCON_MCEN)
+                                                       : enc28j60_clear_register_bit(hdl, ERXFCON, ERXFCON_MCEN);
+                } else {
+                        err = EINVAL;
+                }
+                break;
+
         case IOCTL_ETHIF__START:
                 err = eth_start(hdl);
                 break;

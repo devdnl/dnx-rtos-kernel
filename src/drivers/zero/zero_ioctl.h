@@ -26,14 +26,16 @@ Brief   Zero data device
 @defgroup drv-zero ZERO Driver
 
 \section drv-zero-desc Description
-Driver output zeros.
+Driver output zeros (/dev/zero) or works as null device (/dev/null, major
+@ref ZERO_MAJOR_NULL): read returns end of file. Written data are dropped.
 
 \section drv-zero-sup-arch Supported architectures
 \li noarch
 
 \section drv-zero-ddesc Details
 \subsection drv-zero-ddesc-num Meaning of major and minor numbers
-Major number selects device.
+Major number selects device: @ref ZERO_MAJOR_NULL (1) is the null device, other
+majors are zero devices.
 
 \subsubsection drv-zero-ddesc-numres Numeration restrictions
 Minor number is not used and should be set to 0.
@@ -42,10 +44,10 @@ Minor number is not used and should be set to 0.
 To initialize driver the following code can be used:
 
 @code
-driver_init("ZERO", 0, 0, "/dev/ZERO0-0", NULL);
+driver_init("ZERO", 0, 0, "/dev/zero", NULL);
 @endcode
 @code
-driver_init("ZERO", 0, 1, "/dev/ZERO0-1", NULL);
+driver_init("ZERO", 1, 0, "/dev/null", NULL);
 @endcode
 
 \subsection drv-zero-ddesc-release Driver release
@@ -54,17 +56,17 @@ To release driver the following code can be used:
 driver_release("ZERO", 0, 0);
 @endcode
 @code
-driver_release("ZERO", 0, 1);
+driver_release("ZERO", 1, 0);
 @endcode
 
 \subsection drv-zero-ddesc-cfg Driver configuration
 No driver configuration.
 
 \subsection drv-zero-ddesc-write Data write
-Write operation is not supported.
+Written data are dropped (write always succeeds).
 
 \subsection drv-zero-ddesc-read Data read
-The same as regular file.
+Zero device returns zeros, null device returns end of file (0 bytes).
 
 @{
 */
@@ -84,6 +86,8 @@ extern "C" {
 /*==============================================================================
   Exported macros
 ==============================================================================*/
+/** Major number of null device (/dev/null). */
+#define ZERO_MAJOR_NULL 1
 
 /*==============================================================================
   Exported object types

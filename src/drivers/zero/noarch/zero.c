@@ -42,6 +42,8 @@ Brief   Zero data device
 /*==============================================================================
   Local object
 ==============================================================================*/
+/* handle of null device (major 1): read returns end of file */
+static const u8_t NULL_DEVICE = 1;
 
 /*==============================================================================
   Exported object
@@ -64,11 +66,12 @@ Brief   Zero data device
 //==============================================================================
 API_MOD_INIT(ZERO, void **device_handle, u8_t major, u8_t minor, const char *config)
 {
-        UNUSED_ARG3(major, device_handle, config);
+        UNUSED_ARG1(config);
 
         int err = EFAULT;
 
         if (minor == 0) {
+                *device_handle = (major == ZERO_MAJOR_NULL) ? cast(void *, &NULL_DEVICE) : NULL;
                 err = ESUCC;
         }
 
@@ -165,10 +168,14 @@ API_MOD_WRITE(ZERO, void *device_handle, const u8_t *src, size_t count, fpos_t *
 //==============================================================================
 API_MOD_READ(ZERO, void *device_handle, u8_t *dst, size_t count, fpos_t *fpos, size_t *rdcnt, struct vfs_fattr fattr)
 {
-        UNUSED_ARG3(device_handle, fpos, fattr);
+        UNUSED_ARG2(fpos, fattr);
 
-        memset(dst, 0, count);
-        *rdcnt = count;
+        if (device_handle == &NULL_DEVICE) {
+                *rdcnt = 0;
+        } else {
+                memset(dst, 0, count);
+                *rdcnt = count;
+        }
 
         return ESUCC;
 }

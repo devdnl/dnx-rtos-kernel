@@ -70,6 +70,8 @@ Brief    Network management.
 #define PROXY_socket_shutdown(_family)          PROXY_FUNCTION(_family, socket_shutdown)
 #define PROXY_socket_getaddress(_family)        PROXY_FUNCTION(_family, socket_getaddress)
 #define PROXY_socket_getpeercred(_family)       PROXY_FUNCTION(_family, socket_getpeercred)
+#define PROXY_socket_setopt(_family)            PROXY_FUNCTION(_family, socket_setopt)
+#define PROXY_socket_getopt(_family)            PROXY_FUNCTION(_family, socket_getopt)
 #define PROXY_hton_u16(_family)                 PROXY_FUNCTION_U16(_family, hton_u16)
 #define PROXY_hton_u32(_family)                 PROXY_FUNCTION_U32(_family, hton_u32)
 #define PROXY_hton_u64(_family)                 PROXY_FUNCTION_U64(_family, hton_u64)
@@ -103,6 +105,7 @@ struct ksocket {
         struct netname *net; //!< network interface
         void *ctx;           //!< stack socket object
         u16_t ops;           //!< number of operations in progress
+        u8_t type;           //!< socket type (NETM_socket_type_t)
         bool closing;        //!< socket is being destroyed
 };
 
@@ -725,6 +728,8 @@ int _net_socket_create(const char *netname, NETM_socket_type_t type, u8_t protoc
 
                                 if (err) {
                                         socket_free(socket);
+                                } else {
+                                        (*socket)->type = type;
                                 }
                         }
 
@@ -939,6 +944,7 @@ int _net_socket_accept(ksocket_t *socket, ksocket_t **new_socket)
                         if (err) {
                                 socket_free(new_socket);
                         } else {
+                                (*new_socket)->type = socket->type;
                                 net_ref(socket->net);
                         }
                 }
@@ -1128,7 +1134,7 @@ int _net_socket_sendto(ksocket_t *socket, const void *buf, size_t len, NETM_flag
  * @return One of @ref errno value.
  */
 //==============================================================================
-int _net_socket_set_recv_timeout(ksocket_t *socket, uint32_t timeout)
+static int _net_socket_set_recv_timeout(ksocket_t *socket, uint32_t timeout)
 {
         PROXY_TABLE = {
 #if __ENABLE_TCPIP_STACK__ > 0
@@ -1166,7 +1172,7 @@ int _net_socket_set_recv_timeout(ksocket_t *socket, uint32_t timeout)
  * @return One of @ref errno value.
  */
 //==============================================================================
-int _net_socket_set_send_timeout(ksocket_t *socket, uint32_t timeout)
+static int _net_socket_set_send_timeout(ksocket_t *socket, uint32_t timeout)
 {
         PROXY_TABLE = {
 #if __ENABLE_TCPIP_STACK__ > 0
@@ -1204,7 +1210,7 @@ int _net_socket_set_send_timeout(ksocket_t *socket, uint32_t timeout)
  * @return One of @ref errno value.
  */
 //==============================================================================
-int _net_socket_get_recv_timeout(ksocket_t *socket, uint32_t *timeout)
+static int _net_socket_get_recv_timeout(ksocket_t *socket, uint32_t *timeout)
 {
         PROXY_TABLE = {
 #if __ENABLE_TCPIP_STACK__ > 0
@@ -1242,7 +1248,7 @@ int _net_socket_get_recv_timeout(ksocket_t *socket, uint32_t *timeout)
  * @return One of @ref errno value.
  */
 //==============================================================================
-int _net_socket_get_send_timeout(ksocket_t *socket, uint32_t *timeout)
+static int _net_socket_get_send_timeout(ksocket_t *socket, uint32_t *timeout)
 {
         PROXY_TABLE = {
 #if __ENABLE_TCPIP_STACK__ > 0
@@ -1267,6 +1273,145 @@ int _net_socket_get_send_timeout(ksocket_t *socket, uint32_t *timeout)
                         err = call_proxy_function(socket->family, ctx, socket->ctx, timeout);
                         socket_op_end(socket, socket->tx_mutex);
                 }
+        }
+
+        return err;
+}
+
+//==============================================================================
+/**
+ * @brief Function converts timeout of socket option to milliseconds.
+ * @param tv            timeout (0: no limit, shorter than 1 ms: no waiting)
+ * @return Timeout in milliseconds.
+ */
+//==============================================================================
+static uint32_t timeval_to_ms(const struct timeval *tv)
+{
+        if ((tv->tv_sec == 0) && (tv->tv_usec == 0)) {
+                return _WAIT_FOREVER_MS;
+        }
+
+        u64_t ms = (u64_t)tv->tv_sec * 1000 + (u64_t)tv->tv_usec / 1000;
+
+        return (ms >= _WAIT_FOREVER_MS) ? _WAIT_FOREVER_MS : (uint32_t)ms;
+}
+
+//==============================================================================
+/**
+ * @brief Function set socket option. Options of level NETM_SOL_SOCKET common
+ *        for all families (timeouts, type) are handled here, other options
+ *        by the family of socket.
+ * @param socket        socket
+ * @param level         option level (NETM_SOL_SOCKET, NETM_IPPROTO_*)
+ * @param optname       option name
+ * @param optval        option value
+ * @param optlen        size of value
+ * @return One of @ref errno value (ENOPROTOOPT: option not supported).
+ */
+//==============================================================================
+int _net_socket_setopt(ksocket_t *socket, int level, int optname, const void *optval, size_t optlen)
+{
+        PROXY_TABLE = {
+#if __ENABLE_TCPIP_STACK__ > 0
+                PROXY_socket_setopt(INET),
+#endif
+        };
+
+        if (!is_socket_valid(socket) || !optval) {
+                return EINVAL;
+        }
+
+        if ((level == NETM_SOL_SOCKET) && ((optname == NETM_SO_RCVTIMEO) || (optname == NETM_SO_SNDTIMEO))) {
+                if (optlen < sizeof(struct timeval)) {
+                        return EINVAL;
+                }
+
+                uint32_t ms = timeval_to_ms(optval);
+                return (optname == NETM_SO_RCVTIMEO) ? _net_socket_set_recv_timeout(socket, ms)
+                                                     : _net_socket_set_send_timeout(socket, ms);
+        }
+
+        if ((level == NETM_SOL_SOCKET) && ((optname == NETM_SO_TYPE) || (optname == NETM_SO_ERROR))) {
+                return EINVAL; // read only
+        }
+
+        int err = ENOPROTOOPT;
+
+        if (proxy[socket->family] && ((err = socket_op_begin(socket, socket->tx_mutex)) == 0)) {
+                err = proxy[socket->family](socket->net->stack_ctx, socket->ctx, level, optname, optval, optlen);
+                socket_op_end(socket, socket->tx_mutex);
+        }
+
+        return err;
+}
+
+//==============================================================================
+/**
+ * @brief Function get socket option.
+ * @param socket        socket
+ * @param level         option level (NETM_SOL_SOCKET, NETM_IPPROTO_*)
+ * @param optname       option name
+ * @param optval        option value (destination)
+ * @param optlen        [in] size of buffer, [out] size of value
+ * @return One of @ref errno value (ENOPROTOOPT: option not supported).
+ */
+//==============================================================================
+int _net_socket_getopt(ksocket_t *socket, int level, int optname, void *optval, size_t *optlen)
+{
+        PROXY_TABLE = {
+#if __ENABLE_TCPIP_STACK__ > 0
+                PROXY_socket_getopt(INET),
+#endif
+        };
+
+        if (!is_socket_valid(socket) || !optval || !optlen) {
+                return EINVAL;
+        }
+
+        if ((level == NETM_SOL_SOCKET) && ((optname == NETM_SO_RCVTIMEO) || (optname == NETM_SO_SNDTIMEO))) {
+                if (*optlen < sizeof(struct timeval)) {
+                        return EINVAL;
+                }
+
+                uint32_t ms = 0;
+                int err = (optname == NETM_SO_RCVTIMEO) ? _net_socket_get_recv_timeout(socket, &ms)
+                                                        : _net_socket_get_send_timeout(socket, &ms);
+                if (!err) {
+                        struct timeval *tv = optval;
+                        if (ms >= _WAIT_FOREVER_MS) {
+                                tv->tv_sec = 0;
+                                tv->tv_usec = 0;
+                        } else if (ms == 0) {
+                                tv->tv_sec = 0;
+                                tv->tv_usec = 1; // no waiting
+                        } else {
+                                tv->tv_sec = ms / 1000;
+                                tv->tv_usec = (ms % 1000) * 1000;
+                        }
+                        *optlen = sizeof(struct timeval);
+                }
+                return err;
+        }
+
+        if ((level == NETM_SOL_SOCKET) && (optname == NETM_SO_TYPE)) {
+                if (*optlen < sizeof(int)) {
+                        return EINVAL;
+                }
+                static const int TYPE[NETM_SOCKET_TYPE_COUNT] = {
+                        [NETM_SOCKET_TYPE__STREAM] = 1,
+                        [NETM_SOCKET_TYPE__DATAGRAM] = 2,
+                        [NETM_SOCKET_TYPE__RAW] = 3,
+                };
+                *cast(int *, optval) = (socket->type < NETM_SOCKET_TYPE_COUNT) ? TYPE[socket->type] : 0;
+                *optlen = sizeof(int);
+                return ESUCC;
+        }
+
+        int err = ENOPROTOOPT;
+
+        if (proxy[socket->family] && ((err = socket_op_begin(socket, socket->tx_mutex)) == 0)) {
+                err = proxy[socket->family](socket->net->stack_ctx, socket->ctx, level, optname, optval, optlen);
+                socket_op_end(socket, socket->tx_mutex);
         }
 
         return err;

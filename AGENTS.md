@@ -59,7 +59,18 @@ edit the version in source files.
   (`S_IFSOCK`, created by `_vfs_mkfifo()`, only ramfs supports special files;
   connect/sendto check type and write permission) or abstract names (address
   starts with `'\0'`, stored as `"@<name>"`); peer credentials are stored by
-  connect/listen and exchanged by accept.
+  connect/listen and exchanged by accept. Socket options
+  (`_net_socket_setopt()`/`_net_socket_getopt()`, syscalls `NETSETOPT`/
+  `NETGETOPT`, constants `NETM_SOL_*`/`NETM_SO_*`/... with Linux values in
+  `netm.h`): netm handles `SO_RCVTIMEO`/`SO_SNDTIMEO` (family timeout
+  functions) and `SO_TYPE`, other options go to `<FAMILY>_socket_setopt()`/
+  `getopt()` (INET only, other families: `ENOPROTOOPT`). INET: multicast
+  groups of `IP_ADD_MEMBERSHIP` (max `INET_MCAST_GROUPS`, left at destroy),
+  `SO_RCVBUF` (`LWIP_SO_RCVBUF`, UDP), TCP options; `igmp_mac_filter` of
+  `inet.c` asks the interface driver to pass multicast frames
+  (`IOCTL_ETHIF__SET_MULTICAST` of `class/ethif.h`: eth stm32fx/stm32h7,
+  enc28j60; posix and w5500 pass them always) while any group except
+  224.0.0.1 is joined.
 - `src/mm/` — heap, memory manager, shared memory.
 - `src/lib/`, `src/include/lib/` — kernel-internal libraries (printf family,
   llist, crc32, stropt, …). These are not the user-space libc.

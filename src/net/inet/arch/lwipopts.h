@@ -1797,7 +1797,7 @@
 /**
  * LWIP_SO_RCVBUF==1: Enable SO_RCVBUF processing.
  */
-#define LWIP_SO_RCVBUF                  0
+#define LWIP_SO_RCVBUF 1
 
 /**
  * LWIP_SO_LINGER==1: Enable SO_LINGER processing.

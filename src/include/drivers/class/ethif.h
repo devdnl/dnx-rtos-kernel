@@ -98,6 +98,16 @@ extern "C" {
  */
 #define IOCTL_ETHIF__SET_TX_TIMEOUT _IOW(ETHIF, 0x87, const u32_t *)
 
+/**
+ * @brief  Receive all multicast frames (true) or only frames of own address
+ *         and broadcast (false, default of drivers). Used by the network
+ *         stack when a multicast group is joined (IGMP, e.g. mDNS).
+ * @param  [WR] const bool* pass all multicast frames.
+ * @return On success 0 is returned, otherwise -1 and @ref errno code is set
+ *         (driver does not support multicast filter: EBADRQC).
+ */
+#define IOCTL_ETHIF__SET_MULTICAST _IOW(ETHIF, 0x88, const bool *)
+
 /*==============================================================================
   Exported object types
 ==============================================================================*/

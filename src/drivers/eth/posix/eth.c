@@ -330,6 +330,11 @@ API_MOD_IOCTL(ETH, void *device_handle, int request, void *arg)
                 }
                 break;
 
+        case IOCTL_ETHIF__SET_MULTICAST:
+                /* software MAC filter always passes multicast frames */
+                err = arg ? ESUCC : EINVAL;
+                break;
+
         case IOCTL_ETHIF__START:
                 err = eth_start(hdl);
                 break;

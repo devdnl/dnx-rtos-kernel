@@ -92,8 +92,9 @@ extern "C" {
 #define EPIPE        44 //!< Broken pipe
 #define ENOTCONN     45 //!< Socket is not connected (POSIX.1)
 #define EXDEV        46 //!< Cross-device link
+#define ENOPROTOOPT  47 //!< Protocol not available (socket option)
 #ifndef DOXYGEN
-#define _ENUMBER 47 //!< total supported errors
+#define _ENUMBER 48 //!< total supported errors
 #endif
 #define __ELASTERROR 2000 /* Users can add values starting here */
 

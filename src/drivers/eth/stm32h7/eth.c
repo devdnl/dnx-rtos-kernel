@@ -436,6 +436,17 @@ API_MOD_IOCTL(ETH, void *device_handle, int request, void *arg)
                 }
                 break;
 
+        case IOCTL_ETHIF__SET_MULTICAST:
+                if (arg) {
+                        ETH_MACFilterConfigTypeDef filter;
+                        HAL_ETH_GetMACFilterConfig(&hdl->eth, &filter);
+                        filter.PassAllMulticast = *cast(const bool *, arg) ? ENABLE : DISABLE;
+                        err = (HAL_ETH_SetMACFilterConfig(&hdl->eth, &filter) == HAL_OK) ? ESUCC : EIO;
+                } else {
+                        err = EINVAL;
+                }
+                break;
+
         case IOCTL_ETHIF__START:
                 err = eth_start(hdl);
                 break;

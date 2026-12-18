@@ -67,6 +67,7 @@ typedef struct {
         bool configured;
         bool thread_run;
         bool netif_added;
+        u16_t mcast_groups; //!< joined multicast groups (multicast frames passed by interface)
         u8_t frame[1524];
 } inet_t;
 

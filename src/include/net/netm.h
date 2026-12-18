@@ -282,6 +282,26 @@ typedef void NETM_generic_status_t;
 /** Socket object definition. Protected object fields. */
 typedef struct ksocket ksocket_t;
 
+/*
+ * Socket options (_net_socket_setopt(), _net_socket_getopt()): levels and names
+ * have the same values as in Linux (libc: dnx/net.h).
+ */
+#define NETM_SOL_SOCKET         1  //!< level: socket (all families)
+#define NETM_IPPROTO_IP         0  //!< level: IPv4 (INET)
+#define NETM_IPPROTO_TCP        6  //!< level: TCP (INET)
+#define NETM_SO_TYPE            3  //!< [get] int: SOCK_STREAM 1, SOCK_DGRAM 2, SOCK_RAW 3
+#define NETM_SO_ERROR           4  //!< [get] int: pending error (cleared by read)
+#define NETM_SO_RCVBUF          8  //!< int: receive buffer [B]
+#define NETM_SO_KEEPALIVE       9  //!< int: TCP keep alive
+#define NETM_SO_RCVTIMEO        20 //!< struct timeval: receive timeout
+#define NETM_SO_SNDTIMEO        21 //!< struct timeval: send timeout
+#define NETM_IP_ADD_MEMBERSHIP  35 //!< [set] NETM_INET_mreq_t: join multicast group
+#define NETM_IP_DROP_MEMBERSHIP 36 //!< [set] NETM_INET_mreq_t: leave multicast group
+#define NETM_TCP_NODELAY        1  //!< int: Nagle algorithm disabled
+#define NETM_TCP_KEEPIDLE       4  //!< int: idle time before keep alive probes [s]
+#define NETM_TCP_KEEPINTVL      5  //!< int: interval of keep alive probes [s]
+#define NETM_TCP_KEEPCNT        6  //!< int: number of keep alive probes
+
 /*------------------------------------------------------------------------------
   INET NETWORK FAMILY
 ------------------------------------------------------------------------------*/
@@ -293,6 +313,12 @@ typedef struct {
         NETM_INET_IPv4_t addr; /*!< IPv4 address.*/
         u16_t port;            /*!< Port.*/
 } NETM_INET_sockaddr_t;
+
+/** INET multicast group request (IP_ADD_MEMBERSHIP, IP_DROP_MEMBERSHIP). */
+typedef struct {
+        NETM_INET_IPv4_t imr_multiaddr; /*!< Multicast group address.*/
+        NETM_INET_IPv4_t imr_interface; /*!< Address of interface, 0: any.*/
+} NETM_INET_mreq_t;
 
 /** INET network state. */
 typedef enum {
@@ -461,10 +487,8 @@ extern int _net_socket_recvfrom(ksocket_t *, void *, size_t, NETM_flags_t, NETM_
 extern int _net_socket_send(ksocket_t *, const void *, size_t, NETM_flags_t, size_t *);
 extern int _net_socket_sendto(ksocket_t *, const void *, size_t, NETM_flags_t, const NETM_generic_sockaddr_t *, size_t,
         size_t *);
-extern int _net_socket_set_recv_timeout(ksocket_t *, uint32_t);
-extern int _net_socket_set_send_timeout(ksocket_t *, uint32_t);
-extern int _net_socket_get_recv_timeout(ksocket_t *, uint32_t *);
-extern int _net_socket_get_send_timeout(ksocket_t *, uint32_t *);
+extern int _net_socket_setopt(ksocket_t *, int, int, const void *, size_t);
+extern int _net_socket_getopt(ksocket_t *, int, int, void *, size_t *);
 extern int _net_socket_connect(ksocket_t *, const NETM_generic_sockaddr_t *, size_t);
 extern int _net_socket_disconnect(ksocket_t *);
 extern int _net_socket_shutdown(ksocket_t *, NETM_shut_t);

@@ -48,6 +48,9 @@ extern "C" {
   Exported macros
 ==============================================================================*/
 
+/** Number of multicast groups of one socket (IP_ADD_MEMBERSHIP). */
+#define INET_MCAST_GROUPS 4
+
 /*==============================================================================
   Exported object types
 ==============================================================================*/
@@ -63,6 +66,7 @@ typedef struct {
         uint8_t tx_active;          //!< number of threads in other lwIP calls
         bool closing;               //!< socket is being destroyed
         bool rd_shut;               //!< receive direction is shut down
+        uint32_t mcast_group[INET_MCAST_GROUPS]; //!< joined multicast groups (lwIP order), 0: free
 } INET_socket_t;
 
 /*==============================================================================
@@ -93,6 +97,8 @@ extern int INET_socket_sendto(void *, INET_socket_t *, const void *, size_t, NET
         size_t, size_t *);
 extern int INET_gethostbyname(void *, const char *, NETM_INET_sockaddr_t *, size_t);
 extern int INET_socket_set_recv_timeout(void *, INET_socket_t *, uint32_t);
+extern int INET_socket_setopt(void *, INET_socket_t *, int, int, const void *, size_t);
+extern int INET_socket_getopt(void *, INET_socket_t *, int, int, void *, size_t *);
 extern int INET_socket_set_send_timeout(void *, INET_socket_t *, uint32_t);
 extern int INET_socket_get_recv_timeout(void *, INET_socket_t *, uint32_t *);
 extern int INET_socket_get_send_timeout(void *, INET_socket_t *, uint32_t *);

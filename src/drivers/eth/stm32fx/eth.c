@@ -443,6 +443,19 @@ API_MOD_IOCTL(ETH, void *device_handle, int request, void *arg)
                 }
                 break;
 
+        case IOCTL_ETHIF__SET_MULTICAST:
+                if (arg) {
+                        if (*cast(const bool *, arg)) {
+                                SET_BIT(hdl->eth.Instance->MACFFR, ETH_MACFFR_PAM);
+                        } else {
+                                CLEAR_BIT(hdl->eth.Instance->MACFFR, ETH_MACFFR_PAM);
+                        }
+                        err = ESUCC;
+                } else {
+                        err = EINVAL;
+                }
+                break;
+
         case IOCTL_ETHIF__START:
                 err = eth_start(hdl);
                 break;

@@ -183,8 +183,8 @@ typedef enum {
         SYSCALL_NETACCEPT,              // int errno (int *fd, int *new_fd)
         SYSCALL_NETRECV,                // int errno (int *fd, void *buf, size_t *len, NET_flags_t *flags, size_t *rcved)
         SYSCALL_NETSEND,                // int errno (int *fd, const void *buf,size_t *len, NET_flags_t *flags, size_t *sent)
-        SYSCALL_NETSETRECVTIMEOUT,      // int errno (int *fd, uint32_t *timeout)
-        SYSCALL_NETSETSENDTIMEOUT,      // int errno (int *fd, uint32_t *timeout)
+        SYSCALL_NETSETOPT,              // int errno (int *fd, int *level, int *optname, const void *optval, size_t *optlen)
+        SYSCALL_NETGETOPT,              // int errno (int *fd, int *level, int *optname, void *optval, size_t *optlen)
         SYSCALL_NETCONNECT,             // int errno (int *fd, const NET_generic_sockaddr_t *addr, size_t *addr_size)
         SYSCALL_NETDISCONNECT,          // int errno (int *fd)
         SYSCALL_NETSHUTDOWN,            // int errno (int *fd, NET_shut_t *how)
@@ -323,8 +323,8 @@ static int syscall_netaccept(syscallrq_t *rq);
 static int syscall_netrecv(syscallrq_t *rq);
 static int syscall_netsend(syscallrq_t *rq);
 static int syscall_netgethostbyname(syscallrq_t *rq);
-static int syscall_netsetrecvtimeout(syscallrq_t *rq);
-static int syscall_netsetsendtimeout(syscallrq_t *rq);
+static int syscall_netsetopt(syscallrq_t *rq);
+static int syscall_netgetopt(syscallrq_t *rq);
 static int syscall_netconnect(syscallrq_t *rq);
 static int syscall_netdisconnect(syscallrq_t *rq);
 static int syscall_netshutdown(syscallrq_t *rq);
@@ -471,8 +471,8 @@ static const syscallfunc_t syscalltab[] = {
         [SYSCALL_NETRECV] = syscall_netrecv,
         [SYSCALL_NETSEND] = syscall_netsend,
         [SYSCALL_NETGETHOSTBYNAME] = syscall_netgethostbyname,
-        [SYSCALL_NETSETRECVTIMEOUT] = syscall_netsetrecvtimeout,
-        [SYSCALL_NETSETSENDTIMEOUT] = syscall_netsetsendtimeout,
+        [SYSCALL_NETSETOPT] = syscall_netsetopt,
+        [SYSCALL_NETGETOPT] = syscall_netgetopt,
         [SYSCALL_NETCONNECT] = syscall_netconnect,
         [SYSCALL_NETDISCONNECT] = syscall_netdisconnect,
         [SYSCALL_NETSHUTDOWN] = syscall_netshutdown,
@@ -2694,23 +2694,26 @@ static int syscall_netgethostbyname(syscallrq_t *rq)
 
 //==============================================================================
 /**
- * @brief  This syscall set receive timeout of socket.
+ * @brief  This syscall sets option of socket (setsockopt()).
  *
  * @param  rq                   syscall request
  *
  * @return One of errno value.
  */
 //==============================================================================
-static int syscall_netsetrecvtimeout(syscallrq_t *rq)
+static int syscall_netsetopt(syscallrq_t *rq)
 {
 #if _ENABLE_NETWORK_ == _YES_
         GETARG(int *, fd);
-        GETARG(uint32_t *, timeout);
+        GETARG(int *, level);
+        GETARG(int *, optname);
+        GETARG(const void *, optval);
+        GETARG(size_t *, optlen);
 
         res_header_t *res;
         int err = _process_descriptor_get_resource(GETPROCESS(), *fd, RES_TYPE_SOCKET, &res);
         if (!err) {
-                err = _net_socket_set_recv_timeout(res->self, *timeout);
+                err = _net_socket_setopt(res->self, *level, *optname, optval, *optlen);
         }
 
         return err;
@@ -2722,23 +2725,26 @@ static int syscall_netsetrecvtimeout(syscallrq_t *rq)
 
 //==============================================================================
 /**
- * @brief  This syscall set send timeout of socket.
+ * @brief  This syscall gets option of socket (getsockopt()).
  *
  * @param  rq                   syscall request
  *
  * @return One of errno value.
  */
 //==============================================================================
-static int syscall_netsetsendtimeout(syscallrq_t *rq)
+static int syscall_netgetopt(syscallrq_t *rq)
 {
 #if _ENABLE_NETWORK_ == _YES_
         GETARG(int *, fd);
-        GETARG(uint32_t *, timeout);
+        GETARG(int *, level);
+        GETARG(int *, optname);
+        GETARG(void *, optval);
+        GETARG(size_t *, optlen);
 
         res_header_t *res;
         int err = _process_descriptor_get_resource(GETPROCESS(), *fd, RES_TYPE_SOCKET, &res);
         if (!err) {
-                err = _net_socket_set_send_timeout(res->self, *timeout);
+                err = _net_socket_getopt(res->self, *level, *optname, optval, optlen);
         }
 
         return err;

@@ -30,6 +30,7 @@ Brief    Network management.
 #include "cpuctl.h"
 #include "kernel/process.h"
 #include "inet_types.h"
+#include "drivers/ioctl_requests.h"
 #include "lwip/api.h"
 #include "lwip/dhcp.h"
 #include "lwip/ip_addr.h"
@@ -84,6 +85,9 @@ static dhcp_state_enum_t DHCP_get_state(inet_t *inet);
 static int DHCP_start_client(inet_t *inet);
 #endif
 static err_t netif_configure(struct netif *netif);
+#if LWIP_IGMP
+static err_t igmp_mac_filter(struct netif *netif, const ip4_addr_t *group, enum netif_mac_filter_action action);
+#endif
 static int load_dns_file(inet_t *inet);
 static int apply_static_IP_configuration(inet_t *inet, const ip_addr_t *ip_address, const ip_addr_t *net_mask,
         const ip_addr_t *gateway);
@@ -551,9 +555,56 @@ static err_t netif_configure(struct netif *netif)
         netif->mtu = ETH_MTU;
         netif->hwaddr_len = ETHARP_HWADDR_LEN;
         netif->flags = NETIF_FLAG_ETHERNET | NETIF_FLAG_BROADCAST | NETIF_FLAG_ETHARP | NETIF_FLAG_IGMP;
+#if LWIP_IGMP
+        netif_set_igmp_mac_filter(netif, igmp_mac_filter);
+#endif
 
         return ERR_OK;
 }
+
+#if LWIP_IGMP
+//==============================================================================
+/**
+ * @brief  Function enables reception of multicast frames by interface driver
+ *         when the first group is joined (all-systems group 224.0.0.1 is not
+ *         counted) and disables it when the last group is left.
+ *
+ * @param  netif        network interface
+ * @param  group        multicast group
+ * @param  action       add or delete filter
+ *
+ * @return ERR_OK.
+ *
+ * @note   Called by lwIP core (IGMP).
+ */
+//==============================================================================
+static err_t igmp_mac_filter(struct netif *netif, const ip4_addr_t *group, enum netif_mac_filter_action action)
+{
+        inet_t *inet = cast(inet_t *, cast(u8_t *, netif) - offsetof(inet_t, netif));
+
+        if (ip4_addr_get_u32(group) == PP_HTONL(0xE0000001UL)) { // 224.0.0.1
+                return ERR_OK;
+        }
+
+        bool change = false;
+
+        if (action == NETIF_ADD_MAC_FILTER) {
+                change = (inet->mcast_groups++ == 0);
+        } else if (inet->mcast_groups > 0) {
+                change = (--inet->mcast_groups == 0);
+        }
+
+        if (change and inet->if_file) {
+                bool enable = (inet->mcast_groups > 0);
+                int err = sys_ioctl(inet->if_file, IOCTL_ETHIF__SET_MULTICAST, &enable);
+                if (err and (err != EBADRQC)) {
+                        printk("INET: multicast filter of interface: error %d", err);
+                }
+        }
+
+        return ERR_OK;
+}
+#endif
 
 //==============================================================================
 /**
@@ -1163,6 +1214,17 @@ int INET_socket_destroy(void *ctx, INET_socket_t *inet_sock)
         sock_wait_idle(inet_sock, true);
 
         if (inet_sock->netconn) {
+#if LWIP_IGMP
+                /* groups are not left by lwIP when connection is deleted */
+                for (size_t i = 0; i < INET_MCAST_GROUPS; i++) {
+                        if (inet_sock->mcast_group[i]) {
+                                ip_addr_t group;
+                                ip_addr_set_ip4_u32(&group, inet_sock->mcast_group[i]);
+                                netconn_join_leave_group(inet_sock->netconn, &group, IP_ADDR_ANY, NETCONN_LEAVE);
+                                inet_sock->mcast_group[i] = 0;
+                        }
+                }
+#endif
                 core_lock();
                 netconn_set_callback_arg(inet_sock->netconn, NULL);
                 core_unlock();
@@ -1708,6 +1770,251 @@ int INET_gethostbyname(void *ctx, const char *name, NETM_INET_sockaddr_t *sock_a
                 if (!err) {
                         create_addr(&sock_addr->addr, &lwip_addr);
                 }
+        }
+
+        return err;
+}
+
+//==============================================================================
+/**
+ * @brief  Function joins or leaves multicast group (IP_ADD_MEMBERSHIP,
+ *         IP_DROP_MEMBERSHIP).
+ * @param  inet_sock    socket (UDP)
+ * @param  mreq         group and interface address
+ * @param  join         join (true) or leave group
+ * @return One of @ref errno value.
+ */
+//==============================================================================
+static int socket_membership(INET_socket_t *inet_sock, const NETM_INET_mreq_t *mreq, bool join)
+{
+#if LWIP_IGMP
+        if (NETCONNTYPE_GROUP(netconn_type(inet_sock->netconn)) != NETCONN_UDP) {
+                return EINVAL;
+        }
+
+        ip_addr_t group, iface;
+        create_lwIP_addr(&group, &mreq->imr_multiaddr);
+        create_lwIP_addr(&iface, &mreq->imr_interface);
+
+        if (!ip_addr_ismulticast(&group)) {
+                return EINVAL;
+        }
+
+        u32_t g = ip_2_ip4(&group)->addr;
+        int slot = -1;
+
+        for (int i = 0; i < INET_MCAST_GROUPS; i++) {
+                if (inet_sock->mcast_group[i] == g) {
+                        slot = i;
+                        break;
+                } else if (join && (slot < 0) && (inet_sock->mcast_group[i] == 0)) {
+                        slot = i;
+                }
+        }
+
+        if (join) {
+                if ((slot >= 0) && (inet_sock->mcast_group[slot] == g)) {
+                        return EADDRINUSE; // already joined
+                } else if (slot < 0) {
+                        return ENOSPC; // too many groups
+                }
+        } else if ((slot < 0) || (inet_sock->mcast_group[slot] != g)) {
+                return ENOENT; // group not joined
+        }
+
+        if (!sock_op_begin(inet_sock, false)) {
+                return ECONNABORTED;
+        }
+
+        int err = err_to_errno(netconn_join_leave_group(inet_sock->netconn, &group,
+                ip_addr_isany(&iface) ? IP_ADDR_ANY : &iface, join ? NETCONN_JOIN : NETCONN_LEAVE));
+
+        sock_op_end(inet_sock, false);
+
+        if (!err) {
+                inet_sock->mcast_group[slot] = join ? g : 0;
+        }
+
+        return err;
+#else
+        UNUSED_ARG3(inet_sock, mreq, join);
+        return ENOPROTOOPT;
+#endif
+}
+
+//==============================================================================
+/**
+ * @brief  Function sets socket option of INET family.
+ * @param  ctx          stack context
+ * @param  inet_sock    socket
+ * @param  level        option level
+ * @param  optname      option name
+ * @param  optval       option value
+ * @param  optlen       size of value
+ * @return One of @ref errno value (ENOPROTOOPT: option not supported).
+ */
+//==============================================================================
+int INET_socket_setopt(void *ctx, INET_socket_t *inet_sock, int level, int optname, const void *optval, size_t optlen)
+{
+        UNUSED_ARG1(ctx);
+
+        bool tcp = (NETCONNTYPE_GROUP(netconn_type(inet_sock->netconn)) == NETCONN_TCP);
+
+        if ((level == NETM_IPPROTO_IP) &&
+                ((optname == NETM_IP_ADD_MEMBERSHIP) || (optname == NETM_IP_DROP_MEMBERSHIP))) {
+                if (optlen < sizeof(NETM_INET_mreq_t)) {
+                        return EINVAL;
+                }
+                return socket_membership(inet_sock, optval, optname == NETM_IP_ADD_MEMBERSHIP);
+        }
+
+        if (optlen < sizeof(int)) {
+                return EINVAL;
+        }
+
+        int val = *cast(const int *, optval);
+        int err = ENOPROTOOPT;
+
+        if ((level == NETM_SOL_SOCKET) && (optname == NETM_SO_RCVBUF)) {
+#if LWIP_SO_RCVBUF
+                if (tcp) {
+                        return ENOTSUP; // window of TCP is fixed (TCP_WND)
+                }
+                if (val <= 0) {
+                        return EINVAL;
+                }
+                netconn_set_recvbufsize(inet_sock->netconn, val);
+                return ESUCC;
+#else
+                return ENOPROTOOPT;
+#endif
+        }
+
+        bool keepalive = (level == NETM_SOL_SOCKET) && (optname == NETM_SO_KEEPALIVE);
+        bool tcp_opt = (level == NETM_IPPROTO_TCP) &&
+                ((optname == NETM_TCP_NODELAY) || (optname == NETM_TCP_KEEPIDLE)
+#if LWIP_TCP_KEEPALIVE
+                        || (optname == NETM_TCP_KEEPINTVL) || (optname == NETM_TCP_KEEPCNT)
+#endif
+                );
+
+        if (keepalive || tcp_opt) {
+                if (!tcp) {
+                        return EINVAL;
+                }
+
+                if ((optname != NETM_SO_KEEPALIVE) && (optname != NETM_TCP_NODELAY) && (val <= 0)) {
+                        return EINVAL;
+                }
+
+                core_lock();
+                struct tcp_pcb *pcb = inet_sock->netconn->pcb.tcp;
+                if (!pcb) {
+                        err = ENOTCONN;
+                } else if (keepalive) {
+                        if (val) {
+                                ip_set_option(pcb, SOF_KEEPALIVE);
+                        } else {
+                                ip_reset_option(pcb, SOF_KEEPALIVE);
+                        }
+                        err = ESUCC;
+                } else if (optname == NETM_TCP_NODELAY) {
+                        if (val) {
+                                tcp_nagle_disable(pcb);
+                        } else {
+                                tcp_nagle_enable(pcb);
+                        }
+                        err = ESUCC;
+                } else if (optname == NETM_TCP_KEEPIDLE) {
+                        pcb->keep_idle = (u32_t)val * 1000;
+                        err = ESUCC;
+#if LWIP_TCP_KEEPALIVE
+                } else if (optname == NETM_TCP_KEEPINTVL) {
+                        pcb->keep_intvl = (u32_t)val * 1000;
+                        err = ESUCC;
+                } else if (optname == NETM_TCP_KEEPCNT) {
+                        pcb->keep_cnt = val;
+                        err = ESUCC;
+#endif
+                }
+                core_unlock();
+        }
+
+        return err;
+}
+
+//==============================================================================
+/**
+ * @brief  Function gets socket option of INET family.
+ * @param  ctx          stack context
+ * @param  inet_sock    socket
+ * @param  level        option level
+ * @param  optname      option name
+ * @param  optval       option value (destination)
+ * @param  optlen       [in] size of buffer, [out] size of value
+ * @return One of @ref errno value (ENOPROTOOPT: option not supported).
+ */
+//==============================================================================
+int INET_socket_getopt(void *ctx, INET_socket_t *inet_sock, int level, int optname, void *optval, size_t *optlen)
+{
+        UNUSED_ARG1(ctx);
+
+        if (*optlen < sizeof(int)) {
+                return EINVAL;
+        }
+
+        bool tcp = (NETCONNTYPE_GROUP(netconn_type(inet_sock->netconn)) == NETCONN_TCP);
+        int *val = optval;
+        int err = ENOPROTOOPT;
+
+        if ((level == NETM_SOL_SOCKET) && (optname == NETM_SO_ERROR)) {
+                *val = err_to_errno(netconn_err(inet_sock->netconn));
+                err = ESUCC;
+
+        } else if ((level == NETM_SOL_SOCKET) && (optname == NETM_SO_RCVBUF)) {
+#if LWIP_SO_RCVBUF
+                *val = tcp ? TCP_WND : netconn_get_recvbufsize(inet_sock->netconn);
+#else
+                *val = tcp ? TCP_WND : INT_MAX;
+#endif
+                err = ESUCC;
+
+        } else if (((level == NETM_SOL_SOCKET) && (optname == NETM_SO_KEEPALIVE)) ||
+                ((level == NETM_IPPROTO_TCP) &&
+                        ((optname == NETM_TCP_NODELAY) || (optname == NETM_TCP_KEEPIDLE)
+#if LWIP_TCP_KEEPALIVE
+                                || (optname == NETM_TCP_KEEPINTVL) || (optname == NETM_TCP_KEEPCNT)
+#endif
+                                        ))) {
+                if (!tcp) {
+                        return EINVAL;
+                }
+
+                core_lock();
+                struct tcp_pcb *pcb = inet_sock->netconn->pcb.tcp;
+                if (!pcb) {
+                        err = ENOTCONN;
+                } else {
+                        err = ESUCC;
+                        if (optname == NETM_SO_KEEPALIVE) {
+                                *val = ip_get_option(pcb, SOF_KEEPALIVE) ? 1 : 0;
+                        } else if (optname == NETM_TCP_NODELAY) {
+                                *val = tcp_nagle_disabled(pcb) ? 1 : 0;
+                        } else if (optname == NETM_TCP_KEEPIDLE) {
+                                *val = pcb->keep_idle / 1000;
+#if LWIP_TCP_KEEPALIVE
+                        } else if (optname == NETM_TCP_KEEPINTVL) {
+                                *val = pcb->keep_intvl / 1000;
+                        } else {
+                                *val = pcb->keep_cnt;
+#endif
+                        }
+                }
+                core_unlock();
+        }
+
+        if (!err) {
+                *optlen = sizeof(int);
         }
 
         return err;
