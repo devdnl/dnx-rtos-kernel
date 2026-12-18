@@ -184,6 +184,7 @@ typedef struct {
         u8_t *buf;
         size_t buf_len;
         bool restart_receive;
+        bool nack; //!< NACK received (reported with STOP event)
 #endif
 } I2C_mem_t;
 

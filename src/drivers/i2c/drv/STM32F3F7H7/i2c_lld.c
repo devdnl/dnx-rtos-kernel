@@ -637,6 +637,8 @@ int _I2C_LLD__master_receive(I2C_dev_t *hdl, u8_t *dst, size_t count, size_t *rd
         _I2C[hdl->major]->subaddr_buf = _I2C[hdl->major]->subaddr;
 
         WRITE_REG(i2c->ICR, I2C_ICR_NACKCF | I2C_ICR_STOPCF);
+        _I2C[hdl->major]->nack = false;
+        sys_queue_reset(_I2C[hdl->major]->event);
 
         if (_I2C[hdl->major]->subaddr_len > 0) {
                 /*
@@ -755,6 +757,8 @@ int _I2C_LLD__master_transmit(I2C_dev_t *hdl, const u8_t *src, size_t count, siz
          * Configure transfer (number of bytes to send, IRQs, etc).
          */
         WRITE_REG(i2c->ICR, I2C_ICR_NACKCF | I2C_ICR_STOPCF);
+        _I2C[hdl->major]->nack = false;
+        sys_queue_reset(_I2C[hdl->major]->event);
         SET_BIT(i2c->CR1, I2C_CR1_ERRIE | I2C_CR1_TCIE | I2C_CR1_STOPIE | I2C_CR1_NACKIE | I2C_CR1_TXIE);
 
         _I2C[hdl->major]->buf = const_cast(src);
@@ -986,15 +990,18 @@ static void IRQ_EV_handler(u8_t major)
         u16_t ISR = i2c->ISR;
 
         /*
-         * Handle slave NACK response.
+         * Handle slave NACK response. The master sends STOP automatically
+         * after NACK: the NACK is reported together with the STOP event.
+         * Separate events of NACK and STOP leave the STOP event in the queue
+         * and the next transfer is finished by this old event (e.g. detected
+         * address shifted by one).
          */
         if (ISR & I2C_ISR_NACKF) {
                 WRITE_REG(i2c->ICR, I2C_ICR_NACKCF);
                 CLEAR_BIT(i2c->CR1, I2C_CR1_TXIE);
 
                 if (i2c->CR1 & I2C_CR1_NACKIE) {
-                        u32_t event = I2C_ISR_NACKF;
-                        sys_queue_send_from_ISR(_I2C[major]->event, &event, &woken);
+                        _I2C[major]->nack = true;
                 }
         }
 
@@ -1091,7 +1098,8 @@ static void IRQ_EV_handler(u8_t major)
                 CLEAR_BIT(i2c->CR1,
                         I2C_CR1_ERRIE | I2C_CR1_TCIE | I2C_CR1_STOPIE | I2C_CR1_NACKIE | I2C_CR1_TXIE | I2C_CR1_RXIE);
 
-                u32_t event = I2C_ISR_STOPF;
+                u32_t event = I2C_ISR_STOPF | (_I2C[major]->nack ? I2C_ISR_NACKF : 0);
+                _I2C[major]->nack = false;
                 sys_queue_send_from_ISR(_I2C[major]->event, &event, &woken);
         }
 
