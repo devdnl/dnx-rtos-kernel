@@ -52,7 +52,8 @@ edit the version in source files.
   for the simulator).
   `src/drivers/adddriver.sh` is the build-time driver registration generator.
 - `src/fs/<name>/` — file systems (ramfs, procfs, romfs, fatfs, ext4fs, eefs,
-  flatfs, appsetfs) plus `vfs.c`, `pipe.c`, `fsctrl.c`. `src/fs/addfs.sh` is the
+  flatfs, appsetfs, hostfs, owfs: 1-Wire devices of ONEWIRE bus as directories)
+  plus `vfs.c`, `pipe.c`, `fsctrl.c`. `src/fs/addfs.sh` is the
   registration generator.
 - `src/net/` — `netm.c` and network families: `inet` (lwIP, third party under
   `inet/lwip`), `cannet`, `sipc`, `uds`. UDS names are socket files

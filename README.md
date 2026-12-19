@@ -105,7 +105,7 @@ syntax in `IOCTL_DEVICE__CONFIGURE_STR` (`src/include/drivers/class/device/ioctl
 | MAX310X  | UARTs MAX3107/3108/3109 on SPI, I2C  | noarch |
 | MEMBLOCK | memory region as block device        | noarch |
 | NORFLASH | serial NOR flash memory (SPI, QSPI)  | noarch |
-| ONEWIRE  | 1-Wire bus master on UART            | noarch |
+| ONEWIRE  | 1-Wire bus master on UART, DS2482-100/-800 | noarch |
 | PART     | partitions (MBR) of block device     | noarch |
 | SDSPI    | SD card over SPI                     | noarch |
 | SPIEE    | SPI EEPROM                           | noarch |
@@ -123,6 +123,10 @@ syntax in `IOCTL_DEVICE__CONFIGURE_STR` (`src/include/drivers/class/device/ioctl
 - **ext4fs** – EXT2/3/4 (based on lwext4),
 - **eefs** – file system for EEPROM memories,
 - **flatfs** – simple, damage resistant file system for flash memories,
+- **owfs** – 1-Wire devices as directories with files of their properties
+  (temperature sensors DS18B20 and others, EEPROMs DS2431, DS2433/DS24B33,
+  DS28EC20; source: 1-Wire bus of ONEWIRE driver, e.g.
+  `mount /dev/ow0 owfs /mnt/ow`),
 - pipes and FIFOs.
 
 ## Network

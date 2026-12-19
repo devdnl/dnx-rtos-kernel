@@ -1285,6 +1285,7 @@
 		["__ENABLE_FATFS__"]="_YES_";
 		["__ENABLE_FLATFS__"]="_YES_";
 		["__ENABLE_HOSTFS__"]="_NO_";
+		["__ENABLE_OWFS__"]="_NO_";
 		["__ENABLE_PROCFS__"]="_YES_";
 		["__ENABLE_RAMFS__"]="_YES_";
 		["__ENABLE_ROMFS__"]="_YES_";

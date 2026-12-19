@@ -179,6 +179,19 @@ __ENABLE_FLATFS__=_NO_
 __ENABLE_HOSTFS__=_NO_
 #*/
 
+#/*--
+# this:AddWidget("Combobox", "owfs: enable")
+# this:AddItem("Yes", "_YES_")
+# this:AddItem("No", "_NO_")
+# this:SetToolTip("1-Wire file system: devices of 1-Wire bus (ONEWIRE driver)\n"..
+#                 "are directories with files of their properties, e.g.\n"..
+#                 "temperature of DS18B20 (mount /dev/ow0 owfs /mnt/ow).")
+#--*/
+#define __ENABLE_OWFS__ _NO_
+#/*
+__ENABLE_OWFS__=_NO_
+#*/
+
 #endif /* _FILE_SYSTEMS_FLAGS_H_ */
 #/*=============================================================================
 #  End of file
