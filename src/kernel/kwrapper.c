@@ -772,6 +772,17 @@ int _mutex_destroy(kmtx_t *mutex)
 //==============================================================================
 int _mutex_lock(kmtx_t *mutex, u32_t blocktime_ms)
 {
+        /*
+         * NOTE: before the scheduler is started the kernel runs in one context
+         *       (main()). FreeRTOS would record the current TCB (the highest
+         *       priority task created so far) as the owner; tasks created in the
+         *       locked section change it and unlock then fails, so the mutex
+         *       would stay locked forever. Locking is not needed there.
+         */
+        if (xTaskGetSchedulerState() == taskSCHEDULER_NOT_STARTED) {
+                return is_mutex_valid(mutex) ? ESUCC : EINVAL;
+        }
+
         do {
                 if (not is_mutex_valid(mutex)) {
                         printk("Invalid mutex object @ %p", mutex);
@@ -816,6 +827,11 @@ int _mutex_lock(kmtx_t *mutex, u32_t blocktime_ms)
 //==============================================================================
 int _mutex_unlock(kmtx_t *mutex)
 {
+        if (xTaskGetSchedulerState() == taskSCHEDULER_NOT_STARTED) {
+                /* see _mutex_lock() */
+                return is_mutex_valid(mutex) ? ESUCC : EINVAL;
+        }
+
         if (is_mutex_valid(mutex)) {
                 /*
                  * NOTE: mutex can be unlocked only by owner. Unlock by other

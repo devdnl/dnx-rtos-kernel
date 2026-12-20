@@ -1111,6 +1111,7 @@ void _process_abort(_process_t *proc)
                 _process_get_pid(proc, &pid);
 
                 tid_t tid = _process_get_active_thread(proc, false);
+                UNUSED_ARG1(tid); // printk() is empty when system messages are disabled
 
                 printk("*** APP ABORT: '%s' [%u:%d:%d,%s] ***", _process_get_name(proc), _cpuctl_get_cpu_id(), pid, tid,
                         "USR");

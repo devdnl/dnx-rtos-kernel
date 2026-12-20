@@ -2247,9 +2247,17 @@ static int open_device_file(const char *path, int flags, kfile_t *file_obj)
         memcpy(module_name, spec, name_len);
         module_name[name_len] = '\0';
 
-        uint major = 0;
-        uint minor = 0;
-        if (sys_sscanf(colon + 1, "%u:%u", &major, &minor) != 2) {
+        u32_t major = 0;
+        u32_t minor = 0;
+        const char *num = colon + 1;
+        char *end = sys_strtou32(num, 10, &major);
+        if ((end == num) || (*end != ':')) {
+                return ENODEV;
+        }
+
+        num = end + 1;
+        end = sys_strtou32(num, 10, &minor);
+        if (end == num) {
                 return ENODEV;
         }
 

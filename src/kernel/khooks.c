@@ -53,7 +53,9 @@
   Local object definitions
 ==============================================================================*/
 static u32_t sec_divider;
+#if (__OS_SYSTEM_MSG_ENABLE__ > 0)
 static u64_t sanity_check_tref;
+#endif
 
 #if __OS_ENABLE_SYS_ASSERT__ > 0
 static bool assert_hook_suspend;
@@ -80,6 +82,8 @@ extern CPU_load_t CPU_load[_CPUCTL_CORE_NUM];
 //==============================================================================
 void vApplicationIdleHook(void)
 {
+#if (__OS_SYSTEM_MSG_ENABLE__ > 0)
+        /* consistency checks only report problems by system messages */
         u64_t now = _kernel_get_uptime_ms();
         if (now - sanity_check_tref >= 1000) {
 
@@ -93,6 +97,7 @@ void vApplicationIdleHook(void)
                         _printk("Inconsistent process data!");
                 }
         }
+#endif
 
 /*
  * Sleep CPU for single tick to save energy.
@@ -140,7 +145,9 @@ void vApplicationTickHook(void)
         if (++sec_divider >= configTICK_RATE_HZ) {
                 sec_divider = 0;
                 _uptime_counter_sec++;
+#if (__OS_MONITOR_CPU_LOAD__ > 0)
                 _calculate_CPU_load_from_IRQ();
+#endif
         }
 }
 
