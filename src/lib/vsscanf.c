@@ -74,6 +74,15 @@
  * @return number of scanned elements
  */
 //==============================================================================
+#if __OS_APPSET_MODE__ > 0
+/* appset linked with kernel: scanner of libc linked with kernel is used */
+extern int _libc_vsscanf(const char *str, const char *format, va_list args);
+
+int _vsscanf(const char *str, const char *format, va_list args)
+{
+        return _libc_vsscanf(str, format, args);
+}
+#else
 int _vsscanf(const char *str, const char *format, va_list args)
 {
         int read_fields = 0;
@@ -372,6 +381,7 @@ int _vsscanf(const char *str, const char *format, va_list args)
 sscanf_end:
         return read_fields;
 }
+#endif
 
 /*==============================================================================
   End of file

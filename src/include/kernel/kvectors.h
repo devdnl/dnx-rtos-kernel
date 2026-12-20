@@ -41,6 +41,14 @@
 /** kernel symbol table (kernel/ksymtab.h), used by drvset */
 #define _KVECTOR_KSYMTAB 254
 
+/** size of the vector table: kernel entries are the last entries of 256,
+    when the appset is linked with kernel there are no kernel entries */
+#if (__OS_APPSET_MODE__ > 0) && (__OS_ENABLE_DRVSET__ == 0)
+#define _KVECTOR_TABLE_SIZE
+#else
+#define _KVECTOR_TABLE_SIZE 256
+#endif
+
 /** first vector of interrupts (IRQ 0), previous vectors are CPU exceptions */
 #define _KVECTOR_IRQ0 16
 

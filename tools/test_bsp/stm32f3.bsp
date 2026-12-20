@@ -1326,6 +1326,7 @@
 	};
 	["config/os/os_flags.h"]={
 		["__HEAP_BLOCK_SIZE__"]="4";
+		["__OS_APPSET_MODE__"]="0";
 		["__OS_ENABLE_CHMOD__"]="_YES_";
 		["__OS_ENABLE_CHOWN__"]="_YES_";
 		["__OS_ENABLE_FSTAT__"]="_YES_";

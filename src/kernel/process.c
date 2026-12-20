@@ -147,7 +147,9 @@ static void thread_finish(_process_t *proc, tid_t tid);
 static void release_start_args(task_data_t *task_data, bool lock);
 static void process_destroy_all_resources(_process_t *proc);
 static int resource_destroy(res_header_t *resource);
+#if __OS_APPSET_MODE__ != 2
 static size_t argument_parse(const char **str, char *dst);
+#endif
 static int argtab_create(const char *str, u16_t *argc, char **argv[]);
 static void argtab_destroy(char **argv);
 static int find_program(const char *name, const _program_entry_t **prog);
@@ -228,8 +230,8 @@ void _process_init(void)
         /*
          * Register main program table
          */
-#if defined(ARCH_posix)
-        /* in the POSIX simulator appset is linked with kernel */
+#if defined(ARCH_posix) || (__OS_APPSET_MODE__ > 0)
+        /* in the POSIX simulator and when appset is linked with kernel */
         extern const _program_table_desc_t _program_table_desc;
         appset_base.table = &_program_table_desc;
 #else
@@ -336,7 +338,17 @@ int _process_create(const char *cmd, const _process_attr_t *attr, pid_t *pid)
         }
 #endif
 
+#if __OS_APPSET_MODE__ == 2
+        /* mini mode: argv[0] is the name of the program (kworker or the application) */
+        err = find_program(cmd, &proc->pdata);
+        if (err) {
+                goto finish;
+        }
+
+        err = argtab_create(proc->pdata->name, &proc->argc, &proc->argv);
+#else
         err = argtab_create(cmdarg ? cmdarg : cmd, &proc->argc, &proc->argv);
+#endif
         if (err) {
                 goto finish;
         }
@@ -947,6 +959,19 @@ int _process_terminate(pid_t pid)
 //==============================================================================
 void _process_exit(_process_t *proc, int status)
 {
+#if __OS_APPSET_MODE__ == 2
+        /*
+         * Mini mode: the system does nothing without the application, so exit
+         * of the application (return from main(), exit(), abort()) restarts
+         * system. Data of file systems is synchronized before.
+         */
+        if (is_proc_valid(proc) and not(proc->flag & PROC_FLAG_KWORKER)) {
+                UNUSED_ARG1(status);
+                _vfs_sync();
+                _cpuctl_restart_system();
+        }
+#endif
+
         if (is_proc_valid(proc)) {
                 proc->flag |= PROC_FLAG_KILL;
 
@@ -4388,6 +4413,7 @@ static int find_program_in_path(_process_t *proc, const char *name, kfile_t **fi
  * @return Argument length (without nul character).
  */
 //==============================================================================
+#if __OS_APPSET_MODE__ != 2
 static size_t argument_parse(const char **str, char *dst)
 {
         const char *s = *str;
@@ -4445,6 +4471,7 @@ static size_t argument_parse(const char **str, char *dst)
 
         return n;
 }
+#endif
 
 //==============================================================================
 /**
@@ -4457,6 +4484,33 @@ static size_t argument_parse(const char **str, char *dst)
  * @return One of errno value.
  */
 //==============================================================================
+#if __OS_APPSET_MODE__ == 2
+/* mini mode: only kernel starts processes (kworker and the application),
+   the command is the program name without arguments */
+static int argtab_create(const char *str, u16_t *argc, char **argv[])
+{
+        if (isstrempty(str) or not argc or not argv) {
+                return EINVAL;
+        }
+
+        size_t len = strlen(str);
+        char **arg = NULL;
+        int err = _kmalloc(_MM_KRN, 2 * sizeof(char *), 0, NULL, 0, 0, cast(void *, &arg));
+        if (!err) {
+                err = _kmalloc(_MM_KRN, len + 1, 0, NULL, 0, 0, cast(void *, &arg[0]));
+                if (!err) {
+                        memcpy(arg[0], str, len + 1);
+                        arg[1] = NULL;
+                        *argc = 1;
+                        *argv = arg;
+                } else {
+                        _kfree(_MM_KRN, cast(void *, &arg));
+                }
+        }
+
+        return err;
+}
+#else
 static int argtab_create(const char *str, u16_t *argc, char **argv[])
 {
         int err = EINVAL;
@@ -4536,6 +4590,7 @@ static int argtab_create(const char *str, u16_t *argc, char **argv[])
 
         return err;
 }
+#endif
 
 //==============================================================================
 /**
@@ -4756,6 +4811,12 @@ static int find_program(const char *name, const _program_entry_t **prog)
                 return ESUCC;
         }
 
+#if __OS_APPSET_MODE__ == 2
+        /* mini mode: the only program of the application (name is not checked) */
+        UNUSED_ARG1(name);
+        *prog = &appset_base.table->program_entry[0];
+        return ESUCC;
+#else
         // programs of attached appsets (appsetfs) are started by path
         const _program_table_desc_t *table = appset_base.table;
 
@@ -4769,6 +4830,7 @@ static int find_program(const char *name, const _program_entry_t **prog)
         }
 
         return ENOENT;
+#endif
 }
 
 //==============================================================================

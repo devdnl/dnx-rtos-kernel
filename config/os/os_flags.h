@@ -322,6 +322,26 @@ this:SetToolTip("This is RTC device path. By using this file (device) the system
 #define __OS_RTC_FILE_PATH__ "/dev/rtc"
 
 /*--
+this:AddWidget("Combobox", "Appset mode")
+this:AddItem("Separate partition", "0")
+this:AddItem("Linked with kernel", "1")
+this:AddItem("Single application (mini)", "2")
+this:SetToolTip("Place of the appset (programs and libc).\n"..
+                "Separate partition: the appset is built and flashed separately from the\n"..
+                "kernel (all syscalls in kernel, own partition aligned to flash sectors).\n"..
+                "Linked with kernel: the appset is linked with the kernel to one image (one\n"..
+                "printf/scanf code, only syscalls used by programs, no partition gap);\n"..
+                "programs, processes and shell work as with separate partition.\n"..
+                "Single application: as linked with kernel, the appset contains one program\n"..
+                "started by the kernel (name of initialization program is not used, argv[0]\n"..
+                "is the program name); process_create() of the program fails (ENOENT), exit\n"..
+                "of the program or its crash restarts the system.\n"..
+                "The workspace builds the appset together with the kernel in modes other\n"..
+                "than separate partition (the kernel cannot be built alone).")
+--*/
+#define __OS_APPSET_MODE__ 0
+
+/*--
 this:AddWidget("Editline", true, "Initialization program")
 this:SetToolTip("This is the first program started after system startup.")
 --*/

@@ -115,6 +115,7 @@ typedef struct {
 /*==============================================================================
   Local objects
 ==============================================================================*/
+#if __OS_APPSET_MODE__ == 0
 /** powers of 10 that are exact in double */
 static const double POW10[] = {
         1e0,
@@ -141,6 +142,7 @@ static const double POW10[] = {
         1e21,
         1e22,
 };
+#endif
 
 /*==============================================================================
   Exported objects
@@ -153,6 +155,7 @@ static const double POW10[] = {
 /*==============================================================================
   Function definitions
 ==============================================================================*/
+#if __OS_APPSET_MODE__ == 0
 
 //==============================================================================
 /**
@@ -1036,6 +1039,57 @@ static fmt_out_t vformat(char *buf, size_t size, const char *format, va_list arg
 
         return outbuf;
 }
+
+#else
+/*
+ * Appset linked with kernel (__OS_APPSET_MODE__ > 0): programs and libc are linked with the
+ * kernel, the formatter of libc is used (one copy of printf code in image).
+ */
+typedef struct _libc_fmt_out _libc_fmt_out_t;
+struct _libc_fmt_out {
+        bool (*write)(_libc_fmt_out_t *out, const char *str, size_t len);
+        size_t count;
+        bool error;
+};
+
+extern int _libc_vformat(_libc_fmt_out_t *out, const char *format, va_list arg);
+
+typedef struct {
+        _libc_fmt_out_t sink;
+        fmt_out_t out;
+} str_sink_t;
+
+static bool str_write(_libc_fmt_out_t *sink, const char *str, size_t len)
+{
+        fmt_out_t *out = &((str_sink_t *)sink)->out;
+
+        if (out->pos < out->size) {
+                size_t n = out->size - out->pos;
+                n = (len < n) ? len : n;
+                memcpy(&out->buf[out->pos], str, n);
+                out->pos += n;
+        }
+
+        return true;
+}
+
+static fmt_out_t vformat(char *buf, size_t size, const char *format, va_list arg)
+{
+        str_sink_t s = {
+                .sink = {.write = str_write},
+                .out = {.buf = buf, .size = (buf && size) ? size - 1 : 0},
+        };
+
+        _libc_vformat(&s.sink, format, arg);
+        s.out.count = s.sink.count;
+
+        if (buf && size) {
+                buf[s.out.pos] = '\0';
+        }
+
+        return s.out;
+}
+#endif
 
 //==============================================================================
 /**

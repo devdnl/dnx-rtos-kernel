@@ -71,16 +71,20 @@ static void catch_process(enum _kernel_panic_desc_cause suggested_cause, bool is
 static bool report_kernel_panic(_process_t *proc, enum _kernel_panic_desc_cause cause, u32_t exc_num);
 static void restart_system(void);
 static const char *get_cause_str(enum _kernel_panic_desc_cause cause);
+#if __OS_APPSET_MODE__ != 2
 static void app_crash_handler(void *arg);
+#endif
 
 /*==============================================================================
   Local objects
 ==============================================================================*/
 static kernel_panic_desc kpanic_desc __attribute__((section(".noinit")));
 static u32_t kpanic_ctr;
+#if __OS_APPSET_MODE__ != 2
 static _process_t *kpanic_trap_proc;
 static task_t *kpanic_app_crash_task;
 static ksem_t *kpanic_sem;
+#endif
 
 static const char *CAUSE[] = {
         [_KERNEL_PANIC_DESC_CAUSE_SEGFAULT] = "SEGFAULT",
@@ -117,6 +121,10 @@ static const char *CAUSE[] = {
 //==============================================================================
 int _kernel_panic_init(void)
 {
+#if __OS_APPSET_MODE__ == 2
+        /* mini mode: crash of the application restarts system (no crash handler) */
+        return ESUCC;
+#else
         int err = _semaphore_create(1, 0, &kpanic_sem);
         if (err) {
                 kpanic_sem = NULL;
@@ -131,6 +139,7 @@ int _kernel_panic_init(void)
         }
 
         return err;
+#endif
 }
 
 //==============================================================================
@@ -261,6 +270,12 @@ static void catch_process(enum _kernel_panic_desc_cause suggested_cause, bool is
          */
         bool is_process = report_kernel_panic(proc, suggested_cause, exc_num);
 
+#if __OS_APPSET_MODE__ == 2
+        /* mini mode: no other program works without the application, the
+           report stays in memory for the next session (_kernel_panic_info()) */
+        UNUSED_ARG2(is_process, isr);
+        restart_system();
+#else
         bool restart = (kpanic_desc.content.flags & _KERNEL_PANIC_FLAG__PANIC_LOOP);
 
         restart = restart or not _mm_check_consistency(true);
@@ -301,6 +316,7 @@ static void catch_process(enum _kernel_panic_desc_cause suggested_cause, bool is
                         _semaphore_signal(kpanic_sem);
                 }
         }
+#endif
 }
 
 //==============================================================================
@@ -392,6 +408,7 @@ static const char *get_cause_str(enum _kernel_panic_desc_cause cause)
         }
 }
 
+#if __OS_APPSET_MODE__ != 2
 //==============================================================================
 /**
  * @brief  Application crash handler.
@@ -454,6 +471,7 @@ static void app_crash_handler(void *arg)
                 _critical_section_end();
         }
 }
+#endif
 
 /*==============================================================================
   End of file

@@ -189,10 +189,10 @@ Vector table
 ==================================================================================================*/
 extern const char __main_stack_end; /* imported main stack end (from linker script)      */
 
-void syscall(void); /* syscall entry (kernel/syscall.c), prototype is not needed here */
+void syscall(void);       /* syscall entry (kernel/syscall.c), prototype is not needed here */
 void Reset_Handler(void); /* import the address of Reset_Handler()             */
 
-void (*const vectors[256])(void) __attribute__((section(".vectors"))) = {
+void (*const vectors[_KVECTOR_TABLE_SIZE])(void) __attribute__((section(".vectors"))) = {
         (void (*)(void))&__main_stack_end, // Main stack end address
         Reset_Handler,                     // Reset
         NMI_Handler,                       // Non-maskable interrupt (RCC clock security system)
@@ -321,8 +321,10 @@ void (*const vectors[256])(void) __attribute__((section(".vectors"))) = {
         DFSDM2_FLT2_IRQHandler,            // 100:DFSDM2_FLT2_IRQn
         DFSDM2_FLT3_IRQHandler,            // 101:DFSDM2_FLT3_IRQn
 
+#if __OS_APPSET_MODE__ == 0
         /* syscall entry used by programs (libc) */
         [_KVECTOR_SYSCALL] = syscall,
+#endif
 
 #if (__OS_ENABLE_DRVSET__ > 0)
         /* kernel symbol table used by drivers built separately (drvset) */

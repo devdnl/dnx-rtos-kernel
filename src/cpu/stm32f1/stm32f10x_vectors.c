@@ -424,7 +424,7 @@ extern const char __main_stack_end; /* imported main stack end (from linker scri
 void syscall(void); /* syscall entry (kernel/syscall.c), prototype is not needed here */
 void Reset_Handler(void); /* import the address of Reset_Handler()             */
 
-void (*const vectors[256])(void) __attribute__((section(".vectors"))) = {
+void (*const vectors[_KVECTOR_TABLE_SIZE])(void) __attribute__((section(".vectors"))) = {
         (void (*)(void))&__main_stack_end, /* Main stack end address                            */
         Reset_Handler,                     /* Reset                                             */
         NMI_Handler,                       /* Non-maskable interrupt (RCC clock security system)*/
@@ -791,8 +791,10 @@ void (*const vectors[256])(void) __attribute__((section(".vectors"))) = {
         OTG_FS_IRQHandler,        /* USB OTG FS global Interrupt                        */
 #endif /* STM32F10X_CL */
 
+#if __OS_APPSET_MODE__ == 0
         /* syscall entry used by programs (libc) */
         [_KVECTOR_SYSCALL] = syscall,
+#endif
 
 #if (__OS_ENABLE_DRVSET__ > 0)
         /* kernel symbol table used by drivers built separately (drvset) */

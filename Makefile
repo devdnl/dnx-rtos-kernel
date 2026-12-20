@@ -32,6 +32,12 @@ endif
 CONFIG=$(CONFIG_DIR)/config.h
 include $(CONFIG)
 
+# appset mode (__OS_APPSET_MODE__ of os/os_flags.h): 0 separate appset partition, 1 appset linked
+# with kernel, 2 single application (mini mode). In modes 1 and 2 the kernel is linked with the
+# relocatable appset object(s) APPSET_OBJ and dispatches only syscalls listed in the file(s)
+# APPSET_SYSCALLS (numbers used by the appset); both are built by the workspace (tools/appset).
+APPSET_MODE := $(or $(shell sed -n 's/^\#define[[:space:]]\+__OS_APPSET_MODE__[[:space:]]\+\([0-9]\+\).*/\1/p' $(CONFIG_DIR)/os/os_flags.h),0)
+
 ####################################################################################################
 # PROJECT CONFIGURATION
 ####################################################################################################
@@ -199,6 +205,7 @@ OBJCOPY    = $(TOOLCHAIN)objcopy
 OBJDUMP    = $(TOOLCHAIN)objdump
 SIZE       = $(TOOLCHAIN)size
 SYNCDIR    = $(PYTHON3) ./tools/syncdir.py
+MKSYSCALLS = $(PYTHON3) ./tools/mksyscalltab.py
 CONFIGTOOL = $(SHELL) ./tools/configtool.sh
 ADDFS      = $(SHELL) ./$(SYS_FS_LOC)/addfs.sh
 ADDDRIVERS = $(SHELL) ./$(SYS_DRV_LOC)/adddriver.sh
@@ -318,6 +325,7 @@ MISSING_ARCH_SRC       = $(filter-out $(wildcard $(ARCH_SRC)),$(ARCH_SRC))
 .PHONY : all
 all : generate apply_git_hooks
 	@$(MAKE) -s -j 1 -f$(THIS_MAKEFILE) rungens
+	@$(MAKE) -s -j 1 -f$(THIS_MAKEFILE) appset_syscalls
 	@$(MAKE) -s -j 1 -f$(THIS_MAKEFILE) build_start
 
 .PHONY : build_start
@@ -334,6 +342,7 @@ help :
 	@$(ECHO) "   help                this help"
 	@$(ECHO) "   config              project configuration (text mode)"
 	@$(ECHO) "   clean               clean project"
+	@$(ECHO) "   ioctl               create only build/ioctl (headers for appset, appset modes 1, 2)"
 	@$(ECHO) ""
 	@$(ECHO) "Non-build targets:"
 	@$(ECHO) "   check               static code analyze by using cppcheck"
@@ -443,6 +452,31 @@ generate :
 	@$(SYNCDIR) $(TARGET_DIR_NAME)/build-tmp/ $(TARGET_DIR_NAME)/build/
 
 ####################################################################################################
+# Headers of drivers for the appset (build/ioctl) without building the kernel: in appset modes 1
+# and 2 the appset is built before the kernel (the kernel is linked with it)
+####################################################################################################
+.PHONY : ioctl
+ioctl : generate
+
+####################################################################################################
+# Syscall table of the appset linked with kernel (appset modes 1 and 2): syscalls used by the
+# appset (APPSET_SYSCALLS) are dispatched, other syscalls are not linked (build/appset_syscalls.h,
+# build/appset_syscalls.ld: symbols __dnx_sc_<n> referenced by libc)
+####################################################################################################
+.PHONY : appset_syscalls
+appset_syscalls :
+ifneq ($(APPSET_MODE),0)
+	@if [ -z "$(strip $(APPSET_OBJ))" ] || [ -z "$(strip $(APPSET_SYSCALLS))" ]; then \
+	  $(ECHO) "Error: appset mode $(APPSET_MODE) (__OS_APPSET_MODE__): kernel is linked with the appset,"; \
+	  $(ECHO) "       build it from the workspace (APPSET_OBJ and APPSET_SYSCALLS are not set)"; \
+	  exit 1; fi
+	@$(ECHO) "Creating syscall table of appset..."
+	@$(MKDIR) $(TARGET_DIR_NAME)/build-tmp
+	@$(MKSYSCALLS) $(SYS_LOC)/kernel/syscall.c $(TARGET_DIR_NAME)/build-tmp/appset_syscalls $(APPSET_SYSCALLS)
+	@$(SYNCDIR) $(TARGET_DIR_NAME)/build-tmp/ $(TARGET_DIR_NAME)/build/
+endif
+
+####################################################################################################
 # Start all generators
 ####################################################################################################
 .PHONY : rungens
@@ -473,7 +507,18 @@ ifeq ($(TARGET), posix)
 	@$(AR) rcs $(TARGET_PATH)/$(PROJECT).a @$(TARGET_PATH)/objects.list
 else
 	@$(ECHO) "Linking..."
-	@$(LD) @$(TARGET_PATH)/objects.list $(LFLAGS) -o $(TARGET_PATH)/$(PROJECT).elf
+	@$(LD) @$(TARGET_PATH)/objects.list $(APPSET_OBJ) $(LFLAGS) $(APPSET_LD_SYMBOLS) -o $(TARGET_PATH)/$(PROJECT).elf
+endif
+
+# appset modes 1 and 2: data and bss of the appset are parts of kernel sections (initialized by the
+# kernel startup), symbols of syscalls used by the appset (references of libc)
+ifneq ($(APPSET_MODE),0)
+APPSET_LD_SYMBOLS = -Wl,--defsym=_appset_data_init_start=0 \
+                    -Wl,--defsym=_appset_data_start=0 \
+                    -Wl,--defsym=_appset_data_size=0 \
+                    -Wl,--defsym=_appset_bss_start=0 \
+                    -Wl,--defsym=_appset_bss_size=0 \
+                    $(TARGET_DIR_NAME)/build/appset_syscalls.ld
 endif
 
 ####################################################################################################
@@ -498,7 +543,8 @@ POSIX_BOOT_STACK_SIZE = 0x10200
 link-sim :
 	@$(ECHO) "Linking POSIX simulator..."
 	@$(LD) -Wl,--whole-archive $(TARGET_PATH)/$(PROJECT).a -Wl,--no-whole-archive $(APPSET_OBJ) \
-	       $(LFLAGS) $(POSIX_LD_SYMBOLS) $(CPUCONFIG_HOST_LIBS) -o $(OUTPUT)
+	       $(LFLAGS) $(POSIX_LD_SYMBOLS) $(if $(filter-out 0,$(APPSET_MODE)),$(TARGET_DIR_NAME)/build/appset_syscalls.ld) \
+	       $(CPUCONFIG_HOST_LIBS) -o $(OUTPUT)
 
 ####################################################################################################
 # build objects

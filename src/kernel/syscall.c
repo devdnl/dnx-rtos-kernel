@@ -405,6 +405,18 @@ static int open_access_check(const struct vfs_path *path, int flags);
   Local objects
 ==============================================================================*/
 /* syscall table */
+#if __OS_APPSET_MODE__ > 0
+/* appset linked with kernel: only syscalls used by programs are dispatched (generated) */
+#pragma GCC diagnostic ignored "-Wunused-function"
+static int syscall_call(u8_t no, syscallrq_t *rq)
+{
+        switch (no) {
+#include <build/appset_syscalls.h>
+        default:
+                return ENOSYS;
+        }
+}
+#else
 static const syscallfunc_t syscalltab[] = {
         [SYSCALL_GETRUNTIMECTX] = NULL, // handled directly by syscall function
         [SYSCALL_MOUNT] = syscall_mount,
@@ -544,6 +556,7 @@ static const syscallfunc_t syscalltab[] = {
         [SYSCALL_PROCESSTERMINATE] = syscall_processterminate,
         [SYSCALL_PROCESSTERMREQUESTED] = syscall_processtermrequested,
 };
+#endif
 
 /*==============================================================================
   Exported objects
@@ -585,8 +598,9 @@ int _syscall_init(void)
  * @return Operation status (errno value).
  */
 //==============================================================================
-#if defined(ARCH_posix)
-/* in the POSIX simulator the syscall() name is used by the host library */
+#if defined(ARCH_posix) || (__OS_APPSET_MODE__ > 0)
+/* in the POSIX simulator the syscall() name is used by the host library;
+   appset linked with kernel (__OS_APPSET_MODE__ > 0) */
 #define syscall_entry _dnx_syscall
 #else
 #define syscall_entry syscall
@@ -688,7 +702,11 @@ static int syscall_do(void *rq)
 #endif
 
         _process_enter_kernelspace(sysrq->client_proc, sysrq->client_thread, sysrq->syscall_no);
+#if __OS_APPSET_MODE__ > 0
+        int err = syscall_call(sysrq->syscall_no, sysrq);
+#else
         int err = syscalltab[sysrq->syscall_no](sysrq);
+#endif
         _process_exit_kernelspace(sysrq->client_proc, sysrq->client_thread);
 
         return err;
@@ -1569,11 +1587,18 @@ static int syscall_kernelpanicinfo(syscallrq_t *rq)
 //==============================================================================
 static int syscall_processcreate(syscallrq_t *rq)
 {
+#if __OS_APPSET_MODE__ == 2
+        /* mini mode: the application is the only program (system() and
+           process_create() of the application fail as for unknown program) */
+        UNUSED_ARG1(rq);
+        return ENOENT;
+#else
         GETARG(const char *, cmd);
         GETARG(_process_attr_t *, attr);
         GETARG(pid_t *, pid);
 
         return _process_create(cmd, attr, pid);
+#endif
 }
 
 #if __OS_ENABLE_PERMISSIONS__ == _YES_
