@@ -199,6 +199,14 @@ extern bool _host_eth_is_link_up(void);
 extern int _host_eth_read(void *buf, size_t len);
 extern int _host_eth_write(const void *buf, size_t len);
 
+/* USB device (USB/IP server), one connection at a time */
+extern bool _host_usbip_is_available(void);
+extern bool _host_usbip_poll(void);
+extern size_t _host_usbip_available(void);
+extern int _host_usbip_read(void *buf, size_t len);
+extern int _host_usbip_write(const void *buf, size_t len);
+extern void _host_usbip_close(void);
+
 /* disks */
 extern int _host_disk_open(int disk, uint64_t *size, bool *read_only);
 extern void _host_disk_close(int disk);

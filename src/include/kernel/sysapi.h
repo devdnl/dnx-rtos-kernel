@@ -1944,7 +1944,8 @@ extern int sys_thread_destroy(tid_t tid);
 //==============================================================================
 static inline bool sys_thread_is_valid(tid_t tid)
 {
-        return ((tid >= 1) && (tid < __OS_PROCESS_MAX_THREADS__));
+        /* threads of drivers are threads of kernel process (UINT8_MAX: no thread) */
+        return ((tid >= 1) && (tid < UINT8_MAX));
 }
 
 //==============================================================================

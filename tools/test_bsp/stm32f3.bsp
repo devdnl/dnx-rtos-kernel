@@ -51,6 +51,13 @@
 		["__TTY_OUT_STREAM_LEN__"]="80";
 		["__TTY_TERM_ROWS__"]="24";
 	};
+	["config/arch/noarch/usbd_flags.h"]={
+		["__USBD_CDC_PORTS__"]="2";
+		["__USBD_CDC_RX_BUF_SIZE__"]="1024";
+		["__USBD_CDC_TX_BUF_SIZE__"]="1024";
+		["__USBD_HID_INTERFACES__"]="2";
+		["__USBD_HIGH_SPEED__"]="_YES_";
+	};
 	["config/arch/stm32f3/can_flags.h"]={
 		["__CAN_CFG_DEBUG_FREEZE__"]="_YES_";
 		["__CAN_CFG_RX_FIFO_SIZE__"]="16";

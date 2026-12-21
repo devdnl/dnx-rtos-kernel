@@ -442,8 +442,9 @@ static void app_crash_handler(void *arg)
                  *       Suspended thread in syscall would block process
                  *       termination forever.
                  */
-                if ((tid < __OS_PROCESS_MAX_THREADS__) && proc->taskdata[tid].task) {
-                        _task_suspend(proc->taskdata[tid].task);
+                task_t *task = _process_task(proc, tid);
+                if (task) {
+                        _task_suspend(task);
                 }
 
                 _printk("*** APP CRASH: '%s' [%u:%d:%d,%s,%s,%u] ***", _process_get_name(proc),

@@ -52,6 +52,15 @@ extern "C" {
 #error "__OS_PROCESS_MAX_THREADS__ cannot be greater than 24."
 #endif
 
+/*
+ * Threads of kernel process (drivers, kworker): no exit flags (threads are
+ * never joined), limit is set by thread ID (UINT8_MAX is not valid ID).
+ */
+#define _PROCESS_KERNEL_MAX_THREADS 255
+
+/* number of thread slots in one block of thread table */
+#define _PROCESS_TASK_CHUNK 8
+
 /** Exit status of killed process (POSIX shell: 128 + SIGKILL), the same as PROCESS_STATUS_KILLED in libc. */
 #define _PROCESS_STATUS_KILLED 137
 
@@ -120,6 +129,16 @@ typedef struct {
 #endif
 } task_data_t;
 
+/*
+ * Block of thread table. Data of thread is allocated at first use of its slot
+ * and released with process, blocks are added when needed and never moved,
+ * so pointers to thread data stay valid (also in context switch hooks).
+ */
+typedef struct task_chunk {
+        struct task_chunk *next;                //!< next block (slots _PROCESS_TASK_CHUNK..)
+        task_data_t *task[_PROCESS_TASK_CHUNK]; //!< data of threads (NULL: slot not used yet)
+} task_chunk_t;
+
 struct _process {
         res_header_t header;                              //!< resource header
         kflag_t *event;                                   //!< events for exit indicator
@@ -142,7 +161,9 @@ struct _process {
 #if __OS_ENABLE_PERMISSIONS__ == _YES_
         u16_t umask; //!< file mode creation mask
 #endif
-        task_data_t taskdata[__OS_PROCESS_MAX_THREADS__]; //!< array of tasks data
+        u8_t max_threads;      //!< maximal number of threads
+        task_data_t main_task; //!< data of main thread (thread 0)
+        task_chunk_t tasks;    //!< table of threads (first block)
 };
 
 typedef struct appset_table {
@@ -234,6 +255,52 @@ extern int _process_appset_detach(const _program_table_desc_t *);
 /*==============================================================================
   Exported inline functions
 ==============================================================================*/
+//==============================================================================
+/**
+ * @brief  Function returns data of thread. Thread table can be read without
+ *         process mutex (also in interrupts), blocks of table are not moved.
+ *
+ * @param  proc         process
+ * @param  tid          thread ID
+ *
+ * @return Data of thread, NULL if slot was never used.
+ */
+//==============================================================================
+static inline task_data_t *_process_task_data(_process_t *proc, tid_t tid)
+{
+        if (tid >= proc->max_threads) {
+                return NULL;
+        }
+
+        task_chunk_t *chunk = &proc->tasks;
+
+        while (tid >= _PROCESS_TASK_CHUNK) {
+                chunk = __atomic_load_n(&chunk->next, __ATOMIC_ACQUIRE);
+                if (chunk == NULL) {
+                        return NULL;
+                }
+
+                tid -= _PROCESS_TASK_CHUNK;
+        }
+
+        return __atomic_load_n(&chunk->task[tid], __ATOMIC_ACQUIRE);
+}
+
+//==============================================================================
+/**
+ * @brief  Function returns task of thread.
+ *
+ * @param  proc         process
+ * @param  tid          thread ID
+ *
+ * @return Task of thread, NULL if thread does not exist.
+ */
+//==============================================================================
+static inline task_t *_process_task(_process_t *proc, tid_t tid)
+{
+        task_data_t *td = _process_task_data(proc, tid);
+        return td ? td->task : NULL;
+}
 
 #ifdef __cplusplus
 }

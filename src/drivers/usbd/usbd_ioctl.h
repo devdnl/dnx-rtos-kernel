@@ -1,25 +1,24 @@
 /*==============================================================================
-@file    usbd_ioctl.h
+File    usbd_ioctl.h
 
-@author  Daniel Zorychta
+Author  Daniel Zorychta
 
-@brief   USB-Device module.
+Brief   USB device driver
 
-@note    Copyright (C) 2026  Daniel Zorychta <daniel.zorychta@gmail.com>
+        Copyright (C) 2026 Daniel Zorychta <daniel.zorychta@gmail.com>
 
-         This program is free software; you can redistribute it and/or modify
-         it under the terms of the GNU General Public License version 2 as
-         published by the Free Software Foundation.
+        This program is free software; you can redistribute it and/or modify
+        it under the terms of the GNU General Public License version 2 as
+        published by the Free Software Foundation.
 
-         The dnx RTOS is distributed in the hope that it will be useful,
-         but WITHOUT ANY WARRANTY; without even the implied warranty of
-         MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
-         GNU General Public License for more details.
+        The dnx RTOS is distributed in the hope that it will be useful,
+        but WITHOUT ANY WARRANTY; without even the implied warranty of
+        MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+        GNU General Public License for more details.
 
-         Programs using the kernel by system calls are not covered by the license,
-         drivers and file systems of drvset partition: exception, see the license
-         file: doc/license.txt.
-
+        Programs using the kernel by system calls are not covered by the license,
+        drivers and file systems of drvset partition: exception, see the license
+        file: doc/license.txt.
 
 ==============================================================================*/
 
@@ -27,70 +26,124 @@
 @defgroup drv-usbd USBD Driver
 
 \section drv-usbd-desc Description
-Driver handles USB Device peripheral. All data read from specified Endpoints
-should be handled by application. Incoming data is controlled by host device
-and slave device is responsible for correct handling USB protocol. There is no
-possibility to send RAW data. To obtain more information please read USB protocol
-specification. There are example applications that can be used to implement own
-USB device:
-\li src/programs/usbdevkbrd -- keyboard example
-\li src/programs/usbdevmouse -- mouse example
-\li src/programs/usbdevserial -- serial port example
-\li src/programs/usbdevstorage -- storage device example
+Driver handles USB device. Enumeration, descriptors and USB classes are
+handled by the kernel (TinyUSB stack, directory drivers/usbd/tinyusb),
+programs use ordinary device files:
+\li virtual serial ports (CDC ACM) that can be used in the same way as UART
+    (e.g. console of TTY driver),
+\li HID devices (mouse, keyboard, raw data).
+
+All selected functions create one composite device.
 
 \section drv-usbd-sup-arch Supported architectures
-\li stm32f1
+\li stm32f1 (STM32F102, STM32F103: USB FS)
+\li stm32f4, stm32f7, stm32h7 (OTG FS, OTG HS)
+\li posix (simulator, USB/IP protocol, option --usbip)
 
 \section drv-usbd-ddesc Details
 \subsection drv-usbd-ddesc-num Meaning of major and minor numbers
-The major number selects USB peripheral. The minor number selects USB Endpoint.
+Major number is always 0 (one USB device in the system). Minor number selects
+function:
+
+| Minor     | Function |
+|-----------|----------|
+| 0         | USB device: configuration and state |
+| 1..       | Virtual serial ports, @ref USBD_MINOR__CDC (0..) |
+| 17..      | HID interfaces, @ref USBD_MINOR__HID (0..) |
 
 \subsubsection drv-usbd-ddesc-numres Numeration restrictions
-Maximum major number depends on number of USB peripherals in microcontroller.
-The minor number depends on count of USB Endpoints.
+Device 0 must be initialized first and released last. Number of ports and
+HID interfaces is limited by configuration flags of the driver.
 
 \subsection drv-usbd-ddesc-init Driver initialization
-To initialize driver the following code can be used:
-
+The device is visible for the host when device 0 is configured:
 @code
-driver_init("USBD", 0, 0, "/dev/usb0_ep0", NULL);     // SETUP Endpoint
-driver_init("USBD", 0, 1, "/dev/usb0_ep1", NULL);
-driver_init("USBD", 0, 2, "/dev/usb0_ep2", NULL);
-driver_init("USBD", 0, 3, "/dev/usb0_ep3", NULL);
-driver_init("USBD", 0, 4, "/dev/usb0_ep4", NULL);
+driver_init("USBD", 0, 0, "/dev/usbd", "port=hs,cdc=1");
+driver_init("USBD", 0, USBD_MINOR__CDC(0), "/dev/ttyACM0", NULL);
+@endcode
+
+Second terminal of the system on the virtual serial port:
+@code
+driver_init("TTY", 1, 0, "/dev/tty10", "input_file=/dev/ttyACM0,output_file=/dev/ttyACM0");
 @endcode
 
 \subsection drv-usbd-ddesc-release Driver release
-To release driver the following code can be used:
 @code
-driver_release("USBD", 0, 2);
-driver_release("USBD", 0, 3);
+driver_release("USBD", 0, USBD_MINOR__CDC(0));
+driver_release("USBD", 0, 0);
 @endcode
 
 \subsection drv-usbd-ddesc-cfg Driver configuration
-A moment when driver should be configured depends on USB protocol. User should
-read commands from Endpoint 0 and do requested commands. One of first commands
-is configuration request. To start USB peripheral one should send specified
-command:
+Device 0 is configured by @ref IOCTL_USBD__CONFIGURE request or by
+configuration string. Each configuration disconnects the device and connects
+it again with new descriptors. Other devices are not configured.
+
+Pins of USB (alternate functions) and clock are configured by GPIO and CLK
+drivers. Full speed PHY (also of OTG HS peripheral) requires 48 MHz clock.
+Pins of USB:
+\li port `fs`: PA11 (DM), PA12 (DP),
+\li port `hs`, high speed enabled in driver configuration: ULPI PHY (e.g.
+    USB3320); STM32F723, F730, F733: PHY of the microcontroller,
+\li port `hs`, high speed disabled in driver configuration: PB14 (DM), PB15
+    (DP), full speed PHY of the microcontroller.
+
+Number of functions is limited by endpoints of the peripheral: a serial port
+uses 2 endpoint numbers, HID interface uses 1. Available are: 7 (stm32f1), 3
+(OTG FS of stm32f4), 5 (OTG FS of stm32f7, OTG HS of stm32f4), 8 (OTG HS of
+stm32f7, stm32h7). OTG HS of stm32f4 cannot be used when the USBH driver is
+enabled. USB of stm32f1 cannot be used with CAN1 (shared memory).
+
+\subsection drv-usbd-ddesc-cfgstr Configuration string
+Configuration string (@ref IOCTL_USBD__CONFIGURE_STR, program `modprobe -c`) is
+a list of `key=value` pairs separated by commas, values are described in @ref
+IOCTL_DEVICE__CONFIGURE_STR. All keys are set by each configuration (not given:
+value of column Omitted).
+
+| Key            | Value  | Omitted    | Description |
+|----------------|--------|------------|-------------|
+| `port`         | text   | fs         | Peripheral: `fs` (OTG FS), `hs` (OTG HS), not used by stm32f1 |
+| `speed`        | text   | high       | Maximal speed of port `hs` with high speed PHY: `high`, `full` (12 Mbps by the same PHY, e.g. for tests or poor cable), other ports always work at full speed |
+| `cdc`          | number | 0          | Number of virtual serial ports |
+| `hid0`         | text   | none       | HID interface 0: `none`, `mouse`, `keyboard`, `raw` (64-byte reports) |
+| `hid1`         | text   | none       | HID interface 1 |
+| `vid`          | number | 0x1209     | Vendor ID |
+| `pid`          | number | 0x0001     | Product ID |
+| `release`      | number | 0x0100     | Release of device (BCD) |
+| `manufacturer` | text   | dnx RTOS   | Manufacturer name (ASCII, max. 31 characters) |
+| `product`      | text   | USB device | Product name (ASCII, max. 31 characters) |
+| `serial`       | text   | CPU ID     | Serial number (ASCII, max. 31 characters) |
+| `power_ma`     | number | 100        | Maximal current taken from the bus [mA] |
+| `self_powered` | bool   | 0          | Device has own power supply |
+| `vbus_sense`   | bool   | 0          | OTG peripherals: detection of connection by VBUS pin |
+| `pullup_port`  | number | not used   | stm32f1: GPIO port index of DP pull-up control, used with pullup_pin |
+| `pullup_pin`   | number | not used   | stm32f1: GPIO pin index of DP pull-up control |
+| `pullup_low`   | bool   | 0          | stm32f1: pull-up is enabled by low level |
+
+Default vid and pid are test numbers (pid.codes), products need own numbers.
+
 @code
-ioctl(fileno(ep0), IOCTL_USBD__START);
+modprobe -i USBD 0 0 /dev/usbd -c port=hs,cdc=1,hid0=mouse
+modprobe -i USBD 0 1 /dev/ttyACM0
+modprobe -i USBD 0 17 /dev/usbhid0
 @endcode
-After this operation a USB host will send several commands. Commands should be
-handled by application code.
 
 \subsection drv-usbd-ddesc-write Data write
-In most cases writing data to Endpoint is the same as writing to regular file.
-One should keep in mind that data flow is controlled directly by host device and
-selected device class. Writing is possible only when Endpoint is set to write
-(regulated by device-type class). In this case driver is waiting for data to be
-readout by host.
+Serial port: data is sent to the host. When no program of the host uses the
+port (DTR not set) or USB is disconnected, data is lost and the write does not
+wait (as on UART without receiver). When the port is open but the host does
+not read, write waits for space in the buffer.
+
+HID: one write sends one report (not longer than the report of selected type,
+missing bytes are 0): @ref USBD_HID_mouse_report_t, @ref
+USBD_HID_keyboard_report_t or 64 bytes of data. ENOTCONN error is reported
+when the device is not configured by the host.
 
 \subsection drv-usbd-ddesc-read Data read
-In most cases reading data from Endpoint is the same as reading to regular file.
-One should keep in mind that data flow is controlled directly by host device and
-selected device class. Reading is possible only when Endpoint is set to read
-(regulated by device-type class). IN this case driver is waiting for host data
-write.
+Serial port: received data. The host is stopped when the buffer is full (data is
+not lost).
+
+HID: one read returns one report of the host (keyboard: 1 byte with state
+of LEDs, raw: 64 bytes). A few last reports are stored.
 
 @{
 */
@@ -102,869 +155,172 @@ write.
   Include files
 ==============================================================================*/
 #include "drivers/ioctl_macros.h"
+#include "drivers/class/device/ioctl.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-// TODO USBD module shall be more universal
-
 /*==============================================================================
   Exported macros
 ==============================================================================*/
-#ifndef __packed
-#define __packed __attribute__((__packed__))
-#endif
-
-/** endianness */
-#define HTOUSBS(x) (x)
-#define USBTOHS(x) (x)
-#define HTOUSBL(x) (x)
-#define USBTOHL(x) (x)
-
-/** Device, interface class, subclass, etc. */
-#define USB_CLASS__SPECIFIED_AT_INTERFACE_LEVEL    0x00
-#define USB_SUBCLASS__SPECIFIED_AT_INTERFACE_LEVEL 0x00
-#define USB_PROTOCOL__SPECIFIED_AT_INTERFACE_LEVEL 0x00
-
-#define USB_CLASS__AUDIO             0x01
-#define USB_SUBCLASS__AUDIOCONTROL   0x01
-#define USB_SUBCLASS__AUDIOSTREAMING 0x02
-#define USB_SUBCLASS__MIDISTREAMING  0x03
-
-#define USB_CLASS__COMMUNICATION_DEVICE      0x02
-#define USB_CLASS__COMMUNICATION_INTERFACE   0x02
-#define USB_CLASS__DATA_INTERFACE            0x0A
-#define USB_SUBCLASS__ABSTRACT_CONTROL_MODEL 0x02
-
-#define USB_CLASS__HUMAN_INTERFACE_DEVICE 0x03
-#define USB_SUBCLASS__BOOT_INTERFACE      0x01
-#define USB_PROTOCOL__KEYBOARD            0x01
-#define USB_PROTOCOL__MOUSE               0x02
-
-#define USB_CLASS__MASS_STORAGE           0x08
-#define USB_SUBCLASS__SCSI_TRANSPARENT    0x06
-#define USB_PROTOCOL__BULK_ONLY_TRANSPORT 0x50
-
-#define USB_CLASS__VENDOR_SPECIFIC 0xFF
-
-/** Device status returned in GET_STATUS request */
-#define USB_STATUS_SELF_POWERED  0x0001
-#define USB_STATUS_REMOTE_WAKEUP 0x0002
-
-/** Endpoint mask and directions */
-#define USB_ENDP_DIRECTION_MASK 0x80
-#define USB_ENDP_NUMBER_MASK    0x7f
-#define USB_ENDP_IN             0x80
-#define USB_ENDP_OUT            0x00
-
-/** The bmAttributes field in the endpoint descriptor */
-#define CONTROL_TRANSFER_BM             0x00
-#define ISOCHRONOUS_TRANSFER_BM         0x01
-#define BULK_TRANSFER_BM                0x02
-#define INTERRUPT_TRANSFER_BM           0x03
-#define ASYNCHRONOUS_ENDPOINT           0x04
-#define ADAPTIVE_ENDPOINT               0x08
-#define SYNCHRONOUS_ENDPOINT            0x0c
-#define FEEDBACK_ENDPOINT               0x10
-#define IMPLICIT_FEEDBACK_DATA_ENDPOINT 0x20
-
-/** Endpoint wMaxPacketSize */
-#define USB_MAX_LS_CONTROL_PACKET_SIZE     8
-#define USB_MAX_FS_CONTROL_PACKET_SIZE     64
-#define USB_MAX_HS_CONTROL_PACKET_SIZE     64
-#define USB_MAX_FS_ISOCHRONOUS_PACKET_SIZE 1023
-#define USB_MAX_HS_ISOCHRONOUS_PACKET_SIZE 1024
-#define USB_MAX_FS_BULK_PACKET_SIZE        64
-#define USB_MAX_HS_BULK_PACKET_SIZE        512
-#define USB_MAX_LS_INTERRUPT_PACKET_SIZE   8
-#define USB_MAX_FS_INTERRUPT_PACKET_SIZE   64
-#define USB_MAX_HS_INTERRUPT_PACKET_SIZE   1024
-
-/** The language selector in the string descriptor */
-#define USB_LANG_US_ENGLISH 0x0409
-#define USB_LANG_POLISH     0x0415
-
-/** Mouse boot protocol report */
-#define USB_MOUSE_LEFT_BUTTON   (1 << 0)
-#define USB_MOUSE_RIGHT_BUTTON  (1 << 1)
-#define USB_MOUSE_MIDDLE_BUTTON (1 << 2)
-#define USB_MOUSE_BUTTON_4      (1 << 3)
-#define USB_MOUSE_BUTTON_5      (1 << 4)
-
-/** Keyboard boot protocol report */
-#define USB_KEYBOARD_LEFT_CTRL   (1 << 0)
-#define USB_KEYBOARD_LEFT_SHIFT  (1 << 1)
-#define USB_KEYBOARD_LEFT_ALT    (1 << 2)
-#define USB_KEYBOARD_LEFT_GUI    (1 << 3)
-#define USB_KEYBOARD_RIGHT_CTRL  (1 << 4)
-#define USB_KEYBOARD_RIGHT_SHIFT (1 << 5)
-#define USB_KEYBOARD_RIGHT_ALT   (1 << 6)
-#define USB_KEYBOARD_RIGHT_GUI   (1 << 7)
-
-#define USB_KEYBOARD_NUM_LOCK_LED    (1 << 0)
-#define USB_KEYBOARD_CAPS_LOCK_LED   (1 << 1)
-#define USB_KEYBOARD_SCROLL_LOCK_LED (1 << 2)
-#define USB_KEYBOARD_COMPOSE_LED     (1 << 3)
-#define USB_KEYBOARD_KANA_LED        (1 << 4)
-
-#define USB_KEYBOARD_MAX_PRESSED_KEYS 6
-#define USB_KEYBOARD_CAPS_LOCK_CODE   57
-#define USB_KEYBOARD_NUM_LOCK_CODE    83
-
-/** Mass Storage Class requests */
-#define USB_MASS_STORAGE_REQUEST_CBWCB_LENGTH 16
-
-#define USB_MASS_STORAGE_BOT_CBW_SIGNATURE            0x43425355
-#define USB_MASS_STORAGE_BOT_CBW_FLAGS_RESERVED_BITS  0x7F
-#define USB_MASS_STORAGE_BOT_CBW_LUN_RESERVED_BITS    0xF0
-#define USB_MASS_STORAGE_BOT_CBW_CB_LENGTH_RESRV_BITS 0xE0
-#define USB_MASS_STORAGE_BOT_CBW_DATA_IN              0x80
-
-#define USB_MASS_STORAGE_BOT_CSW_SIGNATURE      0x53425355
-#define USB_MASS_STORAGE_BOT_CSW_COMMAND_PASSED 0x00
-#define USB_MASS_STORAGE_BOT_CSW_COMMAND_FAILED 0x01
-#define USB_MASS_STORAGE_BOT_CSW_PHASE_ERROR    0x02
-#define USB_MASS_STORAGE_BOT_UNDEF_ERROR        0xFF
-
-//------------------------------------------------------------------------------
-// Constants related with USB module (do not edit)
-//------------------------------------------------------------------------------
-#define _USBD_NUMBER_OF_ENDPOINTS 8
-
-#ifdef _USBD_ENDPOINT0_SIZE
-#define USBD_EP0_SIZE _USBD_ENDPOINT0_SIZE
-#else
-#define USBD_EP0_SIZE 8
-#endif
-
-//------------------------------------------------------------------------------
-// Helper macros
-//------------------------------------------------------------------------------
-//==============================================================================
 /**
- * @brief Macro set configuration IN for selected endpoint (an item of usb_ep_config_t)
- *
- * @param usbd_transfer_t__transfer      transfer type
- * @param u16_t__size                    size of buffer
+ *  @brief  Configure USB device and connect it to the host (device 0).
+ *  @param  [WR] @ref USBD_config_t * configuration
+ *  @return On success 0 is returned, otherwise -1 and errno is set (ENODEV:
+ *          peripheral does not exist or PHY does not respond, ENOSPC: too many
+ *          functions for the peripheral).
  */
-//==============================================================================
-#define USBD_EP_CONFIG_IN(usbd_transfer_t__transfer, u16_t__size) \
-        {.IN_enabled = true,                                      \
-                .OUT_enabled = false,                             \
-                .transfer_type = usbd_transfer_t__transfer,       \
-                .IN_buffer_size = u16_t__size,                    \
-                .OUT_buffer_size = 0}
+#define IOCTL_USBD__CONFIGURE _IOW(USBD, 0x00, const USBD_config_t *)
 
-//==============================================================================
 /**
- * @brief Macro set configuration OUT for selected endpoint (an item of usb_ep_config_t)
- *
- * @param usbd_transfer_t__transfer      transfer type
- * @param u16_t__size                    size of buffer
+ *  @brief  Configure device by configuration string, keys and values:
+ *          @ref drv-usbd-ddesc-cfgstr.
+ *  @param  [WR] const char * configuration string
+ *  @return On success 0 is returned, otherwise -1 and @ref errno is set.
  */
-//==============================================================================
-#define USBD_EP_CONFIG_OUT(usbd_transfer_t__transfer, u16_t__size) \
-        {.IN_enabled = false,                                      \
-                .OUT_enabled = true,                               \
-                .transfer_type = usbd_transfer_t__transfer,        \
-                .IN_buffer_size = 0,                               \
-                .OUT_buffer_size = u16_t__size}
+#define IOCTL_USBD__CONFIGURE_STR IOCTL_DEVICE__CONFIGURE_STR
 
-//==============================================================================
 /**
- * @brief Macro set configuration IN & OUT for selected endpoint (an item of
- * usb_ep_config_t)
- *
- * @param usbd_transfer_t__transfer      transfer type
- * @param u16_t__in_size                 size of IN buffer
- * @param u16_t__out_size                size of OUT buffer
+ *  @brief  State of USB device (all devices of the driver).
+ *  @param  [RD] @ref USBD_status_t * state
+ *  @return On success 0 is returned, otherwise -1 and errno is set.
  */
-//==============================================================================
-#define USBD_EP_CONFIG_IN_OUT(usbd_transfer_t__transfer, u16_t__in_size, u16_t__out_size) \
-        {.IN_enabled = true,                                                              \
-                .OUT_enabled = true,                                                      \
-                .transfer_type = usbd_transfer_t__transfer,                               \
-                .IN_buffer_size = u16_t__in_size,                                         \
-                .OUT_buffer_size = u16_t__out_size}
+#define IOCTL_USBD__GET_STATUS _IOR(USBD, 0x01, USBD_status_t *)
 
-//==============================================================================
 /**
- * @brief Macro disable selected endpoint (an item of usb_ep_config_t)
+ *  @brief  Connect device to the host (device 0, only after disconnect,
+ *          the device is connected by configuration).
+ *  @return On success 0 is returned, otherwise -1 and errno is set.
  */
-//==============================================================================
-#define USBD_EP_CONFIG_DISABLED() \
-        {.IN_enabled = false, .OUT_enabled = false, .transfer_type = 0, .IN_buffer_size = 0, .OUT_buffer_size = 0}
+#define IOCTL_USBD__CONNECT _IO(USBD, 0x02)
 
-//------------------------------------------------------------------------------
-// IOCTL definitions
-//------------------------------------------------------------------------------
-//==============================================================================
 /**
- * @brief The request starts the USB device (the device will be visible by the host).
- * @return On success 0 is returned, otherwise -1.
+ *  @brief  Disconnect device from the host (device 0).
+ *  @return On success 0 is returned, otherwise -1 and errno is set.
  */
-//==============================================================================
-#define IOCTL_USBD__START _IO(USBD, 0x00)
+#define IOCTL_USBD__DISCONNECT _IO(USBD, 0x03)
 
-//==============================================================================
 /**
- * @brief The request stops the USB device (the device will not be visible by the host).
- * @return On success 0 is returned, otherwise -1.
+ *  @brief  State of virtual serial port set by the host (serial ports).
+ *  @param  [RD] @ref USBD_CDC_status_t * state
+ *  @return On success 0 is returned, otherwise -1 and errno is set.
  */
-//==============================================================================
-#define IOCTL_USBD__STOP _IO(USBD, 0x01)
+#define IOCTL_USBD__GET_CDC_STATUS _IOR(USBD, 0x04, USBD_CDC_status_t *)
 
-//==============================================================================
-/**
- * @brief The request configures Endpoints 1 to 7. The settings of the Endpoint 0
- *        from given configuration are ignored.
- * @param [WR] usbd_ep_config_t endpoint configuration
- * @return On success 0 is returned, otherwise -1.
- */
-//==============================================================================
-#define IOCTL_USBD__CONFIGURE_EP_1_7 _IOW(USBD, 0x02, const USBD_ep_config_t *)
+/** Minor number of USB device. */
+#define USBD_MINOR__DEVICE 0
 
-//==============================================================================
-/**
- * @brief The request sets the address of the device (received from host in the SETUP
- * packet).
- * @param [WR] uint16_t address
- * @return On success 0 is returned, otherwise -1.
- */
-//==============================================================================
-#define IOCTL_USBD__SET_ADDRESS _IOW(USBD, 0x03, uint16_t *)
+/** Minor number of virtual serial port (0..). */
+#define USBD_MINOR__CDC(port) (1 + (port))
 
-//==============================================================================
-/**
- * @brief The request sends the ZLP by the selected endpoint.
- * @return On success 0 is returned, otherwise -1.
- */
-//==============================================================================
-#define IOCTL_USBD__SEND_ZLP _IO(USBD, 0x04)
+/** Minor number of HID interface (0..). */
+#define USBD_MINOR__HID(interface) (17 + (interface))
 
-//==============================================================================
-/**
- * @brief The request sets a STALL status in the selected endpoint.
- * @param [WR] The endpoint number determined by the 'uint16_t' type. The IN/OUT endpoint
- *        is recognized by most significant bit as is defined by the USB standard
- * @return On success 0 is returned, otherwise -1.
- */
-//==============================================================================
-#define IOCTL_USBD__SET_EP_STALL _IOW(USBD, 0x05, uint16_t *)
+/** Maximal number of HID interfaces. */
+#define USBD_HID_MAX 2
 
-//==============================================================================
-/**
- * @brief The request sets a VALID (ACK) status in the selected endpoint.
- * @param [WR] The endpoint number determined by the 'uint16_t' type. The IN/OUT endpoint
- *        is recognized by most significant bit as is defined by the USB standard.
- * @return On success 0 is returned, otherwise -1.
- */
-//==============================================================================
-#define IOCTL_USBD__SET_EP_VALID _IOW(USBD, 0x06, uint16_t *)
+/** Size of report of HID interface of type USBD_HID__RAW. */
+#define USBD_HID_RAW_REPORT_SIZE 64
 
-//==============================================================================
-/**
- * @brief The request returns a USB reset status.
- * @param [RD] The pointer to the bool that indicate that reset was occurred.
- * @return On success 0 is returned, otherwise -1.
- */
-//==============================================================================
-#define IOCTL_USBD__WAS_RESET _IOR(USBD, 0x07, bool *)
-
-//==============================================================================
-/**
- * @brief The request wait for the SETUP packet.
- * @param [RD] The pointer to the usb_setup_container_t that contains setup packet buffer
- *        and read-timeout configuration.
- * @return On success 0 is returned, otherwise -1.
- */
-//==============================================================================
-#define IOCTL_USBD__GET_SETUP_PACKET _IOR(USBD, 0x08, USBD_setup_container_t *)
-
-//==============================================================================
-/**
- * @brief The request sets the error status (IN STALL, OUT STALL) in the
- *        selected endpoint.
- * @return On success 0 is returned, otherwise -1.
- */
-//==============================================================================
-#define IOCTL_USBD__SET_ERROR_STATUS _IO(USBD, 0x09)
-
-//==============================================================================
-/**
- * @brief The request gets the error counter. The counter is cleared after read operation.
- * @param [RD] The pointer to integer of 'uint16_t' type
- * @return On success 0 is returned, otherwise -1.
- */
-//==============================================================================
-#define IOCTL_USBD__GET_ERROR_COUNTER _IOR(USBD, 0x0A, uint16_t *)
+/** Buttons of mouse report. */
+#define USBD_HID_MOUSE_BUTTON__LEFT   0x01
+#define USBD_HID_MOUSE_BUTTON__RIGHT  0x02
+#define USBD_HID_MOUSE_BUTTON__MIDDLE 0x04
 
 /*==============================================================================
   Exported object types
 ==============================================================================*/
-/** visible device states */
-typedef enum {
-        USB_STATE__DISCONNECTED = 0x00,
-        USB_STATE__ATTACHED = 0x01,
-        USB_STATE__POWERED = 0x03,
-        USB_STATE__DEFAULT = 0x07,
-        USB_STATE__ADDRESS = 0x0f,
-        USB_STATE__CONFIGURED = 0x1f,
-        USB_STATE__SUSPENDED = 0x80
-} usb_state_t;
-
-typedef enum {
-        USB_EP_NUM__ENDP0 = 0,
-        USB_EP_NUM__ENDP1 = 1,
-        USB_EP_NUM__ENDP2 = 2,
-        USB_EP_NUM__ENDP3 = 3,
-        USB_EP_NUM__ENDP4 = 4,
-        USB_EP_NUM__ENDP5 = 5,
-        USB_EP_NUM__ENDP6 = 6,
-        USB_EP_NUM__ENDP7 = 7,
-        USB_EP_NUM__ENDP8 = 8,
-        USB_EP_NUM__ENDP9 = 9,
-        USB_EP_NUM__ENDP10 = 10,
-        USB_EP_NUM__ENDP11 = 11,
-        USB_EP_NUM__ENDP12 = 12,
-        USB_EP_NUM__ENDP13 = 13,
-        USB_EP_NUM__ENDP14 = 14,
-        USB_EP_NUM__ENDP15 = 15,
-        ENDP_MAX_COUNT = 16
-} usb_ep_num_t;
-
-/** PID tokens */
-typedef enum {
-        USB_PID__OUT = 0x1,
-        USB_PID__IN = 0x9,
-        USB_PID__SOF = 0x5,
-        USB_PID__SETUP = 0xD,
-        USB_PID__DATA0 = 0x3,
-        USB_PID__DATA1 = 0xB,
-        USB_PID__DATA2 = 0x7,
-        USB_PID__MDATA = 0xF,
-        USB_PID__ACK = 0x2,
-        USB_PID__NAK = 0xA,
-        USB_PID__STALL = 0xE,
-        USB_PID__NYET = 0x6,
-        USB_PID__PRE = 0xC,
-        USB_PID__ERR = 0xC,
-        USB_PID__SPLIT = 0x8,
-        USB_PID__PING = 0x4,
-        USB_PID__RESERVED = 0x0
-} usb_pid_t;
-
-/** The bmAttributes field in the endpoint descriptor */
-typedef enum {
-        USB_TRANSFER__CONTROL = 0,
-        USB_TRANSFER__ISOCHRONOUS = 1,
-        USB_TRANSFER__BULK = 2,
-        USB_TRANSFER__INTERRUPT = 3
-} usb_transfer_t;
-
-/** The setup packet format */
-typedef struct {
-        uint8_t bmRequestType;
-        uint8_t bRequest;
-        uint16_t wValue;
-        uint16_t wIndex;
-        uint16_t wLength;
-} __packed usb_setup_packet_t;
-
-/** The notification packet format */
-typedef struct {
-        uint8_t bmRequestType;
-        uint8_t bNotification;
-        uint16_t wValue;
-        uint16_t wIndex;
-        uint16_t wLength;
-} __packed usb_notification_packet_t;
-
-/** The bmRequestType field in the setup packet */
-enum bmRequestType {
-        REQUEST_DIRECTION_MASK = 0x80, /* mask to get transfer direction */
-        DEVICE_TO_HOST = 0x80,
-        HOST_TO_DEVICE = 0x00,
-        REQUEST_TYPE_MASK = 0x60, /* mask to get request type */
-        STANDARD_REQUEST = 0x00,
-        CLASS_REQUEST = 0x20,
-        VENDOR_REQUEST = 0x40,
-        REQUEST_RECIPIENT_MASK = 0x1f, /* mask to get recipient */
-        DEVICE_RECIPIENT = 0x00,
-        INTERFACE_RECIPIENT = 0x01,
-        ENDPOINT_RECIPIENT = 0x02
-};
-
-/** The bmAttributes field in the configuration descriptor */
-enum bmAttributes {
-        D7_RESERVED = (1 << 7),
-        SELF_POWERED = (1 << 6),
-        REMOTE_WAKEUP = (1 << 5)
-};
-
-/** The bRequest field in the standard request setup packet */
-typedef enum {
-        GET_STATUS = 0,
-        CLEAR_FEATURE = 1,
-        _RESERVED0 = 2,
-        SET_FEATURE = 3,
-        _RESERVED1 = 4,
-        SET_ADDRESS = 5,
-        GET_DESCRIPTOR = 6,
-        SET_DESCRIPTOR = 7,
-        GET_CONFIGURATION = 8,
-        SET_CONFIGURATION = 9,
-        GET_INTERFACE = 10,
-        SET_INTERFACE = 11,
-        SYNCH_FRAME = 12
-} usb_standard_request_t;
-
-/** The bRequest field in the audio class specific request setup */
-typedef enum {
-        SET_CUR = 0x01,
-        GET_CUR = 0x81,
-        SET_MIN = 0x02,
-        GET_MIN = 0x82,
-        SET_MAX = 0x03,
-        GET_MAX = 0x83,
-        SET_RES = 0x04,
-        GET_RES = 0x84,
-        SET_MEM = 0x05,
-        GET_MEM = 0x85,
-        GET_STAT = 0xff
-} usb_ac_request_t;
-
-/** CS value in the audio class specific request setup */
-typedef enum {
-        MUTE_CONTROL = 0x01,
-        VOLUME_CONTROL = 0x02,
-        BASS_CONTROL = 0x03,
-        MID_CONTROL = 0x04,
-        TREBLE_CONTROL = 0x05,
-        GRAPHIC_EQUALIZER_CONTROL = 0x06,
-        AUTOMATIC_GAIN_CONTROL = 0x07,
-        DELAY_CONTROL = 0x08,
-        BASS_BOOST_CONTROL = 0x09,
-        LOUDNESS_CONTROL = 0x0a
-} usb_ac_feature_unit_control_selector_t;
-
-typedef enum {
-        SEND_ENCAPSULATED_COMMAND = 0x00,
-        GET_ENCAPSULATED_COMMAND = 0x01,
-        SET_COMM_FEATURE = 0x02,
-        GET_COMM_FEATURE = 0x03,
-        CLEAR_COMM_FEATURE = 0x04,
-        SET_AUX_LINE_STATE = 0x10,
-        SET_HOOK_STATE = 0x11,
-        PULSE_SETUP = 0x12,
-        SEND_PULSE = 0x13,
-        SET_PULSE_TIME = 0x14,
-        RING_AUX_JACK = 0x15,
-        SET_LINE_CODING = 0x20,
-        GET_LINE_CODING = 0x21,
-        SET_CONTROL_LINE_STATE = 0x22,
-        SEND_BREAK = 0x23,
-        SET_RINGER_PARAMS = 0x30,
-        GET_RINGER_PARAMS = 0x31,
-        SET_OPERATION_PARAMS = 0x32,
-        GET_OPERATION_PARAMS = 0x33,
-        SET_LINE_PARAMS = 0x34,
-        GET_LINE_PARAMS = 0x35,
-        DIAL_DIGITS = 0x36
-        /* ... and many more ... */
-} usb_cdc_request_t;
-
-/** The bNotification field in the CDC notification packet */
-typedef enum {
-        NETWORK_CONNECTION = 0x00,
-        RESPONSE_AVAILABLE = 0x01,
-        AUX_JACK_HOOK_STATE = 0x08,
-        RING_DETECT = 0x09,
-        SERIAL_STATE = 0x20,
-        CALL_STATE_CHANGE = 0x28,
-        LINE_STATE_CHANGE = 0x29
-} usb_cdc_pstn_subclass_notification_t;
-
-/** The bRequest field in the HID class request setup packet */
-typedef enum {
-        GET_REPORT = 1,
-        GET_IDLE = 2,
-        GET_PROTOCOL = 3,
-        SET_REPORT = 9,
-        SET_IDLE = 10,
-        SET_PROTOCOL = 11
-} usb_hid_request_t;
-
-typedef enum {
-        HID_BOOT_PROTOCOL = 0,
-        HID_REPORT_PROTOCOL = 1
-} usb_hid_protocol_t;
-
-/** When bRequest is CLEAR_FEATURE or SET_FEATURE, the wValue field
-    contains the feature selector. */
-typedef enum {
-        ENDPOINT_HALT = 0,
-        DEVICE_REMOTE_WAKEUP = 1,
-        TEST_MODE = 2
-} usb_feature_selector_t;
-
 /**
- * When bRequest is GET_DESCRIPTOR or SET_DESCRIPTOR, the wValue field
- * contains the descriptor type. The same values are used in the
- * bDescriptorType field in all descriptors.
+ * USB peripheral.
  */
 typedef enum {
-        DEVICE_DESCRIPTOR = 1,
-        CONFIGURATION_DESCRIPTOR = 2,
-        STRING_DESCRIPTOR = 3,
-        INTERFACE_DESCRIPTOR = 4,
-        ENDPOINT_DESCRIPTOR = 5,
-        DEVICE_QUALIFIER_DESCRIPTOR = 6,
-        OTHER_SPEED_CONFIGURATION_DESCRIPTOR = 7,
-        INTERFACE_POWER_DESCRIPTOR = 8,
-        OTG_DESCRIPTOR = 9,
-        DEBUG_DESCRIPTOR = 10,
-        INTERFACE_ASSOCIATION_DESCRIPTOR = 11,
-        CS_UNDEFINED_DESCRIPTOR = 0x20,
-        CS_DEVICE_DESCRIPTOR = 0x21,
-        CS_CONFIGURATION_DESCRIPTOR = 0x22,
-        CS_STRING_DESCRIPTOR = 0x23,
-        CS_INTERFACE_DESCRIPTOR = 0x24,
-        CS_ENDPOINT_DESCRIPTOR = 0x25
-} usb_descriptor_type_t;
-
-typedef enum {
-        AC_HEADER_DESCRIPTOR = 0x01,
-        AC_INPUT_TERMINAL_DESCRIPTOR = 0x02,
-        AC_OUTPUT_TERMINAL_DESCRIPTOR = 0x03,
-        AC_MIXER_UNIT_DESCRIPTOR = 0x04,
-        AC_SELECTOR_UNIT_DESCRIPTOR = 0x05,
-        AC_FEATURE_UNIT_DESCRIPTOR = 0x06,
-        AC_PROCESSING_UNIT_DESCRIPTOR = 0x07,
-        AC_EXTENSION_UNIT_DESCRIPTOR = 0x08
-} usb_audio_control_interface_descriptor_subtype_t;
-
-typedef enum {
-        AS_GENERAL_DESCRIPTOR = 0x01,
-        AS_FORMAT_TYPE_DESCRIPTOR = 0x02,
-        AS_FORMAT_SPECIFIC_DESCRIPTOR = 0x03
-} usb_audio_streaming_interface_descriptor_subtype_t;
-
-typedef enum {
-        EP_GENERAL_DESCRIPTOR = 0x01
-} usb_audio_data_endpoint_descriptor_subtype_t;
-
-typedef enum {
-        CDC_HEADER_DESCRIPTOR = 0x00,
-        CDC_CALL_MANAGEMENT_DESCRIPTOR = 0x01,
-        CDC_ACM_DESCRIPTOR = 0x02,
-        CDC_UNION_DESCRIPTOR = 0x06
-} usb_communication_data_class_functional_descriptor_subtype_t;
-
-typedef enum {
-        HID_MAIN_DESCRIPTOR = 0x21,
-        HID_REPORT_DESCRIPTOR = 0x22,
-        HID_PHYSICAL_DESCRIPTOR = 0x23,
-} usb_hid_descriptor_type_t;
-
-/** Descriptor formats */
-typedef struct {
-        uint8_t bLength;
-        uint8_t bDescriptorType;
-        uint16_t bcdUSB;
-        uint8_t bDeviceClass;
-        uint8_t bDeviceSubClass;
-        uint8_t bDeviceProtocol;
-        uint8_t bMaxPacketSize0;
-        uint16_t idVendor;
-        uint16_t idProduct;
-        uint16_t bcdDevice;
-        uint8_t iManufacturer;
-        uint8_t iProduct;
-        uint8_t iSerialNumber;
-        uint8_t bNumConfigurations;
-} __packed usb_device_descriptor_t;
-
-typedef struct {
-        uint8_t bLength;
-        uint8_t bDescriptorType;
-        uint16_t bcdUSB;
-        uint8_t bDeviceClass;
-        uint8_t bDeviceSubClass;
-        uint8_t bDeviceProtocol;
-        uint8_t bMaxPacketSize0;
-        uint8_t bNumConfigurations;
-        uint8_t bReserved;
-} __packed usb_device_qualifier_descriptor_t;
-
-typedef struct {
-        uint8_t bLength;
-        uint8_t bDescriptorType;
-        uint16_t wTotalLength;
-        uint8_t bNumInterfaces;
-        uint8_t bConfigurationValue;
-        uint8_t iConfiguration;
-        uint8_t bmAttributes;
-        uint8_t bMaxPower;
-} __packed usb_configuration_descriptor_t;
-
-typedef struct {
-        uint8_t bLength;
-        uint8_t bDescriptorType;
-        uint8_t bInterfaceNumber;
-        uint8_t bAlternateSetting;
-        uint8_t bNumEndpoints;
-        uint8_t bInterfaceClass;
-        uint8_t bInterfaceSubClass;
-        uint8_t bInterfaceProtocol;
-        uint8_t iInterface;
-} __packed usb_interface_descriptor_t;
-
-typedef struct {
-        uint8_t bLength;
-        uint8_t bDescriptorType;
-        uint8_t bEndpointAddress;
-        uint8_t bmAttributes;
-        uint16_t wMaxPacketSize;
-        uint8_t bInterval;
-} __packed usb_endpoint_descriptor_t;
-
-typedef struct {
-        uint8_t bLength;
-        uint8_t bDescriptorType;
-        uint16_t bcdHID;
-        uint8_t bCountryCode;
-        uint8_t bNumDescriptors;
-        uint8_t bDescriptorType1;
-        uint16_t wDescriptorLength1;
-} __packed usb_hid_descriptor_t;
-
-typedef struct {
-        uint8_t bFunctionLength;
-        uint8_t bDescriptorType;
-        uint8_t bDescriptorSubtype;
-        uint16_t bcdCDC;
-} __packed usb_cdc_header_descriptor_t;
-
-typedef struct {
-        uint8_t bFunctionLength;
-        uint8_t bDescriptorType;
-        uint8_t bDescriptorSubtype;
-        uint8_t bmCapabilities;
-        uint8_t bDataInterface;
-} __packed usb_cdc_call_management_descriptor_t;
-
-typedef struct {
-        uint8_t bFunctionLength;
-        uint8_t bDescriptorType;
-        uint8_t bDescriptorSubtype;
-        uint8_t bmCapabilities;
-} __packed usb_cdc_acm_descriptor_t;
-
-typedef struct {
-        uint8_t bFunctionLength;
-        uint8_t bDescriptorType;
-        uint8_t bDescriptorSubtype;
-        uint8_t bControlInterface;
-        uint8_t bSubordinateInterface0;
-} __packed usb_cdc_union_descriptor_t;
-
-typedef struct {
-        uint8_t bLength;
-        uint8_t bDescriptorType;
-        uint8_t bDescriptorSubtype;
-        uint16_t bcdADC;
-        uint16_t wTotalLength;
-        uint8_t bInCollection;
-        uint8_t baInterfaceNr;
-} __packed usb_ac_header_descriptor_t;
-
-typedef struct {
-        uint8_t bLength;
-        uint8_t bDescriptorType;
-        uint8_t bDescriptorSubtype;
-        uint8_t bTerminalID;
-        uint16_t wTerminalType;
-        uint8_t bAssocTerminal;
-        uint8_t bNrChannels;
-        uint16_t wChannelConfig;
-        uint8_t iChannelNames;
-        uint8_t iTerminal;
-} __packed usb_ac_input_terminal_descriptor_t;
-
-typedef struct {
-        uint8_t bLength;
-        uint8_t bDescriptorType;
-        uint8_t bDescriptorSubtype;
-        uint8_t bUnitID;
-        uint8_t bSourceID;
-        uint8_t bControlSize;
-        uint16_t bmaControls0;
-        uint8_t iFeature;
-} __packed usb_ac_feature_unit_descriptor_t;
-
-typedef struct {
-        uint8_t bLength;
-        uint8_t bDescriptorType;
-        uint8_t bDescriptorSubtype;
-        uint8_t bTerminalID;
-        uint16_t wTerminalType;
-        uint8_t bAssocTerminal;
-        uint8_t bSourceID;
-        uint8_t iTerminal;
-} __packed usb_ac_output_terminal_descriptor_t;
-
-typedef struct {
-        uint8_t bLength;
-        uint8_t bDescriptorType;
-        uint8_t bDescriptorSubtype;
-        uint8_t bTerminalLink;
-        uint8_t bDelay;
-        uint16_t wFormatTag;
-} __packed usb_as_general_descriptor_t;
-
-typedef struct {
-        uint8_t bLength;
-        uint8_t bDescriptorType;
-        uint8_t bDescriptorSubtype;
-        uint8_t bFormatType;
-        uint8_t bNrChannels;
-        uint8_t bSubFrameSize;
-        uint8_t bBitResolution;
-        uint8_t bSamFreqType;
-        uint8_t tSamFreq[3];
-} __packed usb_as_format_type_descriptor_t;
-
-typedef struct {
-        uint8_t bLength;
-        uint8_t bDescriptorType;
-        uint8_t bEndpointAddress;
-        uint8_t bmAttributes;
-        uint16_t wMaxPacketSize;
-        uint8_t bInterval;
-        uint8_t bRefresh;
-        uint8_t bSynchAddress;
-} __packed usb_std_audio_data_endpoint_descriptor_t;
-
-typedef struct {
-        uint8_t bLength;
-        uint8_t bDescriptorType;
-        uint8_t bDescriptorSubtype;
-        uint8_t bmAttributes;
-        uint8_t bLockDelayUnits;
-        uint16_t wLockDelay;
-} __packed usb_cs_audio_data_endpoint_descriptor_t;
-
-#define usb_string_descriptor_t(n)       \
-        struct {                         \
-                uint8_t bLength;         \
-                uint8_t bDescriptorType; \
-                uint16_t bString[(n)];   \
-        } __packed
-
-/** Maximal length USB string descriptor */
-typedef usb_string_descriptor_t(126) usb_max_string_descriptor_t;
-
-/** Mouse boot protocol report */
-typedef struct {
-        uint8_t buttons;
-        int8_t x;
-        int8_t y;
-        int8_t wheel;
-} __packed usb_hid_mouse_boot_report_t;
-
-/** Keyboard boot protocol report */
-typedef struct {
-        uint8_t modifiers;
-        uint8_t reserved;
-        uint8_t key[USB_KEYBOARD_MAX_PRESSED_KEYS];
-} __packed usb_hid_keyboard_boot_report_t;
-
-/** RS-232 emulation data structures */
-typedef struct {
-        uint32_t dwDTERate;  /* bits per second */
-        uint8_t bCharFormat; /* stop bit(s), see below */
-        uint8_t bParityType; /* parity, see below */
-        uint8_t bDataBits;
-} __packed usb_cdc_line_coding_t;
-
-enum bCharFormat {
-        ONE_STOP_BIT = 0,
-        ONE_AND_HALF_STOP_BITS = 1,
-        TWO_STOP_BITS = 2
-};
-
-enum bParityType {
-        NO_PARITY = 0,
-        ODD_PARITY = 1,
-        EVEN_PARITY = 2,
-        MARK_PARITY = 3,
-        SPACE_PARITY = 4
-};
-
-typedef struct {
-        usb_notification_packet_t notification;
-        uint16_t wData;
-} __packed usb_cdc_serial_state_t;
-
-/** Mass Storage Class, Bulk-Only Transport, Command Block Wrapper */
-typedef struct {
-        uint32_t dCBWSignature;
-        uint32_t dCBWTag;
-        uint32_t dCBWDataTransferLength;
-        uint8_t bmCBWFlags;   /* Only 7-th bit, bits 0-6 are reserved. */
-        uint8_t bCBWLUN;      /* Only 4 LS bits, 4 MS bits are reserved. */
-        uint8_t bCBWCBLength; /* Only 5 LS bits, 3 MS bits are reserved. */
-        uint8_t CBWCB[USB_MASS_STORAGE_REQUEST_CBWCB_LENGTH];
-} __packed usb_msc_bot_cbw_t;
-
-typedef struct {
-        uint32_t dCSWSignature;
-        uint32_t dCSWTag;
-        uint32_t dCSWDataResidue;
-        uint8_t dCSWStatus;
-} __packed usb_msc_bot_csw_t;
-
-/** The bRequest field in the Mass Storage Class request setup packet */
-typedef enum {
-        GET_MAX_LUN = 0xFE,
-        BULK_ONLY_RESET = 0xFF
-} usb_msc_requests_t;
+        USBD_PORT__FS, /*!< OTG FS (or the only USB peripheral).*/
+        USBD_PORT__HS, /*!< OTG HS.*/
+} USBD_port_t;
 
 /**
- * Endpoint configuration structure.
+ * Maximal speed of OTG HS with high speed PHY.
  */
-struct usbd_ep_config {
-#ifdef DOXYGEN
-        bool IN_enabled;              /*!< IN enabled.*/
-        bool OUT_enabled;             /*!< OUT enabled.*/
-        usb_transfer_t transfer_type; /*!< Transfer type.*/
-        u16_t IN_buffer_size;         /*!< IN buffer size.*/
-        u16_t OUT_buffer_size;        /*!< OUT buffer size.*/
-#else
-        bool IN_enabled :1;              /*!< IN enabled.*/
-        bool OUT_enabled :1;             /*!< OUT enabled.*/
-        usb_transfer_t transfer_type :2; /*!< Transfer type.*/
-        u16_t IN_buffer_size :10;        /*!< IN buffer size.*/
-        u16_t OUT_buffer_size :10;       /*!< OUT buffer size.*/
-#endif
-};
+typedef enum {
+        USBD_SPEED__HIGH, /*!< High speed (480 Mbps), full speed if the host does not support it.*/
+        USBD_SPEED__FULL, /*!< Full speed (12 Mbps) by the same PHY.*/
+} USBD_speed_t;
 
 /**
- * Endpoints configurations (the ENDP0 configuration is ignored).
+ * Type of HID interface.
  */
-typedef struct {
-        struct usbd_ep_config ep[_USBD_NUMBER_OF_ENDPOINTS];
-} USBD_ep_config_t;
+typedef enum {
+        USBD_HID__NONE,     /*!< Interface not used.*/
+        USBD_HID__MOUSE,    /*!< Mouse, @ref USBD_HID_mouse_report_t.*/
+        USBD_HID__KEYBOARD, /*!< Keyboard, @ref USBD_HID_keyboard_report_t.*/
+        USBD_HID__RAW,      /*!< Vendor data, 64-byte reports in both directions.*/
+} USBD_hid_type_t;
 
 /**
- * SETUP packet container and receive timeout.
+ * Configuration of USB device.
  */
 typedef struct {
-        usb_setup_packet_t packet; /*!< Setup packet.*/
-        int timeout;               /*!< Timeout in milliseconds.*/
-} USBD_setup_container_t;
+        const char *manufacturer;          /*!< Manufacturer name (ASCII, NULL: default).*/
+        const char *product;               /*!< Product name (ASCII, NULL: default).*/
+        const char *serial;                /*!< Serial number (ASCII, NULL: CPU ID).*/
+        u16_t vid;                         /*!< Vendor ID.*/
+        u16_t pid;                         /*!< Product ID.*/
+        u16_t release;                     /*!< Release of device (BCD).*/
+        u16_t power_ma;                    /*!< Maximal current taken from the bus [mA].*/
+        USBD_port_t port;                  /*!< USB peripheral.*/
+        USBD_speed_t speed;                /*!< Maximal speed (OTG HS with high speed PHY).*/
+        USBD_hid_type_t hid[USBD_HID_MAX]; /*!< HID interfaces.*/
+        u8_t cdc;                          /*!< Number of virtual serial ports.*/
+        bool self_powered;                 /*!< Device has own power supply.*/
+        bool vbus_sense;                   /*!< Connection detected by VBUS pin (OTG).*/
+        bool pullup_used;                  /*!< DP pull-up controlled by GPIO (stm32f1).*/
+        bool pullup_active_low;            /*!< Pull-up enabled by low level.*/
+        u8_t pullup_port_idx;              /*!< Port index of pull-up pin.*/
+        u8_t pullup_pin_idx;               /*!< Pin index of pull-up pin.*/
+} USBD_config_t;
+
+/**
+ * State of USB device.
+ */
+typedef struct {
+        bool connected;  /*!< Host communicates with the device.*/
+        bool configured; /*!< Host configured the device (functions can be used).*/
+        bool suspended;  /*!< Bus is suspended (also disconnected cable without VBUS sensing).*/
+        bool high_speed; /*!< High speed (480 Mbps).*/
+} USBD_status_t;
+
+/**
+ * State of virtual serial port.
+ */
+typedef struct {
+        u32_t baud;     /*!< Baud rate selected by the host (not used by the driver).*/
+        u8_t data_bits; /*!< Data bits.*/
+        u8_t parity;    /*!< Parity (0: none, 1: odd, 2: even, 3: mark, 4: space).*/
+        u8_t stop_bits; /*!< Stop bits (0: 1, 1: 1.5, 2: 2).*/
+        bool connected; /*!< Port is open on the host (DTR), USB is active.*/
+        bool rts;       /*!< RTS state.*/
+} USBD_CDC_status_t;
+
+/**
+ * Report of mouse.
+ */
+typedef struct {
+        u8_t buttons; /*!< Pressed buttons, USBD_HID_MOUSE_BUTTON__*.*/
+        i8_t x;       /*!< Movement in X axis.*/
+        i8_t y;       /*!< Movement in Y axis.*/
+        i8_t wheel;   /*!< Vertical wheel.*/
+        i8_t pan;     /*!< Horizontal wheel.*/
+} USBD_HID_mouse_report_t;
+
+/**
+ * Report of keyboard.
+ */
+typedef struct {
+        u8_t modifier; /*!< Modifier keys (bits: L/R CTRL, SHIFT, ALT, GUI).*/
+        u8_t reserved; /*!< Must be 0.*/
+        u8_t key[6];   /*!< Codes of pressed keys (HID usage page 0x07).*/
+} USBD_HID_keyboard_report_t;
 
 /*==============================================================================
   Exported objects

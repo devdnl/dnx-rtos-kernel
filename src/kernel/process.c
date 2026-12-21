@@ -80,7 +80,10 @@
 #define is_proc_valid(proc) \
         (_mm_is_object_in_heap(proc) && (proc->header.self == proc) && (proc->header.type == RES_TYPE_PROCESS))
 
-#define is_tid_in_range(proc, tid) (tid < __OS_PROCESS_MAX_THREADS__)
+#define is_tid_in_range(proc, tid) (tid < (proc)->max_threads)
+
+/* thread data of existing thread (slot was used) */
+#define TD(proc, tid) _process_task_data(proc, tid)
 
 /*
  * Check without heap range search, only for process container read from storage
@@ -162,6 +165,8 @@ static bool process_release(_process_t *proc, task_t *exit_task);
 static void process_orphan_children(_process_t *parent);
 static int get_pid(pid_t *pid);
 static void destroy_all_tasks(_process_t *proc, bool with_zero);
+static int task_data_alloc(_process_t *proc, tid_t tid, task_data_t **td);
+static void process_free(_process_t *proc);
 
 static bool is_appset_table_valid(const _program_table_desc_t *table);
 static bool is_program_entry_known(const _program_entry_t *entry);
@@ -292,6 +297,8 @@ int _process_create(const char *cmd, const _process_attr_t *attr, pid_t *pid)
 
         proc->header.self = proc;
         proc->header.type = RES_TYPE_PROCESS;
+        proc->max_threads = __OS_PROCESS_MAX_THREADS__;
+        proc->tasks.task[0] = &proc->main_task;
 
         err = process_apply_attributes(proc, attr);
         if (err) {
@@ -372,8 +379,8 @@ int _process_create(const char *cmd, const _process_attr_t *attr, pid_t *pid)
 #if __OS_ENABLE_PERMISSIONS__ == _YES_
         /* privileged program (e.g. sudo): effective IDs of root, real IDs of creator */
         if (proc->pdata->flags and (*proc->pdata->flags & _PROGRAM_FLAG_PRIVILEGED)) {
-                proc->taskdata[0].uid = 0;
-                proc->taskdata[0].gid = 0;
+                proc->main_task.uid = 0;
+                proc->main_task.gid = 0;
         }
 #endif
 
@@ -405,6 +412,7 @@ int _process_create(const char *cmd, const _process_attr_t *attr, pid_t *pid)
                 }
         } else {
                 proc->flag |= PROC_FLAG_KWORKER;
+                proc->max_threads = _PROCESS_KERNEL_MAX_THREADS;
         }
 
         err = _kzalloc(_MM_KRN, sizeof(*task_args), 0, _cpuctl_fast_mem, 0, 0, cast(void **, &task_args));
@@ -416,28 +424,28 @@ int _process_create(const char *cmd, const _process_attr_t *attr, pid_t *pid)
                 size_t stack_size = *proc->pdata->stack_depth + (__OS_IRQ_STACK_DEPTH__) + (__OS_IO_STACK_DEPTH__);
                 stack_size = max(stack_size, _STACK_DEPTH_MINIMAL);
 
-                proc->taskdata[0].stack_size = stack_size;
-                proc->taskdata[0].kernelspace = (proc->flag & PROC_FLAG_KWORKER);
-                proc->taskdata[0].id = 0;
-                proc->taskdata[0].syscalls_per_sec = 0;
-                proc->taskdata[0].curr_syscall = NO_SYSCALL;
-                proc->taskdata[0].kill = false;
+                proc->main_task.stack_size = stack_size;
+                proc->main_task.kernelspace = (proc->flag & PROC_FLAG_KWORKER);
+                proc->main_task.id = 0;
+                proc->main_task.syscalls_per_sec = 0;
+                proc->main_task.curr_syscall = NO_SYSCALL;
+                proc->main_task.kill = false;
 
                 task_args->func = proc->pdata->main;
                 task_args->proc = proc;
-                task_args->task_data = &proc->taskdata[0];
+                task_args->task_data = &proc->main_task;
                 task_args->at_init = attr->at_init;
                 task_args->at_init_ctx = attr->at_init_ctx;
                 task_args->at_exit = attr->at_exit;
 
-                proc->taskdata[0].start_args = task_args;
+                proc->main_task.start_args = task_args;
 
-                err = _task_create(process_code, proc->pdata->name, proc->taskdata[0].stack_size, task_args,
-                        &proc->taskdata[0].task);
+                err = _task_create(process_code, proc->pdata->name, proc->main_task.stack_size, task_args,
+                        &proc->main_task.task);
                 if (!err) {
                         if (attr) {
                                 i16_t priority = min(attr->priority, _PRIORITY_HIGHEST);
-                                _task_set_priority(proc->taskdata[0].task, priority);
+                                _task_set_priority(proc->main_task.task, priority);
                         }
 
                         if (pid) {
@@ -452,7 +460,7 @@ int _process_create(const char *cmd, const _process_attr_t *attr, pid_t *pid)
                                 active_process_list = proc;
                         }
                 } else {
-                        proc->taskdata[0].start_args = NULL;
+                        proc->main_task.start_args = NULL;
                 }
         }
 
@@ -470,7 +478,7 @@ finish:
                         process_destroy_all_resources(proc);
                         proc->header.self = NULL;
                         proc->header.type = RES_TYPE_UNKNOWN;
-                        _kfree(_MM_KRN, cast(void **, &proc));
+                        process_free(proc);
                 }
         }
 
@@ -501,7 +509,7 @@ static __attribute__((noinline)) void clean_up_killed_processes(void)
 
                                 bool running = false;
 
-                                u8_t threads = __OS_PROCESS_MAX_THREADS__;
+                                u8_t threads = proc->max_threads;
 
                                 /*
                                  * NOTE: thread state is protected by process mutex
@@ -510,7 +518,8 @@ static __attribute__((noinline)) void clean_up_killed_processes(void)
                                  *       does not stop the other CPU core.
                                  */
                                 for (u8_t tid = 0; (tid < threads) and not running; tid++) {
-                                        if (not proc->taskdata[tid].task) {
+                                        task_data_t *td = TD(proc, tid);
+                                        if (not td or not td->task) {
                                                 continue;
                                         }
 
@@ -521,7 +530,7 @@ static __attribute__((noinline)) void clean_up_killed_processes(void)
                                          *       here, it parks itself at kernel space
                                          *       entry. Process is destroyed later.
                                          */
-                                        if (proc->taskdata[tid].task == self) {
+                                        if (td->task == self) {
                                                 running = true;
                                                 break;
                                         }
@@ -530,7 +539,7 @@ static __attribute__((noinline)) void clean_up_killed_processes(void)
                                          * NOTE: not running thread is already parked
                                          *       (suspended at kernel space boundary).
                                          */
-                                        if (not proc->taskdata[tid].running) {
+                                        if (not td->running) {
                                                 continue;
                                         }
 
@@ -653,7 +662,7 @@ int _process_kill_timeout(pid_t pid, u32_t timeout_ms)
                          *       already set) keeps its own exit status.
                          */
                         if (not(proc->flag & PROC_FLAG_KILL)) {
-                                proc->taskdata[0].status = _PROCESS_STATUS_KILLED;
+                                proc->main_task.status = _PROCESS_STATUS_KILLED;
                         }
 
                         proc->flag |= PROC_FLAG_KILL;
@@ -770,7 +779,7 @@ void _process_remove_zombie(_process_t *proc, int *status)
                                 }
 
                                 if (status) {
-                                        *status = proc->taskdata[0].status;
+                                        *status = proc->main_task.status;
                                 }
 
                                 /*
@@ -784,7 +793,7 @@ void _process_remove_zombie(_process_t *proc, int *status)
                                 }
 
                                 _flag_destroy(proc->event);
-                                _kfree(_MM_KRN, cast(void *, &proc));
+                                process_free(proc);
 
                                 break;
                         } else {
@@ -978,7 +987,7 @@ void _process_exit(_process_t *proc, int status)
                 _task_set_priority(_THIS_TASK, _PRIORITY_NORMAL);
 
                 bool running = false;
-                u8_t threads = __OS_PROCESS_MAX_THREADS__;
+                u8_t threads = proc->max_threads;
 
                 /*
                  * NOTE: own thread is found by task handle, because curr_task
@@ -989,7 +998,7 @@ void _process_exit(_process_t *proc, int status)
                 tid_t self_tid = proc->curr_task;
                 task_t *self = _task_get_handle();
                 for (tid_t tid = 0; tid < threads; tid++) {
-                        if (proc->taskdata[tid].task == self) {
+                        if (_process_task(proc, tid) == self) {
                                 self_tid = tid;
                                 break;
                         }
@@ -1014,7 +1023,8 @@ void _process_exit(_process_t *proc, int status)
                                         continue;
                                 }
 
-                                if (not proc->taskdata[tid].task) {
+                                task_data_t *td = TD(proc, tid);
+                                if (not td or not td->task) {
                                         continue;
                                 }
 
@@ -1022,7 +1032,7 @@ void _process_exit(_process_t *proc, int status)
                                  * NOTE: not running thread is already parked
                                  *       (suspended at kernel space boundary).
                                  */
-                                if (not proc->taskdata[tid].running) {
+                                if (not td->running) {
                                         continue;
                                 }
 
@@ -1039,7 +1049,7 @@ void _process_exit(_process_t *proc, int status)
 
                 } while (running);
 
-                proc->taskdata[0].status = status;
+                proc->main_task.status = status;
 
                 /* default (blocking) mode of stdin, stdout and stderr */
                 for (int fd = 0; fd < 3; fd++) {
@@ -1056,12 +1066,17 @@ void _process_exit(_process_t *proc, int status)
                                         continue;
                                 }
 
-                                if (proc->taskdata[tid].task) {
-                                        _task_destroy(proc->taskdata[tid].task);
-                                        proc->taskdata[tid].task = NULL;
+                                task_data_t *td = TD(proc, tid);
+                                if (not td) {
+                                        continue;
                                 }
 
-                                release_start_args(&proc->taskdata[tid], false);
+                                if (td->task) {
+                                        _task_destroy(td->task);
+                                        td->task = NULL;
+                                }
+
+                                release_start_args(td, false);
                         }
 
                         /*
@@ -1081,7 +1096,7 @@ void _process_exit(_process_t *proc, int status)
                                 proc->flag &= ~PROC_FLAG_KILL;
                         }
 
-                        proc->taskdata[self_tid].task = NULL;
+                        TD(proc, self_tid)->task = NULL;
                 }
 
                 /*
@@ -1272,9 +1287,10 @@ int _process_set_credentials(const uid_t *uid, const gid_t *gid, bool thread)
 
         } else {
                 ATOMIC (process_mtx) {
-                        for (int tid = 0; tid < __OS_PROCESS_MAX_THREADS__; tid++) {
-                                if (proc->taskdata[tid].task) {
-                                        set_task_credentials(&proc->taskdata[tid], root, uid, gid);
+                        for (int tid = 0; tid < proc->max_threads; tid++) {
+                                task_data_t *td = TD(proc, tid);
+                                if (td and td->task) {
+                                        set_task_credentials(td, root, uid, gid);
                                 }
                         }
                 }
@@ -1329,7 +1345,7 @@ int _process_get_owner(pid_t pid, uid_t *uid)
         ATOMIC (process_mtx) {
                 _process_t *proc = NULL;
                 if (_process_get_container(pid, &proc) == ESUCC) {
-                        *uid = proc->taskdata[0].ruid;
+                        *uid = proc->main_task.ruid;
                         err = ESUCC;
                 }
         }
@@ -1643,13 +1659,13 @@ int _process_get_priority(pid_t pid, int *prio)
                 _process_t *active_proc = active_process[_cpuctl_get_cpu_id()];
 
                 if (active_proc->pid == pid) {
-                        *prio = _task_get_priority(active_proc->taskdata[0].task);
+                        *prio = _task_get_priority(active_proc->main_task.task);
                         err = ESUCC;
 
                 } else {
                         foreach_process (proc, active_process_list) {
                                 if (proc->pid == pid) {
-                                        *prio = _task_get_priority(proc->taskdata[0].task);
+                                        *prio = _task_get_priority(proc->main_task.task);
                                         err = ESUCC;
                                         break;
                                 }
@@ -1772,7 +1788,7 @@ tid_t _process_get_active_thread(_process_t *process, bool isr)
                 tid = process->curr_task;
         }
 
-        _assert(tid < __OS_PROCESS_MAX_THREADS__);
+        _assert(not process or (tid < process->max_threads));
 
         if (not isr) {
                 _kernel_scheduler_unlock();
@@ -1819,7 +1835,7 @@ u8_t _process_get_max_threads(_process_t *proc)
         u8_t threads = 0;
 
         if (is_proc_valid(proc)) {
-                threads = __OS_PROCESS_MAX_THREADS__;
+                threads = proc->max_threads;
         }
 
         return threads;
@@ -1945,17 +1961,26 @@ int _process_thread_create(_process_t *proc, thread_func_t func, const _thread_a
                  *       to the other thread before join.
                  */
                 tid_t id = 1;
-                for (; id < __OS_PROCESS_MAX_THREADS__; id++) {
-                        if ((proc->taskdata[id].task == NULL) and not proc->taskdata[id].zombie) {
-                                memset(&proc->taskdata[id], 0, sizeof(proc->taskdata[id]));
+                task_data_t *td = NULL;
+                for (; id < proc->max_threads; id++) {
+                        td = TD(proc, id);
+                        if (not td or ((td->task == NULL) and not td->zombie)) {
                                 break;
                         }
                 }
 
-                if (id >= __OS_PROCESS_MAX_THREADS__) {
+                if (id >= proc->max_threads) {
                         err = EAGAIN;
 
+                } else if (td) {
+                        memset(td, 0, sizeof(*td));
+                        err = ESUCC;
+
                 } else {
+                        err = task_data_alloc(proc, id, &td);
+                }
+
+                if (not err) {
                         task_args_t *args = NULL;
                         err = _kmalloc(_MM_KRN, sizeof(*args), 0, _cpuctl_fast_mem, 0, 0, cast(void *, &args));
                         if (!err) {
@@ -1963,42 +1988,40 @@ int _process_thread_create(_process_t *proc, thread_func_t func, const _thread_a
                                 args->func = func;
                                 args->arg = arg;
                                 args->proc = proc;
-                                args->task_data = &proc->taskdata[id];
+                                args->task_data = td;
 
                                 size_t stack_depth = attr ? attr->stack_depth : _STACK_DEPTH_LOW;
                                 size_t stack_size = stack_depth + (__OS_IRQ_STACK_DEPTH__) + (__OS_IO_STACK_DEPTH__);
                                 stack_size = max(stack_size, _STACK_DEPTH_MINIMAL);
 
-                                proc->taskdata[id].stack_size = stack_size;
-                                proc->taskdata[id].id = id;
-                                proc->taskdata[id].curr_syscall = NO_SYSCALL;
-                                proc->taskdata[id].kernelspace = (proc->flag & PROC_FLAG_KWORKER);
+                                td->stack_size = stack_size;
+                                td->id = id;
+                                td->curr_syscall = NO_SYSCALL;
+                                td->kernelspace = (proc->flag & PROC_FLAG_KWORKER);
 #if __OS_ENABLE_PERMISSIONS__ == _YES_
                                 // credentials of creating thread
-                                _process_get_credentials(&proc->taskdata[id].uid, &proc->taskdata[id].gid);
-                                _process_get_real_credentials(&proc->taskdata[id].ruid, &proc->taskdata[id].rgid);
+                                _process_get_credentials(&td->uid, &td->gid);
+                                _process_get_real_credentials(&td->ruid, &td->rgid);
 #endif
 
                                 // kernel threads are never joined
-                                proc->taskdata[id].detached = (proc->flag & PROC_FLAG_KWORKER) or
-                                        (attr and attr->detached);
+                                td->detached = (proc->flag & PROC_FLAG_KWORKER) or (attr and attr->detached);
 
                                 if (proc->event) {
                                         _flag_clear(proc->event, _PROCESS_EXIT_FLAG(id));
                                 }
 
-                                proc->taskdata[id].start_args = args;
+                                td->start_args = args;
 
-                                err = _task_create(thread_code, "", proc->taskdata[id].stack_size, args,
-                                        &proc->taskdata[id].task);
+                                err = _task_create(thread_code, "", td->stack_size, args, &td->task);
                                 if (!err) {
 
-                                        proc->taskdata[id].running = true;
+                                        td->running = true;
 
                                         if (attr) {
                                                 i16_t priority = min(attr->priority, _PRIORITY_HIGHEST);
 
-                                                _task_set_priority(proc->taskdata[id].task, priority);
+                                                _task_set_priority(td->task, priority);
                                         }
 
                                         if (tid) {
@@ -2006,7 +2029,7 @@ int _process_thread_create(_process_t *proc, thread_func_t func, const _thread_a
                                         }
 
                                 } else {
-                                        proc->taskdata[id].start_args = NULL;
+                                        td->start_args = NULL;
                                         _kfree(_MM_KRN, cast(void *, &args));
                                 }
                         }
@@ -2046,9 +2069,10 @@ int _process_thread_kill(_process_t *proc, tid_t tid)
         bool wait = not(proc->flag & PROC_FLAG_KWORKER);
 
         ATOMIC (process_mtx) {
-                task = proc->taskdata[tid].task;
+                task_data_t *td = TD(proc, tid);
+                task = td ? td->task : NULL;
 
-                if (proc->taskdata[tid].zombie) {
+                if (td and td->zombie) {
                         // thread is finished already, it is destroyed by join
                         task = NULL;
                         err = ESUCC;
@@ -2058,7 +2082,7 @@ int _process_thread_kill(_process_t *proc, tid_t tid)
 
                 } else if ((task != self) and wait) {
                         // thread mutex/semaphore/queue waits are canceled from now on
-                        proc->taskdata[tid].kill = true;
+                        td->kill = true;
                         err = ESUCC;
 
                 } else {
@@ -2083,7 +2107,7 @@ int _process_thread_kill(_process_t *proc, tid_t tid)
 
                 if (_mutex_lock(process_mtx, _WAIT_FOREVER_MS) == ESUCC) {
 
-                        if (proc->taskdata[tid].task != task) {
+                        if (_process_task(proc, tid) != task) {
                                 // thread was destroyed in the meantime
                                 _mutex_unlock(process_mtx);
                                 return ESUCC;
@@ -2139,7 +2163,7 @@ task_t *_process_thread_get_task(_process_t *proc, tid_t tid)
 
         if (is_proc_valid(proc) && is_tid_in_range(proc, tid)) {
                 ATOMIC (process_mtx) {
-                        task = proc->taskdata[tid].task;
+                        task = _process_task(proc, tid);
                 }
         }
 
@@ -2198,8 +2222,9 @@ int _process_thread_get_stat(pid_t pid, tid_t tid, _thread_stat_t *stat)
                         }
                 }
 
-        finish:
-                if (proc && (is_tid_in_range(proc, tid)) && proc->taskdata[tid].task) {
+        finish:;
+                task_data_t *td = proc ? TD(proc, tid) : NULL;
+                if (td && td->task) {
 
                         memset(stat, 0, sizeof(_thread_stat_t));
 
@@ -2207,17 +2232,16 @@ int _process_thread_get_stat(pid_t pid, tid_t tid, _thread_stat_t *stat)
 
                         stat->CPU_load = 0;
                         for (size_t cpuid = 0; cpuid < _CPUCTL_CORE_NUM; cpuid++) {
-                                stat->CPU_load += proc->taskdata[tid].CPU_load[cpuid];
+                                stat->CPU_load += td->CPU_load[cpuid];
                         }
 
-                        stat->priority = _task_get_priority(proc->taskdata[tid].task);
+                        stat->priority = _task_get_priority(td->task);
 
-                        stat->stack_size = proc->taskdata[tid].stack_size;
+                        stat->stack_size = td->stack_size;
 
-                        stat->stack_max_usage = proc->taskdata[tid].stack_size -
-                                _task_get_free_stack(proc->taskdata[tid].task);
+                        stat->stack_max_usage = td->stack_size - _task_get_free_stack(td->task);
 
-                        stat->syscalls_per_sec = proc->taskdata[tid].syscalls_per_sec;
+                        stat->syscalls_per_sec = td->syscalls_per_sec;
 
                         err = ESUCC;
                 }
@@ -2242,7 +2266,7 @@ int _process_thread_pin_to_core(pid_t pid, tid_t tid, u32_t core_mask)
 #if ((configNUMBER_OF_CORES > 1) && (configUSE_CORE_AFFINITY == 1))
         int err = EINVAL;
 
-        if (not pid or (tid >= __OS_PROCESS_MAX_THREADS__) or not core_mask) {
+        if (not pid or (tid >= _PROCESS_KERNEL_MAX_THREADS) or not core_mask) {
                 return err;
         }
 
@@ -2251,8 +2275,9 @@ int _process_thread_pin_to_core(pid_t pid, tid_t tid, u32_t core_mask)
         ATOMIC (process_mtx) {
                 foreach_process (p, active_process_list) {
                         if (p->pid == pid) {
-                                if (p->taskdata[tid].task) {
-                                        _task_pin_core(p->taskdata[tid].task, core_mask);
+                                task_t *task = _process_task(p, tid);
+                                if (task) {
+                                        _task_pin_core(task, core_mask);
                                         err = 0;
                                         break;
                                 }
@@ -2330,7 +2355,8 @@ int _process_thread_exit(int exit)
 
                 } else {
                         ATOMIC (process_mtx) {
-                                proc->taskdata[tid].status = exit;
+                                task_data_t *td = TD(proc, tid);
+                                td->status = exit;
 
                                 /*
                                  * NOTE: thread waits here only for destroy and
@@ -2338,8 +2364,8 @@ int _process_thread_exit(int exit)
                                  *       visible as being in the syscall. Otherwise
                                  *       kill helper would wait for it forever.
                                  */
-                                proc->taskdata[tid].kernelspace = false;
-                                proc->taskdata[tid].curr_syscall = NO_SYSCALL;
+                                td->kernelspace = false;
+                                td->curr_syscall = NO_SYSCALL;
                         }
 
                         while (true) {
@@ -2386,9 +2412,9 @@ int _process_thread_join(_process_t *proc, tid_t tid, int *status, u32_t timeout
         task_t *self = _task_get_handle();
 
         ATOMIC (process_mtx) {
-                task_data_t *td = &proc->taskdata[tid];
+                task_data_t *td = TD(proc, tid);
 
-                if ((td->task == NULL) and not td->zombie) {
+                if (not td or ((td->task == NULL) and not td->zombie)) {
                         err = ESRCH;
                 } else if (td->detached or (td->task == self)) {
                         err = EINVAL;
@@ -2407,9 +2433,9 @@ int _process_thread_join(_process_t *proc, tid_t tid, int *status, u32_t timeout
         task_t *task = NULL;
 
         ATOMIC (process_mtx) {
-                task_data_t *td = &proc->taskdata[tid];
+                task_data_t *td = TD(proc, tid);
 
-                if (td->zombie) {
+                if (td and td->zombie) {
                         if (status) {
                                 *status = td->status;
                         }
@@ -2455,9 +2481,10 @@ static bool suspend_if_out_of_syscall(_process_t *proc, tid_t tid)
 
         _critical_section_begin();
         {
-                if (proc->taskdata[tid].curr_syscall == NO_SYSCALL) {
-                        _task_suspend(proc->taskdata[tid].task);
-                        proc->taskdata[tid].running = false;
+                task_data_t *td = TD(proc, tid);
+                if (td->curr_syscall == NO_SYSCALL) {
+                        _task_suspend(td->task);
+                        td->running = false;
                         suspended = true;
                 }
         }
@@ -2503,7 +2530,7 @@ static void get_process_container(task_t *taskhdl, _process_t **proc, tid_t *tid
 //==============================================================================
 static void thread_finish(_process_t *proc, tid_t tid)
 {
-        task_data_t *td = &proc->taskdata[tid];
+        task_data_t *td = TD(proc, tid);
 
         td->task = NULL;
         td->running = false;
@@ -2583,25 +2610,30 @@ void _calculate_CPU_load_from_IRQ(void)
 
                 foreach_process (proc, active_process_list) {
 
-                        for (int tid = 0; tid < __OS_PROCESS_MAX_THREADS__; tid++) {
+                        // blocks of thread table are read directly (interrupt, kernel process has many slots)
+                        for (task_chunk_t *chunk = &proc->tasks; chunk; chunk = chunk->next) {
+                                for (int i = 0; i < _PROCESS_TASK_CHUNK; i++) {
 
-                                if (proc->taskdata[tid].task) {
+                                        task_data_t *td = chunk->task[i];
 
-                                        u32_t total_time_permille = cpu_load->CPU_total_time / 1000;
+                                        if (td and td->task) {
 
-                                        u16_t cpu_load_per_core = total_time_permille
-                                                ? (proc->taskdata[tid].timecnt[cpuid] / total_time_permille)
-                                                : 0;
+                                                u32_t total_time_permille = cpu_load->CPU_total_time / 1000;
 
-                                        proc->taskdata[tid].CPU_load[cpuid] = cpu_load_per_core;
+                                                u16_t cpu_load_per_core = total_time_permille
+                                                        ? (td->timecnt[cpuid] / total_time_permille)
+                                                        : 0;
 
-                                        proc->taskdata[tid].timecnt[cpuid] = 0;
+                                                td->CPU_load[cpuid] = cpu_load_per_core;
 
-                                        cpu_load->avg_CPU_load_calc.avg1sec += proc->taskdata[tid].CPU_load[cpuid];
+                                                td->timecnt[cpuid] = 0;
 
-                                        proc->taskdata[tid].syscalls_per_sec = proc->taskdata[tid].syscalls_ctr;
+                                                cpu_load->avg_CPU_load_calc.avg1sec += td->CPU_load[cpuid];
 
-                                        proc->taskdata[tid].syscalls_ctr = 0;
+                                                td->syscalls_per_sec = td->syscalls_ctr;
+
+                                                td->syscalls_ctr = 0;
+                                        }
                                 }
                         }
                 }
@@ -2929,8 +2961,9 @@ bool _process_is_consistent(bool isr)
                         goto end;
                 }
 
-                for (int i = 0; i < __OS_PROCESS_MAX_THREADS__; i++) {
-                        sanity_ok = (p->taskdata[i].task) ? _mm_is_object_in_heap(p->taskdata[i].task) : true;
+                for (int i = 0; i < p->max_threads; i++) {
+                        task_data_t *td = TD(p, i);
+                        sanity_ok = (td and td->task) ? _mm_is_object_in_heap(td->task) : true;
                         if (!sanity_ok) {
                                 if (not isr) {
                                         _printk("PID %u: thread %u task not in heap!", p->pid, i);
@@ -2938,7 +2971,7 @@ bool _process_is_consistent(bool isr)
                                 goto end;
                         }
 
-                        sanity_ok = (p->taskdata[i].task) ? (p->taskdata[i].stack_size > 0) : true;
+                        sanity_ok = (td and td->task) ? (td->stack_size > 0) : true;
                         if (!sanity_ok) {
                                 if (not isr) {
                                         _printk("PID %u: 0 stack size of thread %u!", p->pid, i);
@@ -3007,15 +3040,17 @@ void _process_enter_kernelspace(_process_t *proc, tid_t tid, u8_t syscall)
                  *       because this function is called at each syscall, see
                  *       suspend_if_out_of_syscall().
                  */
+                task_data_t *td = TD(proc, tid);
+
                 _critical_section_begin();
                 {
-                        proc->taskdata[tid].kernelspace = true;
-                        proc->taskdata[tid].curr_syscall = syscall;
-                        proc->taskdata[tid].syscalls_ctr++;
-                        _kworker_proc->taskdata[0].syscalls_ctr++;
+                        td->kernelspace = true;
+                        td->curr_syscall = syscall;
+                        td->syscalls_ctr++;
+                        _kworker_proc->main_task.syscalls_ctr++;
 
-                        kill_request = (proc->flag & PROC_FLAG_KILL) or proc->taskdata[tid].kill;
-                        proc->taskdata[tid].running = !kill_request;
+                        kill_request = (proc->flag & PROC_FLAG_KILL) or td->kill;
+                        td->running = !kill_request;
 
                         if (kill_request) {
                                 /*
@@ -3023,8 +3058,8 @@ void _process_enter_kernelspace(_process_t *proc, tid_t tid, u8_t syscall)
                                  *       must not be visible as being in kernel space,
                                  *       otherwise the process clean up waits forever.
                                  */
-                                proc->taskdata[tid].kernelspace = false;
-                                proc->taskdata[tid].curr_syscall = NO_SYSCALL;
+                                td->kernelspace = false;
+                                td->curr_syscall = NO_SYSCALL;
                         }
                 }
                 _critical_section_end();
@@ -3053,13 +3088,15 @@ void _process_exit_kernelspace(_process_t *proc, tid_t tid)
         if (is_own_proc_valid(proc)) {
                 bool kill_request = false;
 
+                task_data_t *td = TD(proc, tid);
+
                 _critical_section_begin();
                 {
-                        proc->taskdata[tid].kernelspace = false;
-                        proc->taskdata[tid].curr_syscall = NO_SYSCALL;
+                        td->kernelspace = false;
+                        td->curr_syscall = NO_SYSCALL;
 
-                        kill_request = (proc->flag & PROC_FLAG_KILL) or proc->taskdata[tid].kill;
-                        proc->taskdata[tid].running = !kill_request;
+                        kill_request = (proc->flag & PROC_FLAG_KILL) or td->kill;
+                        td->running = !kill_request;
                 }
                 _critical_section_end();
 
@@ -3092,10 +3129,10 @@ bool _process_is_kernelspace(_process_t *proc, tid_t tid, bool isr)
         if (is_proc_valid(proc) && is_tid_in_range(proc, tid)) {
 
                 if (isr) {
-                        kernelspace = proc->taskdata[tid].kernelspace;
+                        kernelspace = TD(proc, tid) ? TD(proc, tid)->kernelspace : false;
                 } else {
                         ATOMIC (process_mtx) {
-                                kernelspace = proc->taskdata[tid].kernelspace;
+                                kernelspace = TD(proc, tid) ? TD(proc, tid)->kernelspace : false;
                         }
                 }
         }
@@ -3119,11 +3156,11 @@ u8_t _process_get_curr_syscall(_process_t *proc, tid_t tid, bool isr)
 
         if (is_proc_valid(proc) && is_tid_in_range(proc, tid)) {
                 if (isr) {
-                        syscall = proc->taskdata[tid].curr_syscall;
+                        syscall = TD(proc, tid) ? TD(proc, tid)->curr_syscall : NO_SYSCALL;
 
                 } else {
                         ATOMIC (process_mtx) {
-                                syscall = proc->taskdata[tid].curr_syscall;
+                                syscall = TD(proc, tid) ? TD(proc, tid)->curr_syscall : NO_SYSCALL;
                         }
                 }
         }
@@ -3586,7 +3623,7 @@ static bool process_release(_process_t *proc, task_t *exit_task)
                 proc->event = NULL;
                 proc->header.self = NULL;
                 proc->header.type = RES_TYPE_UNKNOWN;
-                _kfree(_MM_KRN, cast(void *, &proc));
+                process_free(proc);
         }
 
         _mutex_unlock(process_mtx);
@@ -3712,28 +3749,28 @@ static void process_get_stat(_process_t *proc, _process_stat_t *stat)
         }
 
         stat->pid = proc->pid;
-        stat->priority = (proc->taskdata[0].task) ? _task_get_priority(proc->taskdata[0].task) : 0;
+        stat->priority = (proc->main_task.task) ? _task_get_priority(proc->main_task.task) : 0;
 #if __OS_ENABLE_PERMISSIONS__ == _YES_
-        stat->uid = proc->taskdata[0].uid;
-        stat->gid = proc->taskdata[0].gid;
+        stat->uid = proc->main_task.uid;
+        stat->gid = proc->main_task.gid;
 #endif
         stat->CPU_load = 0;
 
-        u8_t threads = __OS_PROCESS_MAX_THREADS__;
+        u8_t threads = proc->max_threads;
         for (tid_t tid = 0; tid < threads; tid++) {
-                if (proc->taskdata[tid].task) {
+                task_data_t *td = TD(proc, tid);
+                if (td and td->task) {
                         stat->threads_count++;
 
                         for (size_t cpuid = 0; cpuid < _CPUCTL_CORE_NUM; cpuid++) {
-                                stat->CPU_load += proc->taskdata[tid].CPU_load[cpuid];
+                                stat->CPU_load += td->CPU_load[cpuid];
                         }
 
-                        stat->syscalls_per_sec += proc->taskdata[tid].syscalls_per_sec;
+                        stat->syscalls_per_sec += td->syscalls_per_sec;
 
-                        stat->stack_max_usage += (proc->taskdata[tid].stack_size -
-                                _task_get_free_stack(proc->taskdata[tid].task));
+                        stat->stack_max_usage += (td->stack_size - _task_get_free_stack(td->task));
 
-                        stat->stack_size += proc->taskdata[tid].stack_size;
+                        stat->stack_size += td->stack_size;
                 }
         }
 
@@ -3852,10 +3889,10 @@ static int process_apply_attributes(_process_t *proc, const _process_attr_t *att
                 }
 
                 /* stdio files below are opened with credentials of creator */
-                proc->taskdata[0].uid = attr->set_credentials ? attr->uid : uid;
-                proc->taskdata[0].gid = attr->set_credentials ? attr->gid : gid;
-                proc->taskdata[0].ruid = proc->taskdata[0].uid;
-                proc->taskdata[0].rgid = proc->taskdata[0].gid;
+                proc->main_task.uid = attr->set_credentials ? attr->uid : uid;
+                proc->main_task.gid = attr->set_credentials ? attr->gid : gid;
+                proc->main_task.ruid = proc->main_task.uid;
+                proc->main_task.rgid = proc->main_task.gid;
 
                 proc->umask = _process_umask(NULL);
 #endif
@@ -3951,17 +3988,96 @@ finish:
 //==============================================================================
 static void destroy_all_tasks(_process_t *proc, bool with_zero)
 {
-        u8_t threads = __OS_PROCESS_MAX_THREADS__;
+        u8_t threads = proc->max_threads;
 
         for (tid_t tid = with_zero ? 0 : 1; tid < threads; tid++) {
-                if (proc->taskdata[tid].task) {
-                        _task_destroy(proc->taskdata[tid].task);
-                        proc->taskdata[tid].task = NULL;
+                task_data_t *td = TD(proc, tid);
+                if (not td) {
+                        continue;
+                }
+
+                if (td->task) {
+                        _task_destroy(td->task);
+                        td->task = NULL;
                 }
 
                 // task destroyed before start
-                release_start_args(&proc->taskdata[tid], false);
+                release_start_args(td, false);
         }
+}
+
+//==============================================================================
+/**
+ * @brief  Function allocates data of thread in not used slot of thread table.
+ *         Block of table is added when needed.
+ *
+ * @note   Process mutex must be locked.
+ *
+ * @param  proc         process
+ * @param  tid          thread ID (slot without data)
+ * @param  td           data of thread
+ *
+ * @return One of errno value.
+ */
+//==============================================================================
+static int task_data_alloc(_process_t *proc, tid_t tid, task_data_t **td)
+{
+        task_chunk_t *chunk = &proc->tasks;
+        u8_t idx = tid;
+
+        while (idx >= _PROCESS_TASK_CHUNK) {
+                if (chunk->next == NULL) {
+                        task_chunk_t *next = NULL;
+                        int err = _kzalloc(_MM_KRN, sizeof(*next), 0, _cpuctl_fast_mem, 0, 0, cast(void **, &next));
+                        if (err) {
+                                return err;
+                        }
+
+                        // block is visible for readers without lock when it is ready
+                        __atomic_store_n(&chunk->next, next, __ATOMIC_RELEASE);
+                }
+
+                chunk = chunk->next;
+                idx -= _PROCESS_TASK_CHUNK;
+        }
+
+        int err = _kzalloc(_MM_KRN, sizeof(task_data_t), 0, _cpuctl_fast_mem, 0, 0, cast(void **, td));
+        if (not err) {
+                __atomic_store_n(&chunk->task[idx], *td, __ATOMIC_RELEASE);
+        }
+
+        return err;
+}
+
+//==============================================================================
+/**
+ * @brief  Function releases process object with thread table. Tasks of process
+ *         do not exist.
+ *
+ * @param  proc         process
+ */
+//==============================================================================
+static void process_free(_process_t *proc)
+{
+        task_chunk_t *chunk = &proc->tasks;
+
+        for (bool first = true; chunk; first = false) {
+                for (int i = first ? 1 : 0; i < _PROCESS_TASK_CHUNK; i++) {
+                        if (chunk->task[i]) {
+                                _kfree(_MM_KRN, cast(void **, &chunk->task[i]));
+                        }
+                }
+
+                task_chunk_t *next = chunk->next;
+
+                if (not first) {
+                        _kfree(_MM_KRN, cast(void **, &chunk));
+                }
+
+                chunk = next;
+        }
+
+        _kfree(_MM_KRN, cast(void **, &proc));
 }
 
 //==============================================================================
@@ -4945,7 +5061,7 @@ void _task_switched_out(void *task, void *proc, void *task_data)
                         dt = CPU_load[cpuid].CPU_total_time;
                 }
 
-                active_process[cpuid]->taskdata[active_process[cpuid]->curr_task].timecnt[cpuid] += dt;
+                cast(task_data_t *, task_data)->timecnt[cpuid] += dt;
 #endif
         }
 }

@@ -7,7 +7,7 @@
 
 @note    MIT License
 
-         Copyright (C) 2014 Daniel Zorychta <daniel.zorychta@gmail.com>
+         Copyright (C) 2026 Daniel Zorychta <daniel.zorychta@gmail.com>
 
          Permission is hereby granted, free of charge, to any person obtaining
          a copy of this software and associated documentation files (the
@@ -46,38 +46,33 @@ this:SetTitle("Home > Microcontroller > USBD", "The USBD module configuration.")
 ++*/
 
 /*--
-this:AddWidget("Combobox", "Pullup pin")
-for i = 0, 6 do
-    local c = string.char(65 + i)
-    this:AddItem("P"..c, tostring(i))
-end
+this:AddWidget("Checkbox", "High speed")
+this:SetToolTip("OTG HS works at high speed with ULPI PHY (or built-in high speed PHY).\n"..
+                "When disabled OTG HS uses full speed PHY of the microcontroller.")
 --*/
-#define __USBD_PULLUP_PORT_INDEX__ 0
+#define __USBD_HIGH_SPEED__ _YES_
 
 /*--
-this:AddWidget("Combobox")
-for i = 0, 15 do
-    this:AddItem(tostring(i), tostring(i))
-end
+this:AddWidget("Spinbox", 0, 4, "Number of virtual serial ports (CDC)")
 --*/
-#define __USBD_PULLUP_PIN_INDEX__ 0
+#define __USBD_CDC_PORTS__ 1
 
 /*--
-this:AddWidget("Checkbox", "Active low")
-this:SetToolTip("Pull-up pin activated by low level state.")
+this:AddWidget("Spinbox", 64, 32768, "Receive buffer of serial port")
+this:SetToolTip("Buffer should be a power of 2, at least 512 bytes at high speed.")
 --*/
-#define __USBD_PULLUP_NEGATIVE__ _YES_
+#define __USBD_CDC_RX_BUF_SIZE__ 1024
 
 /*--
-this:AddWidget("Combobox", "Endpoint 0 size")
-this:AddItem("8",  "8")
-this:AddItem("16", "16")
-this:AddItem("32", "32")
-this:AddItem("64", "64")
-this:AddExtraWidget("Void", "VoidEP0SZ1")
-this:AddExtraWidget("Void", "VoidEP0SZ2")
+this:AddWidget("Spinbox", 64, 32768, "Transmit buffer of serial port")
+this:SetToolTip("Buffer should be a power of 2, at least 512 bytes at high speed.")
 --*/
-#define __USBD_ENDPOINT0_SIZE__ 8
+#define __USBD_CDC_TX_BUF_SIZE__ 1024
+
+/*--
+this:AddWidget("Spinbox", 0, 2, "Number of HID interfaces")
+--*/
+#define __USBD_HID_INTERFACES__ 1
 
 #endif /* _USBD_FLAGS_H_ */
 /*==============================================================================

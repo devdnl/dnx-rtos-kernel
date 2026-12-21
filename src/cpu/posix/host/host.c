@@ -42,8 +42,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <arpa/inet.h>
 #include <linux/if_tun.h>
 #include <net/if.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
@@ -143,6 +146,9 @@ static struct {
         const char *panel_socket;
         bool board;
         int tap_fd;
+        int usbip_listen; /* USB/IP server, -1: not used */
+        int usbip_fd;     /* connected USB/IP host, -1: none */
+        struct sockaddr_in usbip_addr;
         char *drvset_path;
 
         /* watchdog of the WDG driver (own thread, works independently of the system) */
@@ -538,6 +544,10 @@ static void show_usage(const char *name)
         printf("                           to the microcontroller, e.g. GPIO and I2C devices)\n");
         printf("      --panel <socket>     create socket of the board panel (visualization in\n");
         printf("                           a web browser by tools/simpanel.py), needs --board\n");
+        printf("      --usbip [<ip>:]<port>\n");
+        printf("                           USB device (USBD driver) available for the host by USB/IP\n");
+        printf("                           protocol on TCP port (default address: 127.0.0.1, usual\n");
+        printf("                           port: 3240), connect: usbip attach -r 127.0.0.1 -b 1-1\n");
         printf("      --drvset <file>      drvset partition image (drivers built separately from\n");
         printf("                           the kernel, tools/drvset), needs drvset enabled in\n");
         printf("                           the kernel configuration\n");
@@ -808,6 +818,74 @@ static bool tap_open(void)
 
 //==============================================================================
 /**
+ * @brief  Parse address of USB/IP server: [<ip>:]<port>.
+ *
+ * @param  val          argument
+ *
+ * @return On success true is returned.
+ */
+//==============================================================================
+static bool parse_usbip(const char *val)
+{
+        char ip[INET_ADDRSTRLEN] = "127.0.0.1";
+        const char *port = strrchr(val, ':');
+
+        if (port) {
+                size_t len = (size_t)(port - val);
+                if (len >= sizeof(ip)) {
+                        return false;
+                }
+                memcpy(ip, val, len);
+                ip[len] = '\0';
+                port++;
+        } else {
+                port = val;
+        }
+
+        char *end = NULL;
+        long number = strtol(port, &end, 10);
+        if ((*port == '\0') || (*end != '\0') || (number <= 0) || (number > 65535)) {
+                return false;
+        }
+
+        memset(&host.usbip_addr, 0, sizeof(host.usbip_addr));
+        host.usbip_addr.sin_family = AF_INET;
+        host.usbip_addr.sin_port = htons((uint16_t)number);
+
+        return inet_pton(AF_INET, ip, &host.usbip_addr.sin_addr) == 1;
+}
+
+//==============================================================================
+/**
+ * @brief  Open USB/IP server selected by program arguments.
+ *
+ * @return On success true is returned.
+ */
+//==============================================================================
+static bool usbip_open(void)
+{
+        if (host.usbip_addr.sin_port == 0) {
+                return true;
+        }
+
+        host.usbip_listen = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+
+        int on = 1;
+        if ((host.usbip_listen < 0) ||
+            (setsockopt(host.usbip_listen, SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on)) != 0) ||
+            (bind(host.usbip_listen, (struct sockaddr *)&host.usbip_addr, sizeof(host.usbip_addr)) != 0) ||
+            (listen(host.usbip_listen, 4) != 0)) {
+                fprintf(stderr, "USB/IP: %s\n", strerror(errno));
+                return false;
+        }
+
+        fprintf(stderr, "USB/IP: port %u\n", ntohs(host.usbip_addr.sin_port));
+
+        return true;
+}
+
+//==============================================================================
+/**
  * @brief  Function restore host state at simulator exit (terminal
  *         configuration, PTY links). Function is called from signal handlers.
  */
@@ -878,6 +956,13 @@ static bool parse_args(int argc, char *argv[])
                                 return false;
                         }
                         host.tap_name = val;
+                        i++;
+
+                } else if (strcmp(opt, "--usbip") == 0) {
+                        if (!val || !parse_usbip(val)) {
+                                fprintf(stderr, "Invalid USB/IP address: %s\n", val ? val : "");
+                                return false;
+                        }
                         i++;
 
                 } else if (strcmp(opt, "--board") == 0) {
@@ -965,6 +1050,8 @@ int main(int argc, char *argv[])
 
         host.ram_size = (size_t)DEFAULT_RAM_SIZE_KIB * 1024;
         host.tap_fd = -1;
+        host.usbip_listen = -1;
+        host.usbip_fd = -1;
 
         for (int i = 0; i < _HOST_DISK_COUNT; i++) {
                 host.disk[i].fd = -1;
@@ -1019,7 +1106,7 @@ int main(int argc, char *argv[])
          */
         prctl(PR_SET_PTRACER, PR_SET_PTRACER_ANY, 0, 0, 0);
 
-        if (!uarts_open() || !tap_open()) {
+        if (!uarts_open() || !tap_open() || !usbip_open()) {
                 host_cleanup();
                 return EXIT_FAILURE;
         }
@@ -2090,6 +2177,148 @@ int _host_eth_write(const void *buf, size_t len)
         }
 
         return n;
+}
+
+//==============================================================================
+/**
+ * @brief  Check if USB/IP server is enabled (option --usbip).
+ *
+ * @return If server is enabled then true is returned.
+ */
+//==============================================================================
+bool _host_usbip_is_available(void)
+{
+        return host.usbip_listen >= 0;
+}
+
+//==============================================================================
+/**
+ * @brief  Accept connection of USB/IP host (non-blocking) and check that the
+ *         connection is not closed.
+ *
+ * @return If the host is connected then true is returned.
+ */
+//==============================================================================
+bool _host_usbip_poll(void)
+{
+        lock();
+
+        if (host.usbip_fd >= 0) {
+                char c;
+                ssize_t n = recv(host.usbip_fd, &c, 1, MSG_PEEK | MSG_DONTWAIT);
+                if ((n == 0) || ((n < 0) && (errno != EAGAIN) && (errno != EINTR))) {
+                        close(host.usbip_fd);
+                        host.usbip_fd = -1;
+                        unlock();
+                        return false; /* driver handles disconnection */
+                }
+
+        } else if (host.usbip_listen >= 0) {
+                host.usbip_fd = accept4(host.usbip_listen, NULL, NULL, SOCK_NONBLOCK | SOCK_CLOEXEC);
+                if (host.usbip_fd >= 0) {
+                        int on = 1;
+                        setsockopt(host.usbip_fd, IPPROTO_TCP, TCP_NODELAY, &on, sizeof(on));
+                }
+        }
+
+        bool connected = host.usbip_fd >= 0;
+
+        unlock();
+
+        return connected;
+}
+
+//==============================================================================
+/**
+ * @brief  Number of bytes received from USB/IP host.
+ *
+ * @return Number of bytes.
+ */
+//==============================================================================
+size_t _host_usbip_available(void)
+{
+        int n = 0;
+
+        lock();
+        if ((host.usbip_fd < 0) || (ioctl(host.usbip_fd, FIONREAD, &n) != 0)) {
+                n = 0;
+        }
+        unlock();
+
+        return (size_t)n;
+}
+
+//==============================================================================
+/**
+ * @brief  Receive data from USB/IP host (non-blocking).
+ *
+ * @param  buf          buffer
+ * @param  len          buffer length
+ *
+ * @return Number of bytes, 0 if there is no data, -1 when not connected.
+ */
+//==============================================================================
+int _host_usbip_read(void *buf, size_t len)
+{
+        lock();
+
+        ssize_t n = -1;
+
+        if (host.usbip_fd >= 0) {
+                n = recv(host.usbip_fd, buf, len, 0);
+                if (n == 0) {
+                        n = -1; /* connection closed */
+                } else if ((n < 0) && ((errno == EAGAIN) || (errno == EINTR))) {
+                        n = 0;
+                }
+        }
+
+        unlock();
+
+        return (int)n;
+}
+
+//==============================================================================
+/**
+ * @brief  Send data to USB/IP host (non-blocking).
+ *
+ * @param  buf          data
+ * @param  len          data length
+ *
+ * @return Number of sent bytes, 0 if the host is busy, -1 when not connected.
+ */
+//==============================================================================
+int _host_usbip_write(const void *buf, size_t len)
+{
+        lock();
+
+        ssize_t n = -1;
+
+        if (host.usbip_fd >= 0) {
+                n = send(host.usbip_fd, buf, len, MSG_NOSIGNAL);
+                if ((n < 0) && ((errno == EAGAIN) || (errno == EINTR))) {
+                        n = 0;
+                }
+        }
+
+        unlock();
+
+        return (int)n;
+}
+
+//==============================================================================
+/**
+ * @brief  Close connection of USB/IP host.
+ */
+//==============================================================================
+void _host_usbip_close(void)
+{
+        lock();
+        if (host.usbip_fd >= 0) {
+                close(host.usbip_fd);
+                host.usbip_fd = -1;
+        }
+        unlock();
 }
 
 //==============================================================================

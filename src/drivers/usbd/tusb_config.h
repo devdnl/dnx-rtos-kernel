@@ -1,11 +1,11 @@
-/*==============================================================================
-@file    usbd_cfg.h
+/*=========================================================================*//**
+@file    tusb_config.h
 
 @author  Daniel Zorychta
 
-@brief   USB-Device module.
+@brief   TinyUSB configuration (device stack of USBD driver).
 
-@note    Copyright (C) 2026  Daniel Zorychta <daniel.zorychta@gmail.com>
+@note    Copyright (C) 2026 Daniel Zorychta <daniel.zorychta@gmail.com>
 
          This program is free software; you can redistribute it and/or modify
          it under the terms of the GNU General Public License version 2 as
@@ -21,14 +21,19 @@
          file: doc/license.txt.
 
 
-==============================================================================*/
+*//*==========================================================================*/
 
-#ifndef _USBD_CFG_H_
-#define _USBD_CFG_H_
+#ifndef _TUSB_CONFIG_H_
+#define _TUSB_CONFIG_H_
 
 /*==============================================================================
   Include files
 ==============================================================================*/
+#include "config.h"
+
+#if (__CPU_ARCH__ == stm32f1)
+#include "stm32fx/compat/stm32f1xx.h" /* type of microcontroller (STM32Cube names) */
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -37,28 +42,51 @@ extern "C" {
 /*==============================================================================
   Exported macros
 ==============================================================================*/
-/**
- * Port index (PA = 0, ...)
- */
-#define _USBD_CONFIG_PULLUP_PORT_IDX __USBD_PULLUP_PORT_INDEX__
+/* OS abstraction: tusb_os_custom.h */
+#define CFG_TUSB_OS    OPT_OS_CUSTOM
+#define CFG_TUSB_DEBUG 0
 
-/**
- * Pin index (0..15)
- */
-#define _USBD_CONFIG__PULLUP_PIN_IDX __USBD_PULLUP_PIN_INDEX__
+#if (__CPU_ARCH__ == stm32f1)
+#define CFG_TUSB_MCU OPT_MCU_STM32F1
+#elif (__CPU_ARCH__ == stm32f4)
+#define CFG_TUSB_MCU OPT_MCU_STM32F4
+#elif (__CPU_ARCH__ == stm32f7)
+#define CFG_TUSB_MCU OPT_MCU_STM32F7
+#elif (__CPU_ARCH__ == stm32h7)
+#define CFG_TUSB_MCU OPT_MCU_STM32H7
+#elif (__CPU_ARCH__ == posix)
+#define CFG_TUSB_MCU         OPT_MCU_NONE
+#define TUP_DCD_ENDPOINT_MAX 16
+#define TUP_DCD_EDPT_CLOSE_API
+#endif
 
-/**
- * Pull-up pin active state
- */
-#define _USBD_CONFIG_PULLUP_NEGATIVE __USBD_PULLUP_NEGATIVE__
+/* clock of the core (used by STM32 ports), see usbd_lld.h */
+#define SystemCoreClock _USBD_LLD__get_core_clock()
+extern unsigned long _USBD_LLD__get_core_clock(void);
 
-/**
- * Endpoint 0 size
- * Possible values: 8, 16, 32, 64
- * If value is out of this range then enpoint is disabled.
- * NOTE: make sure that Device Descriptor's bMaxPacketSize0 field has the same value!
- */
-#define _USBD_ENDPOINT0_SIZE __USBD_ENDPOINT0_SIZE__
+/* USB device */
+#define CFG_TUD_ENABLED        1
+#define CFG_TUH_ENABLED        0
+#define CFG_TUD_ENDPOINT0_SIZE 64
+#define CFG_TUD_TASK_QUEUE_SZ  16
+
+#if (__USBD_HIGH_SPEED__) && (__CPU_ARCH__ != stm32f1)
+#define CFG_TUD_MAX_SPEED OPT_MODE_HIGH_SPEED
+#else
+#define CFG_TUD_MAX_SPEED OPT_MODE_FULL_SPEED
+#endif
+
+/* CPU copies data of FIFO: no requirements of buffers (D-cache, DMA capable memory) */
+#define CFG_TUD_DWC2_DMA_ENABLE   0
+#define CFG_TUD_DWC2_SLAVE_ENABLE 1
+#define CFG_TUD_MEM_DCACHE_ENABLE 0
+
+/* classes */
+#define CFG_TUD_CDC            __USBD_CDC_PORTS__
+#define CFG_TUD_CDC_RX_BUFSIZE __USBD_CDC_RX_BUF_SIZE__
+#define CFG_TUD_CDC_TX_BUFSIZE __USBD_CDC_TX_BUF_SIZE__
+#define CFG_TUD_HID            __USBD_HID_INTERFACES__
+#define CFG_TUD_HID_EP_BUFSIZE 64
 
 /*==============================================================================
   Exported object types
@@ -80,7 +108,8 @@ extern "C" {
 }
 #endif
 
-#endif /* _USBD_CFG_H_ */
+#endif /* _TUSB_CONFIG_H_ */
+
 /*==============================================================================
   End of file
 ==============================================================================*/
