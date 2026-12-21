@@ -642,7 +642,6 @@ include $(CONFIG_DIR)/arch/$(__CPU_ARCH__)/cpu_flags.h
 
 #define ARCH_noarch
 #include "noarch/tty_flags.h"
-#include "noarch/usbd_flags.h"
 
 #if (__CPU_ARCH__ == stm32f1)
 #include "stm32f1/adc_flags.h"
@@ -661,6 +660,7 @@ include $(CONFIG_DIR)/arch/$(__CPU_ARCH__)/cpu_flags.h
 #include "stm32f1/i2c_flags.h"
 #include "stm32f1/nvm_flags.h"
 #include "stm32f1/pwm_flags.h"
+#include "stm32f1/usbd_flags.h"
 #elif (__CPU_ARCH__ == stm32f3)
 #include "stm32f3/cpu_flags.h"
 #include "stm32f3/gpio_flags.h"
@@ -692,6 +692,7 @@ include $(CONFIG_DIR)/arch/$(__CPU_ARCH__)/cpu_flags.h
 #include "stm32f4/snd_flags.h"
 #include "stm32f4/usbh_flags.h"
 #include "stm32f4/qspi_flags.h"
+#include "stm32f4/usbd_flags.h"
 #elif (__CPU_ARCH__ == stm32f7)
 #include "stm32f7/cpu_flags.h"
 #include "stm32f7/gpio_flags.h"
@@ -711,6 +712,7 @@ include $(CONFIG_DIR)/arch/$(__CPU_ARCH__)/cpu_flags.h
 #include "stm32f7/nvm_flags.h"
 #include "stm32f7/timenc_flags.h"
 #include "stm32f7/emi_flags.h"
+#include "stm32f7/usbd_flags.h"
 #elif (__CPU_ARCH__ == stm32h7)
 #include "stm32h7/cpu_flags.h"
 #include "stm32h7/gpio_flags.h"
@@ -728,6 +730,7 @@ include $(CONFIG_DIR)/arch/$(__CPU_ARCH__)/cpu_flags.h
 #include "stm32h7/nvm_flags.h"
 #include "stm32h7/qspi_flags.h"
 #include "stm32h7/irq_flags.h"
+#include "stm32h7/usbd_flags.h"
 #elif (__CPU_ARCH__ == rpcm0)
 #include "rpcm0/cpu_flags.h"
 #include "rpcm0/clk_flags.h"
@@ -743,6 +746,7 @@ include $(CONFIG_DIR)/arch/$(__CPU_ARCH__)/cpu_flags.h
 #include "posix/ltdc_flags.h"
 #include "posix/dci_flags.h"
 #include "posix/wdg_flags.h"
+#include "posix/usbd_flags.h"
 #endif
 
 #/*--
@@ -1221,7 +1225,7 @@ __ENABLE_URANDOM__=_NO_
 
 #/*--
 # if this:PeripheralExist("USBD") then
-#     this:PutWidgets("USBD", "arch/noarch/usbd_flags.h")
+#     this:PutWidgets("USBD", "arch/"..uC.ARCH.."/usbd_flags.h")
 #     this:SetToolTip("USB Device driver.")
 # else
 #     this:AddWidget("Value")

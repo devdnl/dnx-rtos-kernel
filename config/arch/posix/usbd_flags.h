@@ -1,0 +1,82 @@
+/*==============================================================================
+@file    usbd_flags.h
+
+@author  Daniel Zorychta
+
+@brief   USB-Device module configuration flags.
+
+@note    MIT License
+
+         Copyright (C) 2026 Daniel Zorychta <daniel.zorychta@gmail.com>
+
+         Permission is hereby granted, free of charge, to any person obtaining
+         a copy of this software and associated documentation files (the
+         "Software"), to deal in the Software without restriction, including
+         without limitation the rights to use, copy, modify, merge, publish,
+         distribute, sublicense, and/or sell copies of the Software, and to
+         permit persons to whom the Software is furnished to do so, subject to
+         the following conditions:
+
+         The above copyright notice and this permission notice shall be included
+         in all copies or substantial portions of the Software.
+
+         THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+         OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+         FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL
+         THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR
+         OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+         ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+         OTHER DEALINGS IN THE SOFTWARE.
+
+
+==============================================================================*/
+
+/*
+ * NOTE: All flags defined as: __FLAG_NAME__ (with doubled underscore as suffix
+ *       and prefix) are exported to the single configuration file
+ *       (by using Configtool) when entire project configuration is exported.
+ *       All other flag definitions and statements are ignored.
+ */
+
+#ifndef _USBD_FLAGS_H_
+#define _USBD_FLAGS_H_
+
+/*--
+this:SetTitle("Home > Microcontroller > USBD", "The USBD module configuration.")
+++*/
+
+/*--
+this:AddWidget("Combobox", "High speed")
+this:AddItem("Yes", "_YES_")
+this:AddItem("No", "_NO_")
+this:SetToolTip("Simulated device (USB/IP) works at high speed.\n"..
+                "When disabled it works at full speed.")
+--*/
+#define __USBD_HIGH_SPEED__ _YES_
+
+/*--
+this:AddWidget("Spinbox", 0, 4, "Number of virtual serial ports (CDC)")
+--*/
+#define __USBD_CDC_PORTS__ 1
+
+/*--
+this:AddWidget("Spinbox", 64, 32768, "Receive buffer of serial port")
+this:SetToolTip("Buffer should be a power of 2, at least 512 bytes at high speed.")
+--*/
+#define __USBD_CDC_RX_BUF_SIZE__ 1024
+
+/*--
+this:AddWidget("Spinbox", 64, 32768, "Transmit buffer of serial port")
+this:SetToolTip("Buffer should be a power of 2, at least 512 bytes at high speed.")
+--*/
+#define __USBD_CDC_TX_BUF_SIZE__ 1024
+
+/*--
+this:AddWidget("Spinbox", 0, 2, "Number of HID interfaces")
+--*/
+#define __USBD_HID_INTERFACES__ 1
+
+#endif /* _USBD_FLAGS_H_ */
+/*==============================================================================
+  End of file
+==============================================================================*/

@@ -46,26 +46,19 @@ this:SetTitle("Home > Microcontroller > USBD", "The USBD module configuration.")
 ++*/
 
 /*--
-this:AddWidget("Checkbox", "High speed")
-this:SetToolTip("OTG HS works at high speed with ULPI PHY (or built-in high speed PHY).\n"..
-                "When disabled OTG HS uses full speed PHY of the microcontroller.")
---*/
-#define __USBD_HIGH_SPEED__ _YES_
-
-/*--
 this:AddWidget("Spinbox", 0, 4, "Number of virtual serial ports (CDC)")
 --*/
 #define __USBD_CDC_PORTS__ 1
 
 /*--
 this:AddWidget("Spinbox", 64, 32768, "Receive buffer of serial port")
-this:SetToolTip("Buffer should be a power of 2, at least 512 bytes at high speed.")
+this:SetToolTip("Buffer should be a power of 2.")
 --*/
 #define __USBD_CDC_RX_BUF_SIZE__ 1024
 
 /*--
 this:AddWidget("Spinbox", 64, 32768, "Transmit buffer of serial port")
-this:SetToolTip("Buffer should be a power of 2, at least 512 bytes at high speed.")
+this:SetToolTip("Buffer should be a power of 2.")
 --*/
 #define __USBD_CDC_TX_BUF_SIZE__ 1024
 

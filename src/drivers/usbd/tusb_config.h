@@ -70,7 +70,7 @@ extern unsigned long _USBD_LLD__get_core_clock(void);
 #define CFG_TUD_ENDPOINT0_SIZE 64
 #define CFG_TUD_TASK_QUEUE_SZ  16
 
-#if (__USBD_HIGH_SPEED__) && (__CPU_ARCH__ != stm32f1)
+#if defined(__USBD_HIGH_SPEED__) && (__USBD_HIGH_SPEED__)
 #define CFG_TUD_MAX_SPEED OPT_MODE_HIGH_SPEED
 #else
 #define CFG_TUD_MAX_SPEED OPT_MODE_FULL_SPEED

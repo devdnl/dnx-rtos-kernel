@@ -51,13 +51,6 @@
 		["__TTY_OUT_STREAM_LEN__"]="80";
 		["__TTY_TERM_ROWS__"]="24";
 	};
-	["config/arch/noarch/usbd_flags.h"]={
-		["__USBD_CDC_PORTS__"]="2";
-		["__USBD_CDC_RX_BUF_SIZE__"]="1024";
-		["__USBD_CDC_TX_BUF_SIZE__"]="1024";
-		["__USBD_HID_INTERFACES__"]="2";
-		["__USBD_HIGH_SPEED__"]="_YES_";
-	};
 	["config/arch/stm32h7/afm_flags.h"]={
 		["__AFM_AXISRAML__"]="(0 << SYSCFG_CFGR_AXISRAML_Pos)";
 		["__AFM_AXI_IN1_READ_QOS__"]="0";
@@ -1283,6 +1276,13 @@
 		["__UART_UART9_DMA_BUF_LEN__"]="64";
 		["__UART_UART9_DMA_MODE__"]="_NO_";
 		["__UART_UART9_IRQ_PRIORITY__"]="__CPU_DEFAULT_IRQ_PRIORITY__";
+	};
+	["config/arch/stm32h7/usbd_flags.h"]={
+		["__USBD_CDC_PORTS__"]="2";
+		["__USBD_CDC_RX_BUF_SIZE__"]="1024";
+		["__USBD_CDC_TX_BUF_SIZE__"]="1024";
+		["__USBD_HID_INTERFACES__"]="2";
+		["__USBD_HIGH_SPEED__"]="_YES_";
 	};
 	["config/custom_linker_script.h"]={
 		["__ARCH__"]="stm32f1";
