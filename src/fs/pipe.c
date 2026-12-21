@@ -244,7 +244,7 @@ int _pipe_read(pipe_t *pipe, u8_t *buf, size_t count, size_t *rdcnt, enum vfs_rd
                                 continue;
                         }
 
-                        if ((mode != VFS_RD_MODE_DEFAULT) || (n > 0)) {
+                        if ((mode == VFS_RD_MODE_NON_BLOCKING) || (n > 0)) {
                                 break;
                         }
 

@@ -321,14 +321,23 @@ API_MOD_CLOSE(UART, void *device_handle, bool force)
 API_MOD_WRITE(UART, void *device_handle, const u8_t *src, size_t count, fpos_t *fpos, size_t *wrcnt,
         enum vfs_wr_mode mode)
 {
-        UNUSED_ARG2(fpos, mode);
+        UNUSED_ARG1(fpos);
 
         struct UART_mem *hdl = device_handle;
 
         int err = 0;
 
+        u32_t timeout = (mode == VFS_WR_MODE_NON_BLOCKING) ? 0 : TX_WAIT_TIMEOUT;
+
         while (count--) {
-                sys_queue_send(hdl->tx_queue, src, TX_WAIT_TIMEOUT);
+                err = sys_queue_send(hdl->tx_queue, src, timeout);
+                if (err) {
+                        if (mode == VFS_WR_MODE_NON_BLOCKING) {
+                                err = 0;
+                        }
+                        break;
+                }
+
                 _UART_LLD__resume_transmit(hdl);
                 src++;
                 (*wrcnt)++;
@@ -353,7 +362,7 @@ API_MOD_WRITE(UART, void *device_handle, const u8_t *src, size_t count, fpos_t *
 //==============================================================================
 API_MOD_READ(UART, void *device_handle, u8_t *dst, size_t count, fpos_t *fpos, size_t *rdcnt, enum vfs_rd_mode mode)
 {
-        UNUSED_ARG2(fpos, mode);
+        UNUSED_ARG1(fpos);
 
         struct UART_mem *hdl = device_handle;
 
