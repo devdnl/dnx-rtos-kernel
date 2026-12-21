@@ -42,28 +42,28 @@
   Local macros
 ==============================================================================*/
 /* file system functions (the same as fs/addfs.sh of the kernel) */
-#define IMPORT_FS(name, p)                                                                                             \
-        extern API_FS_INIT(p, void **, const char *, const char *);                                                    \
-        extern API_FS_RELEASE(p, void *);                                                                              \
-        extern API_FS_OPEN(p, void *, void **, fpos_t *, const char *, u32_t);                                         \
-        extern API_FS_CLOSE(p, void *, void *);                                                                        \
-        extern API_FS_WRITE(p, void *, void *, const u8_t *, size_t, fpos_t *, size_t *, struct vfs_fattr);            \
-        extern API_FS_READ(p, void *, void *, u8_t *, size_t, fpos_t *, size_t *, struct vfs_fattr);                   \
-        extern API_FS_IOCTL(p, void *, void *, int, void *);                                                           \
-        extern API_FS_FLUSH(p, void *, void *);                                                                        \
-        extern API_FS_SYNC(p, void *);                                                                                 \
-        extern API_FS_MKNOD(p, void *, const char *, const dev_t);                                                     \
-        extern API_FS_OPENDIR(p, void *, const char *, struct vfs_dir *);                                              \
-        extern API_FS_CLOSEDIR(p, void *, struct vfs_dir *);                                                           \
-        extern API_FS_READDIR(p, void *, struct vfs_dir *);                                                            \
-        extern API_FS_FSTAT(p, void *, void *, struct stat *);                                                         \
-        extern API_FS_STAT(p, void *, const char *, struct stat *);                                                    \
-        extern API_FS_MKDIR(p, void *, const char *, mode_t);                                                          \
-        extern API_FS_MKFIFO(p, void *, const char *, mode_t);                                                         \
-        extern API_FS_REMOVE(p, void *, const char *);                                                                 \
-        extern API_FS_RENAME(p, void *, const char *, const char *);                                                   \
-        extern API_FS_CHMOD(p, void *, const char *, mode_t);                                                          \
-        extern API_FS_CHOWN(p, void *, const char *, uid_t, gid_t);                                                    \
+#define IMPORT_FS(name, p)                                                                                  \
+        extern API_FS_INIT(p, void **, const char *, const char *);                                         \
+        extern API_FS_RELEASE(p, void *);                                                                   \
+        extern API_FS_OPEN(p, void *, void **, fpos_t *, const char *, u32_t);                              \
+        extern API_FS_CLOSE(p, void *, void *);                                                             \
+        extern API_FS_WRITE(p, void *, void *, const u8_t *, size_t, fpos_t *, size_t *, enum vfs_wr_mode); \
+        extern API_FS_READ(p, void *, void *, u8_t *, size_t, fpos_t *, size_t *, enum vfs_rd_mode);        \
+        extern API_FS_IOCTL(p, void *, void *, int, void *);                                                \
+        extern API_FS_FLUSH(p, void *, void *);                                                             \
+        extern API_FS_SYNC(p, void *);                                                                      \
+        extern API_FS_MKNOD(p, void *, const char *, const dev_t);                                          \
+        extern API_FS_OPENDIR(p, void *, const char *, struct vfs_dir *);                                   \
+        extern API_FS_CLOSEDIR(p, void *, struct vfs_dir *);                                                \
+        extern API_FS_READDIR(p, void *, struct vfs_dir *);                                                 \
+        extern API_FS_FSTAT(p, void *, void *, struct stat *);                                              \
+        extern API_FS_STAT(p, void *, const char *, struct stat *);                                         \
+        extern API_FS_MKDIR(p, void *, const char *, mode_t);                                               \
+        extern API_FS_MKFIFO(p, void *, const char *, mode_t);                                              \
+        extern API_FS_REMOVE(p, void *, const char *);                                                      \
+        extern API_FS_RENAME(p, void *, const char *, const char *);                                        \
+        extern API_FS_CHMOD(p, void *, const char *, mode_t);                                               \
+        extern API_FS_CHOWN(p, void *, const char *, uid_t, gid_t);                                         \
         extern API_FS_STATFS(p, void *, struct statfs *);
 
 #if __OS_ENABLE_FSTAT__ == _YES_

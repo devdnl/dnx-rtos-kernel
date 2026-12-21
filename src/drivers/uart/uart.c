@@ -313,15 +313,15 @@ API_MOD_CLOSE(UART, void *device_handle, bool force)
  * @param[in ]           count                  number of bytes to write
  * @param[in ][out]     *fpos                   file position
  * @param[out]          *wrcnt                  number of written bytes
- * @param[in ]           fattr                  file attributes
+ * @param[in ]           mode                   write mode
  *
  * @return One of errno value (errno.h)
  */
 //==============================================================================
 API_MOD_WRITE(UART, void *device_handle, const u8_t *src, size_t count, fpos_t *fpos, size_t *wrcnt,
-        struct vfs_fattr fattr)
+        enum vfs_wr_mode mode)
 {
-        UNUSED_ARG2(fpos, fattr);
+        UNUSED_ARG2(fpos, mode);
 
         struct UART_mem *hdl = device_handle;
 
@@ -346,14 +346,14 @@ API_MOD_WRITE(UART, void *device_handle, const u8_t *src, size_t count, fpos_t *
  * @param[in ]           count                  number of bytes to read
  * @param[in ][out]     *fpos                   file position
  * @param[out]          *rdcnt                  number of read bytes
- * @param[in ]           fattr                  file attributes
+ * @param[in ]           mode                   read mode
  *
  * @return One of errno value (errno.h)
  */
 //==============================================================================
-API_MOD_READ(UART, void *device_handle, u8_t *dst, size_t count, fpos_t *fpos, size_t *rdcnt, struct vfs_fattr fattr)
+API_MOD_READ(UART, void *device_handle, u8_t *dst, size_t count, fpos_t *fpos, size_t *rdcnt, enum vfs_rd_mode mode)
 {
-        UNUSED_ARG2(fpos, fattr);
+        UNUSED_ARG2(fpos, mode);
 
         struct UART_mem *hdl = device_handle;
 
@@ -361,7 +361,7 @@ API_MOD_READ(UART, void *device_handle, u8_t *dst, size_t count, fpos_t *fpos, s
 
         int err = 0;
 
-        u32_t timeout = fattr.non_blocking_rd ? 0 : RX_WAIT_TIMEOUT;
+        u32_t timeout = (mode == VFS_RD_MODE_NON_BLOCKING) ? 0 : RX_WAIT_TIMEOUT;
 
         while (count--) {
                 err = sys_queue_receive(hdl->rx_queue, dst, timeout);
@@ -369,11 +369,11 @@ API_MOD_READ(UART, void *device_handle, u8_t *dst, size_t count, fpos_t *fpos, s
                         dst++;
                         (*rdcnt)++;
 
-                        if (fattr.non_strict_rd) {
+                        if (mode == VFS_RD_MODE_NON_STRICT) {
                                 timeout = 0;
                         }
                 } else {
-                        if (fattr.non_blocking_rd or fattr.non_strict_rd) {
+                        if (mode != VFS_RD_MODE_DEFAULT) {
                                 err = 0;
                         }
                         break;

@@ -1243,13 +1243,13 @@ API_FS_CLOSE(eefs, void *fs_handle, void *fhdl)
  * @param[in ]           count                  number of bytes to write
  * @param[in ]          *fpos                   position in file
  * @param[out]          *wrcnt                  number of written bytes
- * @param[in ]           fattr                  file attributes
+ * @param[in ]           mode                   write mode
  *
  * @return One of errno value (errno.h)
  */
 //==============================================================================
 API_FS_WRITE(eefs, void *fs_handle, void *fhdl, const u8_t *src, size_t count, fpos_t *fpos, size_t *wrcnt,
-        struct vfs_fattr fattr)
+        enum vfs_wr_mode mode)
 {
         EEFS_t *hdl = fs_handle;
         file_desc_t *fd = fhdl;
@@ -1271,7 +1271,7 @@ API_FS_WRITE(eefs, void *fs_handle, void *fhdl, const u8_t *src, size_t count, f
                         dev_t dev = hdl->block.buf.node.dev;
                         sys_mutex_unlock(hdl->lock_mtx);
 
-                        return fs_dev_write(dev, src, count, fpos, wrcnt, fattr);
+                        return fs_dev_write(dev, src, count, fpos, wrcnt, mode);
 
                 } else if (block_is_file(hdl->block)) {
                         err = file_write(hdl, src, count, fpos, wrcnt);
@@ -1296,13 +1296,13 @@ API_FS_WRITE(eefs, void *fs_handle, void *fhdl, const u8_t *src, size_t count, f
  * @param[in ]           count                  number of bytes to read
  * @param[in ]          *fpos                   position in file
  * @param[out]          *rdcnt                  number of read bytes
- * @param[in ]           fattr                  file attributes
+ * @param[in ]           mode                   read mode
  *
  * @return One of errno value (errno.h)
  */
 //==============================================================================
 API_FS_READ(eefs, void *fs_handle, void *fhdl, u8_t *dst, size_t count, fpos_t *fpos, size_t *rdcnt,
-        struct vfs_fattr fattr)
+        enum vfs_rd_mode mode)
 {
         EEFS_t *hdl = fs_handle;
         file_desc_t *fd = fhdl;
@@ -1324,7 +1324,7 @@ API_FS_READ(eefs, void *fs_handle, void *fhdl, u8_t *dst, size_t count, fpos_t *
                         dev_t dev = hdl->block.buf.node.dev;
                         sys_mutex_unlock(hdl->lock_mtx);
 
-                        return fs_dev_read(dev, dst, count, fpos, rdcnt, fattr);
+                        return fs_dev_read(dev, dst, count, fpos, rdcnt, mode);
 
                 } else if (block_is_file(hdl->block)) {
                         err = file_read(hdl, dst, count, fpos, rdcnt);

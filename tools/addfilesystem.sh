@@ -174,7 +174,7 @@ API_FS_CLOSE($FSNAME, void *fs_handle, void *fhdl, bool force)
  * @param[in ]           count                  number of bytes to write
  * @param[in ]          *fpos                   position in file
  * @param[out]          *wrcnt                  number of written bytes
- * @param[in ]           fattr                  file attributes
+ * @param[in ]           mode                   write mode
  *
  * @return One of errno value (errno.h).
  */
@@ -186,7 +186,7 @@ API_FS_WRITE($FSNAME,
              size_t           count,
              fpos_t          *fpos,
              size_t          *wrcnt,
-             struct vfs_fattr fattr)
+             enum vfs_wr_mode mode)
 {
         ${FSNAME}_t *hdl = fs_handle;
 
@@ -205,7 +205,7 @@ API_FS_WRITE($FSNAME,
  * @param[in ]           count                  number of bytes to read
  * @param[in ]          *fpos                   position in file
  * @param[out]          *rdcnt                  number of read bytes
- * @param[in ]           fattr                  file attributes
+ * @param[in ]           mode                   read mode
  *
  * @return One of errno value (errno.h).
  */
@@ -217,7 +217,7 @@ API_FS_READ($FSNAME,
             size_t           count,
             fpos_t          *fpos,
             size_t          *rdcnt,
-            struct vfs_fattr fattr)
+            enum vfs_rd_mode mode)
 {
         ${FSNAME}_t *hdl = fs_handle;
 

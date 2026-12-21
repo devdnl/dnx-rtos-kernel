@@ -204,12 +204,12 @@ int _pipe_get_length(pipe_t *pipe, size_t *len)
  * @param buf           a destination buffer
  * @param count         a count of bytes to read
  * @param rdcnt         a number of read bytes
- * @param non_blocking  a non-blocking access mode
+ * @param mode          a read mode
  *
  * @return One of errno value (errno.h)
  */
 //==============================================================================
-int _pipe_read(pipe_t *pipe, u8_t *buf, size_t count, size_t *rdcnt, bool non_blocking)
+int _pipe_read(pipe_t *pipe, u8_t *buf, size_t count, size_t *rdcnt, enum vfs_rd_mode mode)
 {
 #if __OS_ENABLE_MKFIFO__ == _YES_
         if (is_valid(pipe) && buf && count) {
@@ -244,7 +244,7 @@ int _pipe_read(pipe_t *pipe, u8_t *buf, size_t count, size_t *rdcnt, bool non_bl
                                 continue;
                         }
 
-                        if (non_blocking || (n > 0)) {
+                        if ((mode != VFS_RD_MODE_DEFAULT) || (n > 0)) {
                                 break;
                         }
 
@@ -260,7 +260,7 @@ int _pipe_read(pipe_t *pipe, u8_t *buf, size_t count, size_t *rdcnt, bool non_bl
                 return EINVAL;
         }
 #else
-        UNUSED_ARG5(pipe, buf, count, rdcnt, non_blocking);
+        UNUSED_ARG5(pipe, buf, count, rdcnt, mode);
         return ENOTSUP;
 #endif
 }
@@ -273,12 +273,12 @@ int _pipe_read(pipe_t *pipe, u8_t *buf, size_t count, size_t *rdcnt, bool non_bl
  * @param buf           a destination buffer
  * @param count         a count of bytes to read
  * @param wrcnt         a number of written bytes
- * @param non_blocking  a non-blocking access mode
+ * @param mode          a write mode
  *
  * @return One of errno value (errno.h). EPIPE when pipe is closed.
  */
 //==============================================================================
-int _pipe_write(pipe_t *pipe, const u8_t *buf, size_t count, size_t *wrcnt, bool non_blocking)
+int _pipe_write(pipe_t *pipe, const u8_t *buf, size_t count, size_t *wrcnt, enum vfs_wr_mode mode)
 {
 #if __OS_ENABLE_MKFIFO__ == _YES_
         if (is_valid(pipe) && buf && count) {
@@ -290,7 +290,7 @@ int _pipe_write(pipe_t *pipe, const u8_t *buf, size_t count, size_t *wrcnt, bool
                                 break;
                         }
 
-                        u32_t tout = non_blocking ? 10 : PIPE_WRITE_TIMEOUT;
+                        u32_t tout = (mode == VFS_WR_MODE_NON_BLOCKING) ? 10 : PIPE_WRITE_TIMEOUT;
                         if (_queue_send(pipe->queue, &buf[n], tout) != ESUCC) {
                                 break;
                         }
@@ -307,7 +307,7 @@ int _pipe_write(pipe_t *pipe, const u8_t *buf, size_t count, size_t *wrcnt, bool
                 return EINVAL;
         }
 #else
-        UNUSED_ARG5(pipe, buf, count, wrcnt, non_blocking);
+        UNUSED_ARG5(pipe, buf, count, wrcnt, mode);
         return ENOTSUP;
 #endif
 }

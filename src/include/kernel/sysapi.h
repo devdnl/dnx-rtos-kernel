@@ -281,11 +281,17 @@ struct vfs_dev_stat {
         u8_t st_minor;              /**< device minor number  */
 };
 
-/** file write/read attributes. Doxygen documentation in fs/fs.h */
-struct vfs_fattr {
-        bool non_blocking_rd :1; /**< non-blocking file read access */
-        bool non_strict_rd :1;   /**< non-strict file read access */
-        bool non_blocking_wr :1; /**< non-blocking file write access */
+/** file read mode. Doxygen documentation in fs/fs.h */
+enum vfs_rd_mode {
+        VFS_RD_MODE_DEFAULT = 0,  /**< Wait for all requested data (short read is EOF). */
+        VFS_RD_MODE_NON_STRICT,   /**< Wait for the first data only (short read is not EOF). */
+        VFS_RD_MODE_NON_BLOCKING, /**< Do not wait for data (short read is not EOF). */
+};
+
+/** file write mode. Doxygen documentation in fs/fs.h */
+enum vfs_wr_mode {
+        VFS_WR_MODE_DEFAULT = 0,  /**< Wait until all data is written. */
+        VFS_WR_MODE_NON_BLOCKING, /**< Do not wait for free space (short write is possible). */
 };
 
 /** directory type */

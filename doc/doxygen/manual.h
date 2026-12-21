@@ -542,7 +542,7 @@ API_MOD_WRITE(ABC,
               size_t            count,
               fpos_t           *fpos,
               size_t           *wrcnt,
-              struct vfs_fattr  fattr)
+              enum vfs_wr_mode  mode)
 {
         ABC_t *hdl = device_handle;
 
@@ -559,7 +559,7 @@ API_MOD_READ(ABC,
              size_t           count,
              fpos_t          *fpos,
              size_t          *rdcnt,
-             struct vfs_fattr fattr)
+             enum vfs_rd_mode mode)
 {
         ABC_t *hdl = device_handle;
 

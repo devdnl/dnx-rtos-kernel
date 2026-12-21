@@ -1144,13 +1144,13 @@ API_FS_CLOSE(ramfs, void *fs_handle, void *fhdl)
  * @param[in ]           count                  number of bytes to write
  * @param[in ]          *fpos                   position in file
  * @param[out]          *wrcnt                  number of written bytes
- * @param[in ]           fattr                  file attributes
+ * @param[in ]           mode                   write mode
  *
  * @return One of errno value (errno.h)
  */
 //==============================================================================
 API_FS_WRITE(ramfs, void *fs_handle, void *fhdl, const u8_t *src, size_t count, fpos_t *fpos, size_t *wrcnt,
-        struct vfs_fattr fattr)
+        enum vfs_wr_mode mode)
 {
         struct RAMFS *hdl = fs_handle;
 
@@ -1164,12 +1164,12 @@ API_FS_WRITE(ramfs, void *fs_handle, void *fhdl, const u8_t *src, size_t count, 
 
                 if (IS_DEVICE(node->mode)) {
                         dev_t dev = node->data.dev_t;
-                        err = fs_dev_write(dev, src, count, fpos, wrcnt, fattr);
+                        err = fs_dev_write(dev, src, count, fpos, wrcnt, mode);
 
                 } else if (S_ISFIFO(node->mode)) {
                         pipe_t *pipe = node->data.pipe_t;
 
-                        err = fs_pipe_write(pipe, src, count, wrcnt, fattr.non_blocking_wr);
+                        err = fs_pipe_write(pipe, src, count, wrcnt, mode);
                         if (!err) {
                                 if (*wrcnt > 0) {
                                         size_t size = 0;
@@ -1200,13 +1200,13 @@ API_FS_WRITE(ramfs, void *fs_handle, void *fhdl, const u8_t *src, size_t count, 
  * @param[in ]           count                  number of bytes to read
  * @param[in ]          *fpos                   position in file
  * @param[out]          *rdcnt                  number of read bytes
- * @param[in ]           fattr                  file attributes
+ * @param[in ]           mode                   read mode
  *
  * @return One of errno value (errno.h)
  */
 //==============================================================================
 API_FS_READ(ramfs, void *fs_handle, void *fhdl, u8_t *dst, size_t count, fpos_t *fpos, size_t *rdcnt,
-        struct vfs_fattr fattr)
+        enum vfs_rd_mode mode)
 {
         struct RAMFS *hdl = fs_handle;
 
@@ -1218,12 +1218,12 @@ API_FS_READ(ramfs, void *fs_handle, void *fhdl, u8_t *dst, size_t count, fpos_t 
 
                 if (IS_DEVICE(node->mode)) {
                         dev_t dev = node->data.dev_t;
-                        err = fs_dev_read(dev, dst, count, fpos, rdcnt, fattr);
+                        err = fs_dev_read(dev, dst, count, fpos, rdcnt, mode);
 
                 } else if (S_ISFIFO(node->mode)) {
                         pipe_t *pipe = node->data.pipe_t;
 
-                        err = fs_pipe_read(pipe, dst, count, rdcnt, fattr.non_blocking_rd or fattr.non_strict_rd);
+                        err = fs_pipe_read(pipe, dst, count, rdcnt, mode);
                         if (!err) {
                                 if (*rdcnt > 0) {
                                         size_t size;

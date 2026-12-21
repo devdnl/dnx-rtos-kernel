@@ -270,15 +270,15 @@ API_FS_CLOSE(hostfs, void *fs_handle, void *fhdl)
  * @param[in ]           count                  number of bytes to write
  * @param[in ]          *fpos                   position in file
  * @param[out]          *wrcnt                  number of written bytes
- * @param[in ]           fattr                  file attributes
+ * @param[in ]           mode                   write mode
  *
  * @return One of errno value (errno.h)
  */
 //==============================================================================
 API_FS_WRITE(hostfs, void *fs_handle, void *fhdl, const u8_t *src, size_t count, fpos_t *fpos, size_t *wrcnt,
-        struct vfs_fattr fattr)
+        enum vfs_wr_mode mode)
 {
-        UNUSED_ARG1(fattr);
+        UNUSED_ARG1(mode);
 
         hostfs_t *hdl = fs_handle;
         hostfile_t *file = fhdl;
@@ -311,15 +311,15 @@ API_FS_WRITE(hostfs, void *fs_handle, void *fhdl, const u8_t *src, size_t count,
  * @param[in ]           count                  number of bytes to read
  * @param[in ]          *fpos                   position in file
  * @param[out]          *rdcnt                  number of read bytes
- * @param[in ]           fattr                  file attributes
+ * @param[in ]           mode                   read mode
  *
  * @return One of errno value (errno.h)
  */
 //==============================================================================
 API_FS_READ(hostfs, void *fs_handle, void *fhdl, u8_t *dst, size_t count, fpos_t *fpos, size_t *rdcnt,
-        struct vfs_fattr fattr)
+        enum vfs_rd_mode mode)
 {
-        UNUSED_ARG2(fs_handle, fattr);
+        UNUSED_ARG2(fs_handle, mode);
 
         hostfile_t *file = fhdl;
 

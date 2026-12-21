@@ -54,7 +54,7 @@
 #define _KSYMTAB_MAGIC 0x4D59534BUL
 
 /** interface version, incremented on incompatible change of exported symbol */
-#define _KSYMTAB_VERSION 1
+#define _KSYMTAB_VERSION 2
 
 /** offset of symbol address array in the table (in bytes) */
 #define _KSYMTAB_SYM_OFFSET 8

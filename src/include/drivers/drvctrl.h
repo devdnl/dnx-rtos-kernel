@@ -74,8 +74,8 @@ extern int _driver_init(const char *, u8_t, u8_t, const char *, const char *, de
 extern int _driver_release(dev_t);
 extern int _driver_open(dev_t, u32_t);
 extern int _driver_close(dev_t, bool);
-extern int _driver_write(dev_t, const u8_t *, size_t, fpos_t *, size_t *, struct vfs_fattr);
-extern int _driver_read(dev_t, u8_t *, size_t, fpos_t *, size_t *, struct vfs_fattr);
+extern int _driver_write(dev_t, const u8_t *, size_t, fpos_t *, size_t *, enum vfs_wr_mode);
+extern int _driver_read(dev_t, u8_t *, size_t, fpos_t *, size_t *, enum vfs_rd_mode);
 extern int _driver_ioctl(dev_t, int, void *);
 extern int _driver_flush(dev_t);
 extern int _driver_stat(dev_t, struct vfs_dev_stat *);

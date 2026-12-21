@@ -202,13 +202,13 @@ API_MOD_CLOSE(QSPI, void *device_handle, bool force)
  * @param[in ]           count                  number of bytes to write
  * @param[in ][out]     *fpos                   file position
  * @param[out]          *wrctr                  number of written bytes
- * @param[in ]           fattr                  file attributes
+ * @param[in ]           mode                   write mode
  *
  * @return One of errno value (errno.h).
  */
 //==============================================================================
 API_MOD_WRITE(QSPI, void *device_handle, const u8_t *src, size_t count, fpos_t *fpos, size_t *wrctr,
-        struct vfs_fattr fattr)
+        enum vfs_wr_mode mode)
 {
         QSPI_block_t *hdl = device_handle;
 
@@ -227,7 +227,7 @@ API_MOD_WRITE(QSPI, void *device_handle, const u8_t *src, size_t count, fpos_t *
 
         count = min(count, (memory_size - *fpos));
 
-        int err = sys_mutex_lock(QSPI.mutex, fattr.non_blocking_wr ? 0 : _WAIT_FOREVER_MS);
+        int err = sys_mutex_lock(QSPI.mutex, (mode == VFS_WR_MODE_NON_BLOCKING) ? 0 : _WAIT_FOREVER_MS);
         if (err) {
                 return err;
         }
@@ -292,12 +292,12 @@ API_MOD_WRITE(QSPI, void *device_handle, const u8_t *src, size_t count, fpos_t *
  * @param[in ]           count                  number of bytes to read
  * @param[in ][out]     *fpos                   file position
  * @param[out]          *rdctr                  number of read bytes
- * @param[in ]           fattr                  file attributes
+ * @param[in ]           mode                   read mode
  *
  * @return One of errno value (errno.h).
  */
 //==============================================================================
-API_MOD_READ(QSPI, void *device_handle, u8_t *dst, size_t count, fpos_t *fpos, size_t *rdctr, struct vfs_fattr fattr)
+API_MOD_READ(QSPI, void *device_handle, u8_t *dst, size_t count, fpos_t *fpos, size_t *rdctr, enum vfs_rd_mode mode)
 {
         QSPI_block_t *hdl = device_handle;
 
@@ -316,7 +316,7 @@ API_MOD_READ(QSPI, void *device_handle, u8_t *dst, size_t count, fpos_t *fpos, s
 
         count = min(count, (memory_size - *fpos));
 
-        int err = sys_mutex_lock(QSPI.mutex, fattr.non_blocking_rd ? 0 : _WAIT_FOREVER_MS);
+        int err = sys_mutex_lock(QSPI.mutex, (mode == VFS_RD_MODE_NON_BLOCKING) ? 0 : _WAIT_FOREVER_MS);
         if (err) {
                 return err;
         }

@@ -64,7 +64,8 @@ typedef struct vfs_file_flags {
         bool eof :1;     //! end of file
         bool error :1;   //! error occurred
         bool seekmod :1; //! file position modified
-        struct vfs_fattr fattr;
+        u8_t rd_mode :2; //! read mode (enum vfs_rd_mode)
+        u8_t wr_mode :1; //! write mode (enum vfs_wr_mode)
 } vfs_file_flags_t;
 
 /** file type */

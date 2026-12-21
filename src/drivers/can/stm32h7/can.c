@@ -326,13 +326,13 @@ API_MOD_CLOSE(CAN, void *device_handle, bool force)
  * @param[in ]           count                  number of bytes to write
  * @param[in ][out]     *fpos                   file position
  * @param[out]          *wrcnt                  number of written bytes
- * @param[in ]           fattr                  file attributes
+ * @param[in ]           mode                   write mode
  *
  * @return One of errno value (errno.h).
  */
 //==============================================================================
 API_MOD_WRITE(CAN, void *device_handle, const u8_t *src, size_t count, fpos_t *fpos, size_t *wrcnt,
-        struct vfs_fattr fattr)
+        enum vfs_wr_mode mode)
 {
         UNUSED_ARG1(fpos);
 
@@ -348,7 +348,7 @@ API_MOD_WRITE(CAN, void *device_handle, const u8_t *src, size_t count, fpos_t *f
 
                 const CAN_msg_t *msg = (void *)src;
 
-                u32_t timeout_ms = fattr.non_blocking_wr ? 0 : hdl->send_timeout;
+                u32_t timeout_ms = (mode == VFS_WR_MODE_NON_BLOCKING) ? 0 : hdl->send_timeout;
 
                 err = send_msg(hdl, msg, timeout_ms);
 
@@ -357,7 +357,7 @@ API_MOD_WRITE(CAN, void *device_handle, const u8_t *src, size_t count, fpos_t *f
                         src += sizeof(CAN_msg_t);
                         count -= sizeof(CAN_msg_t);
                 } else {
-                        if (fattr.non_blocking_wr) {
+                        if (mode == VFS_WR_MODE_NON_BLOCKING) {
                                 err = 0;
                         }
                         break;
@@ -376,12 +376,12 @@ API_MOD_WRITE(CAN, void *device_handle, const u8_t *src, size_t count, fpos_t *f
  * @param[in ]           count                  number of bytes to read
  * @param[in ][out]     *fpos                   file position
  * @param[out]          *rdcnt                  number of read bytes
- * @param[in ]           fattr                  file attributes
+ * @param[in ]           mode                   read mode
  *
  * @return One of errno value (errno.h).
  */
 //==============================================================================
-API_MOD_READ(CAN, void *device_handle, u8_t *dst, size_t count, fpos_t *fpos, size_t *rdcnt, struct vfs_fattr fattr)
+API_MOD_READ(CAN, void *device_handle, u8_t *dst, size_t count, fpos_t *fpos, size_t *rdcnt, enum vfs_rd_mode mode)
 {
         UNUSED_ARG1(fpos);
 
@@ -393,7 +393,7 @@ API_MOD_READ(CAN, void *device_handle, u8_t *dst, size_t count, fpos_t *fpos, si
                 return err;
         }
 
-        u32_t timeout_ms = fattr.non_blocking_rd ? 0 : hdl->recv_timeout;
+        u32_t timeout_ms = (mode == VFS_RD_MODE_NON_BLOCKING) ? 0 : hdl->recv_timeout;
 
         while (count >= sizeof(CAN_msg_t)) {
                 CAN_msg_t msg;
@@ -406,11 +406,11 @@ API_MOD_READ(CAN, void *device_handle, u8_t *dst, size_t count, fpos_t *fpos, si
                         dst += sizeof(CAN_msg_t);
                         count -= sizeof(CAN_msg_t);
 
-                        if (fattr.non_strict_rd) {
+                        if (mode == VFS_RD_MODE_NON_STRICT) {
                                 timeout_ms = 0;
                         }
                 } else {
-                        if (fattr.non_blocking_rd or fattr.non_strict_rd) {
+                        if (mode != VFS_RD_MODE_DEFAULT) {
                                 err = 0;
                         }
                         break;

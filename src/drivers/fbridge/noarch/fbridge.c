@@ -163,13 +163,13 @@ API_MOD_CLOSE(FBRIDGE, void *device_handle, bool force)
  * @param[in ]           count                  number of bytes to write
  * @param[in ][out]     *fpos                   file position
  * @param[out]          *wrctr                  number of written bytes
- * @param[in ]           fattr                  file attributes
+ * @param[in ]           mode                   write mode
  *
  * @return One of errno value (errno.h).
  */
 //==============================================================================
 API_MOD_WRITE(FBRIDGE, void *device_handle, const u8_t *src, size_t count, fpos_t *fpos, size_t *wrctr,
-        struct vfs_fattr fattr)
+        enum vfs_wr_mode mode)
 {
         FBRIDGE_t *hdl = device_handle;
 
@@ -179,7 +179,7 @@ API_MOD_WRITE(FBRIDGE, void *device_handle, const u8_t *src, size_t count, fpos_
 
         int rq = IOCTL_VFS__DEFAULT_WR_MODE;
 
-        if (fattr.non_blocking_wr) {
+        if (mode == VFS_WR_MODE_NON_BLOCKING) {
                 rq = IOCTL_VFS__NON_BLOCKING_WR_MODE;
         }
 
@@ -199,12 +199,12 @@ API_MOD_WRITE(FBRIDGE, void *device_handle, const u8_t *src, size_t count, fpos_
  * @param[in ]           count                  number of bytes to read
  * @param[in ][out]     *fpos                   file position
  * @param[out]          *rdctr                  number of read bytes
- * @param[in ]           fattr                  file attributes
+ * @param[in ]           mode                   read mode
  *
  * @return One of errno value (errno.h).
  */
 //==============================================================================
-API_MOD_READ(FBRIDGE, void *device_handle, u8_t *dst, size_t count, fpos_t *fpos, size_t *rdctr, struct vfs_fattr fattr)
+API_MOD_READ(FBRIDGE, void *device_handle, u8_t *dst, size_t count, fpos_t *fpos, size_t *rdctr, enum vfs_rd_mode mode)
 {
         FBRIDGE_t *hdl = device_handle;
 
@@ -214,10 +214,10 @@ API_MOD_READ(FBRIDGE, void *device_handle, u8_t *dst, size_t count, fpos_t *fpos
 
         int rq = IOCTL_VFS__DEFAULT_RD_MODE;
 
-        if (fattr.non_blocking_rd) {
+        if (mode == VFS_RD_MODE_NON_BLOCKING) {
                 rq = IOCTL_VFS__NON_BLOCKING_RD_MODE;
 
-        } else if (fattr.non_strict_rd) {
+        } else if (mode == VFS_RD_MODE_NON_STRICT) {
                 rq = IOCTL_VFS__NON_STRICT_RD_MODE;
         }
 

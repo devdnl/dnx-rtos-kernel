@@ -379,15 +379,15 @@ API_MOD_CLOSE(TTY, void *device_handle, bool force)
  * @param[in ]           count                  number of bytes to write
  * @param[in ][out]     *fpos                   file position
  * @param[out]          *wrcnt                  number of written bytes
- * @param[in ]           fattr                  file attributes
+ * @param[in ]           mode                   write mode
  *
  * @return One of errno value (errno.h)
  */
 //==============================================================================
 API_MOD_WRITE(TTY, void *device_handle, const u8_t *src, size_t count, fpos_t *fpos, size_t *wrcnt,
-        struct vfs_fattr fattr)
+        enum vfs_wr_mode mode)
 {
-        UNUSED_ARG2(fpos, fattr);
+        UNUSED_ARG2(fpos, mode);
 
         tty_t *tty = device_handle;
 
@@ -423,18 +423,18 @@ API_MOD_WRITE(TTY, void *device_handle, const u8_t *src, size_t count, fpos_t *f
  * @param[in ]           count                  number of bytes to read
  * @param[in ][out]     *fpos                   file position
  * @param[out]          *rdcnt                  number of read bytes
- * @param[in ]           fattr                  file attributes
+ * @param[in ]           mode                   read mode
  *
  * @return One of errno value (errno.h)
  */
 //==============================================================================
-API_MOD_READ(TTY, void *device_handle, u8_t *dst, size_t count, fpos_t *fpos, size_t *rdcnt, struct vfs_fattr fattr)
+API_MOD_READ(TTY, void *device_handle, u8_t *dst, size_t count, fpos_t *fpos, size_t *rdcnt, enum vfs_rd_mode mode)
 {
         tty_t *tty = device_handle;
 
         *rdcnt = 0;
 
-        u32_t timeout_ms = fattr.non_blocking_rd ? 0 : _WAIT_FOREVER_MS;
+        u32_t timeout_ms = (mode == VFS_RD_MODE_NON_BLOCKING) ? 0 : _WAIT_FOREVER_MS;
 
         if (tty->raw_mode) {
                 /*
@@ -453,7 +453,7 @@ API_MOD_READ(TTY, void *device_handle, u8_t *dst, size_t count, fpos_t *fpos, si
                 return ESUCC;
         }
 
-        if (fattr.non_blocking_rd && (count > 0)) {
+        if ((mode == VFS_RD_MODE_NON_BLOCKING) && (count > 0)) {
                 /*
                  * Move already typed characters to the output queue. Never
                  * wait for queue space here: the queue is emptied only by
@@ -483,7 +483,7 @@ API_MOD_READ(TTY, void *device_handle, u8_t *dst, size_t count, fpos_t *fpos, si
 
                         dst++;
 
-                        if (fattr.non_strict_rd) {
+                        if (mode == VFS_RD_MODE_NON_STRICT) {
                                 timeout_ms = 0;
                         }
                 } else if (timeout_ms == 0) {

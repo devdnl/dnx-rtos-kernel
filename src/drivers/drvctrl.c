@@ -452,16 +452,16 @@ static void blk__account(drvmem_t *drv, bool write, fpos_t pos, size_t count, bo
  * @param  count        bytes to read
  * @param  pos          position
  * @param  rdcnt        number of read bytes
- * @param  fattr        file attributes
+ * @param  mode         read mode
  *
  * @return One of errno value (errno.h)
  */
 //==============================================================================
 static int blk__drv_read(u16_t modno, drvmem_t *drv, u8_t *dst, size_t count, fpos_t pos, size_t *rdcnt,
-        struct vfs_fattr fattr)
+        enum vfs_rd_mode mode)
 {
         *rdcnt = 0;
-        int err = module__entry(modno)->IF.drv_read(drv->mem, dst, count, &pos, rdcnt, fattr);
+        int err = module__entry(modno)->IF.drv_read(drv->mem, dst, count, &pos, rdcnt, mode);
         blk__count_call(drv, false);
         return err;
 }
@@ -476,16 +476,16 @@ static int blk__drv_read(u16_t modno, drvmem_t *drv, u8_t *dst, size_t count, fp
  * @param  count        bytes to write
  * @param  pos          position
  * @param  wrcnt        number of written bytes
- * @param  fattr        file attributes
+ * @param  mode         write mode
  *
  * @return One of errno value (errno.h)
  */
 //==============================================================================
 static int blk__drv_write(u16_t modno, drvmem_t *drv, const u8_t *src, size_t count, fpos_t pos, size_t *wrcnt,
-        struct vfs_fattr fattr)
+        enum vfs_wr_mode mode)
 {
         *wrcnt = 0;
-        int err = module__entry(modno)->IF.drv_write(drv->mem, src, count, &pos, wrcnt, fattr);
+        int err = module__entry(modno)->IF.drv_write(drv->mem, src, count, &pos, wrcnt, mode);
         blk__count_call(drv, true);
         return err;
 }
@@ -507,14 +507,16 @@ static int blk__drv_write(u16_t modno, drvmem_t *drv, const u8_t *src, size_t co
  * @param  count        request size
  * @param  pos          position
  * @param  cnt          number of transferred bytes
- * @param  fattr        file attributes
+ * @param  rd_mode      read mode (default mode for write request: blocks read
+ *                      by read-modify-write must be complete)
+ * @param  wr_mode      write mode
  * @param  bounced      set to true if data buffer was replaced by bounce buffer
  *
  * @return One of errno value (errno.h)
  */
 //==============================================================================
 static int blk__xfer(u16_t modno, drvmem_t *drv, bool write, u8_t *data, size_t count, fpos_t pos, size_t *cnt,
-        struct vfs_fattr fattr, bool *bounced)
+        enum vfs_rd_mode rd_mode, enum vfs_wr_mode wr_mode, bool *bounced)
 {
         const u32_t bs = max(drv->blksize, 1);
 
@@ -541,9 +543,9 @@ static int blk__xfer(u16_t modno, drvmem_t *drv, bool write, u8_t *data, size_t 
                         size_t len = rem - (rem % bs);
 
                         if (write) {
-                                err = blk__drv_write(modno, drv, ptr, len, p, &n, fattr);
+                                err = blk__drv_write(modno, drv, ptr, len, p, &n, wr_mode);
                         } else {
-                                err = blk__drv_read(modno, drv, ptr, len, p, &n, fattr);
+                                err = blk__drv_read(modno, drv, ptr, len, p, &n, rd_mode);
                         }
 
                         done += min(n, len);
@@ -569,9 +571,9 @@ static int blk__xfer(u16_t modno, drvmem_t *drv, bool write, u8_t *data, size_t 
 
                         if (write) {
                                 memcpy(bb.buf, ptr, len);
-                                err = blk__drv_write(modno, drv, bb.buf, len, p, &n, fattr);
+                                err = blk__drv_write(modno, drv, bb.buf, len, p, &n, wr_mode);
                         } else {
-                                err = blk__drv_read(modno, drv, bb.buf, len, p, &n, fattr);
+                                err = blk__drv_read(modno, drv, bb.buf, len, p, &n, rd_mode);
                                 if (!err) {
                                         memcpy(ptr, bb.buf, min(n, len));
                                 }
@@ -587,7 +589,7 @@ static int blk__xfer(u16_t modno, drvmem_t *drv, bool write, u8_t *data, size_t 
                         /* partial block */
                         size_t len = min(bs - off, rem);
 
-                        err = blk__drv_read(modno, drv, bb.buf, bs, p - off, &n, fattr);
+                        err = blk__drv_read(modno, drv, bb.buf, bs, p - off, &n, rd_mode);
                         if (err) {
                                 break;
                         }
@@ -599,7 +601,7 @@ static int blk__xfer(u16_t modno, drvmem_t *drv, bool write, u8_t *data, size_t 
 
                                 memcpy(bb.buf + off, ptr, len);
 
-                                err = blk__drv_write(modno, drv, bb.buf, bs, p - off, &n, fattr);
+                                err = blk__drv_write(modno, drv, bb.buf, bs, p - off, &n, wr_mode);
                                 if (!err && (n < bs)) {
                                         break;
                                 }
@@ -1031,12 +1033,12 @@ int _driver_close(dev_t id, bool force)
  * @param count         buffer size
  * @param fpos          file position
  * @param wrcnt         number of written bytes
- * @param fattr         file attributes
+ * @param mode          write mode
  *
  * @return One of errno value (errno.h)
  */
 //==============================================================================
-int _driver_write(dev_t id, const u8_t *src, size_t count, fpos_t *fpos, size_t *wrcnt, struct vfs_fattr fattr)
+int _driver_write(dev_t id, const u8_t *src, size_t count, fpos_t *fpos, size_t *wrcnt, enum vfs_wr_mode mode)
 {
         u16_t modno;
         drvmem_t *drv;
@@ -1049,9 +1051,10 @@ int _driver_write(dev_t id, const u8_t *src, size_t count, fpos_t *fpos, size_t 
                 bool bounced = false;
 
                 if (unaligned || !blk__buf_ok(drv, true, src)) {
-                        err = blk__xfer(modno, drv, true, const_cast(src), count, pos, wrcnt, fattr, &bounced);
+                        err = blk__xfer(modno, drv, true, const_cast(src), count, pos, wrcnt, VFS_RD_MODE_DEFAULT, mode,
+                                &bounced);
                 } else {
-                        err = module__entry(modno)->IF.drv_write(drv->mem, src, count, fpos, wrcnt, fattr);
+                        err = module__entry(modno)->IF.drv_write(drv->mem, src, count, fpos, wrcnt, mode);
                         blk__count_call(drv, true);
                 }
 
@@ -1072,12 +1075,12 @@ int _driver_write(dev_t id, const u8_t *src, size_t count, fpos_t *fpos, size_t 
  * @param count         buffer size
  * @param fpos          file position
  * @param rdcnt         number of read bytes
- * @param fattr         file attributes
+ * @param mode          read mode
  *
  * @return One of errno value (errno.h)
  */
 //==============================================================================
-int _driver_read(dev_t id, u8_t *dst, size_t count, fpos_t *fpos, size_t *rdcnt, struct vfs_fattr fattr)
+int _driver_read(dev_t id, u8_t *dst, size_t count, fpos_t *fpos, size_t *rdcnt, enum vfs_rd_mode mode)
 {
         u16_t modno;
         drvmem_t *drv;
@@ -1090,9 +1093,9 @@ int _driver_read(dev_t id, u8_t *dst, size_t count, fpos_t *fpos, size_t *rdcnt,
                 bool bounced = false;
 
                 if (unaligned || !blk__buf_ok(drv, false, dst)) {
-                        err = blk__xfer(modno, drv, false, dst, count, pos, rdcnt, fattr, &bounced);
+                        err = blk__xfer(modno, drv, false, dst, count, pos, rdcnt, mode, VFS_WR_MODE_DEFAULT, &bounced);
                 } else {
-                        err = module__entry(modno)->IF.drv_read(drv->mem, dst, count, fpos, rdcnt, fattr);
+                        err = module__entry(modno)->IF.drv_read(drv->mem, dst, count, fpos, rdcnt, mode);
                         blk__count_call(drv, false);
                 }
 

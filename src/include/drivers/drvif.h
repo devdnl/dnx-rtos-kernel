@@ -60,8 +60,8 @@ extern "C" {
         extern API_MOD_RELEASE(_modname, void *);                                                           \
         extern API_MOD_OPEN(_modname, void *, u32_t);                                                       \
         extern API_MOD_CLOSE(_modname, void *, bool);                                                       \
-        extern API_MOD_WRITE(_modname, void *, const u8_t *, size_t, fpos_t *, size_t *, struct vfs_fattr); \
-        extern API_MOD_READ(_modname, void *, u8_t *, size_t, fpos_t *, size_t *, struct vfs_fattr);        \
+        extern API_MOD_WRITE(_modname, void *, const u8_t *, size_t, fpos_t *, size_t *, enum vfs_wr_mode); \
+        extern API_MOD_READ(_modname, void *, u8_t *, size_t, fpos_t *, size_t *, enum vfs_rd_mode);        \
         extern API_MOD_IOCTL(_modname, void *, int, void *);                                                \
         extern API_MOD_FLUSH(_modname, void *);                                                             \
         extern API_MOD_STAT(_modname, void *, struct vfs_dev_stat *)
@@ -76,8 +76,8 @@ struct _module_if {
         int (*drv_open)(void *drvhdl, u32_t flags);
         int (*drv_close)(void *drvhdl, bool force);
         int (*drv_write)(void *drvhdl, const u8_t *src, size_t count, fpos_t *fpos, size_t *wrcnt,
-                struct vfs_fattr attr);
-        int (*drv_read)(void *drvhdl, u8_t *dst, size_t count, fpos_t *fpos, size_t *rdcnt, struct vfs_fattr attr);
+                enum vfs_wr_mode mode);
+        int (*drv_read)(void *drvhdl, u8_t *dst, size_t count, fpos_t *fpos, size_t *rdcnt, enum vfs_rd_mode mode);
         int (*drv_ioctl)(void *drvhdl, int iorq, void *arg);
         int (*drv_flush)(void *drvhdl);
         int (*drv_stat)(void *drvhdl, struct vfs_dev_stat *info);

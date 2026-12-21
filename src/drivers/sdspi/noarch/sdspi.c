@@ -245,15 +245,15 @@ API_MOD_CLOSE(SDSPI, void *device_handle, bool force)
  * @param[in ]           count                  number of bytes to write
  * @param[in ][out]     *fpos                   file position
  * @param[out]          *wrcnt                  number of written bytes
- * @param[in ]           fattr                  file attributes
+ * @param[in ]           mode                   write mode
  *
  * @return One of errno value (errno.h)
  */
 //==============================================================================
 API_MOD_WRITE(SDSPI, void *device_handle, const u8_t *src, size_t count, fpos_t *fpos, size_t *wrcnt,
-        struct vfs_fattr fattr)
+        enum vfs_wr_mode mode)
 {
-        UNUSED_ARG1(fattr);
+        UNUSED_ARG1(mode);
 
         SDSPI_t *hdl = device_handle;
         int err = ENOMEDIUM;
@@ -279,14 +279,14 @@ API_MOD_WRITE(SDSPI, void *device_handle, const u8_t *src, size_t count, fpos_t 
  * @param[in ]           count                  number of bytes to read
  * @param[in ][out]     *fpos                   file position
  * @param[out]          *rdcnt                  number of read bytes
- * @param[in ]           fattr                  file attributes
+ * @param[in ]           mode                   read mode
  *
  * @return One of errno value (errno.h)
  */
 //==============================================================================
-API_MOD_READ(SDSPI, void *device_handle, u8_t *dst, size_t count, fpos_t *fpos, size_t *rdcnt, struct vfs_fattr fattr)
+API_MOD_READ(SDSPI, void *device_handle, u8_t *dst, size_t count, fpos_t *fpos, size_t *rdcnt, enum vfs_rd_mode mode)
 {
-        UNUSED_ARG1(fattr);
+        UNUSED_ARG1(mode);
 
         SDSPI_t *hdl = device_handle;
         int err = ENOMEDIUM;

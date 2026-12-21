@@ -318,6 +318,17 @@ both the C preprocessor and make**:
 - Drivers implement the `API_MOD_*` interface from `drivers/driver.h`:
   `API_MOD_INIT`, `RELEASE`, `OPEN`, `CLOSE`, `WRITE`, `READ`, `IOCTL`,
   `FLUSH`, `STAT`.
+- `READ` functions of drivers and file systems take `enum vfs_rd_mode`, `WRITE`
+  functions take `enum vfs_wr_mode` (`kernel/sysapi.h`):
+  - `VFS_RD_MODE_DEFAULT`: wait for all requested data (short read is EOF),
+  - `VFS_RD_MODE_NON_STRICT`: wait for the first data only, then return what is
+    available,
+  - `VFS_RD_MODE_NON_BLOCKING`: do not wait for data,
+  - `VFS_WR_MODE_DEFAULT` / `VFS_WR_MODE_NON_BLOCKING`: wait / do not wait for
+    free space.
+
+  Modes are set for an open file by `IOCTL_VFS__*_RD_MODE` and
+  `IOCTL_VFS__*_WR_MODE`.
 - File systems implement `API_FS_*` from `fs/fs.h`.
 - ioctl requests are defined in `<driver>_ioctl.h` with `_IO/_IOR/_IOW/_IOWR`
   as `IOCTL_<DRV>__<NAME>`.

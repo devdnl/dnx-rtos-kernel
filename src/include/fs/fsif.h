@@ -59,9 +59,9 @@ typedef struct vfs_FS_itf {
         int (*fs_open)(void *fshdl, void **fhdl, fpos_t *fpos, const char *path, u32_t flags);
         int (*fs_close)(void *fshdl, void *fhdl);
         int (*fs_write)(void *fshdl, void *fhdl, const u8_t *src, size_t count, fpos_t *fpos, size_t *wrcnt,
-                struct vfs_fattr attr);
+                enum vfs_wr_mode mode);
         int (*fs_read)(void *fshdl, void *fhdl, u8_t *dst, size_t count, fpos_t *fpos, size_t *rdcnt,
-                struct vfs_fattr attr);
+                enum vfs_rd_mode mode);
         int (*fs_ioctl)(void *fshdl, void *fhdl, int iroq, void *arg);
         int (*fs_fstat)(void *fshdl, void *fhdl, struct stat *stat);
         int (*fs_flush)(void *fshdl, void *fhdl);

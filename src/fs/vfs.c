@@ -92,9 +92,9 @@ static int new_source_path(const struct vfs_path *path, char **new_path);
 static int open_device_file(const char *path, int flags, kfile_t *file_obj);
 static int direct_devfs_close(void *fshdl, void *fhdl);
 static int direct_devfs_write(void *fshdl, void *fhdl, const u8_t *src, size_t count, fpos_t *fpos, size_t *wrcnt,
-        struct vfs_fattr attr);
+        enum vfs_wr_mode mode);
 static int direct_devfs_read(void *fshdl, void *fhdl, u8_t *dst, size_t count, fpos_t *fpos, size_t *rdcnt,
-        struct vfs_fattr attr);
+        enum vfs_rd_mode mode);
 static int direct_devfs_ioctl(void *fshdl, void *fhdl, int iroq, void *arg);
 static int direct_devfs_fstat(void *fshdl, void *fhdl, struct stat *stat);
 static int direct_devfs_flush(void *fshdl, void *fhdl);
@@ -1326,10 +1326,10 @@ int _vfs_fwrite(const void *ptr, size_t size, size_t *wrcnt, kfile_t *file)
                                 fpos_t fpos = file->f_lseek;
 
                                 err = file->FS_if->fs_write(file->FS_hdl, file->f_hdl, ptr, size, &fpos, wrcnt,
-                                        file->f_flag.fattr);
+                                        file->f_flag.wr_mode);
 
                                 if (!err) {
-                                        if ((*wrcnt < size) && !file->f_flag.fattr.non_blocking_wr) {
+                                        if ((*wrcnt < size) && (file->f_flag.wr_mode == VFS_WR_MODE_DEFAULT)) {
                                                 file->f_flag.eof = true;
                                         }
 
@@ -1372,12 +1372,10 @@ int _vfs_fread(void *ptr, size_t size, size_t *rdcnt, kfile_t *file)
                         fpos_t fpos = file->f_lseek;
 
                         err = file->FS_if->fs_read(file->FS_hdl, file->f_hdl, ptr, size, &fpos, rdcnt,
-                                file->f_flag.fattr);
+                                file->f_flag.rd_mode);
 
                         if (!err) {
-                                if ((*rdcnt < size) &&
-                                        !(file->f_flag.fattr.non_blocking_rd or file->f_flag.fattr.non_strict_rd)) {
-
+                                if ((*rdcnt < size) && (file->f_flag.rd_mode == VFS_RD_MODE_DEFAULT)) {
                                         file->f_flag.eof = true;
                                 }
 
@@ -1503,26 +1501,23 @@ int _vfs_vfioctl(kfile_t *file, int rq, va_list arg)
         if (is_file_valid(file)) {
                 switch (rq) {
                 case IOCTL_VFS__NON_BLOCKING_RD_MODE:
-                        file->f_flag.fattr.non_blocking_rd = true;
-                        file->f_flag.fattr.non_strict_rd = false;
+                        file->f_flag.rd_mode = VFS_RD_MODE_NON_BLOCKING;
                         return ESUCC;
 
                 case IOCTL_VFS__NON_STRICT_RD_MODE:
-                        file->f_flag.fattr.non_blocking_rd = false;
-                        file->f_flag.fattr.non_strict_rd = true;
+                        file->f_flag.rd_mode = VFS_RD_MODE_NON_STRICT;
                         return ESUCC;
 
                 case IOCTL_VFS__DEFAULT_RD_MODE:
-                        file->f_flag.fattr.non_blocking_rd = false;
-                        file->f_flag.fattr.non_strict_rd = false;
+                        file->f_flag.rd_mode = VFS_RD_MODE_DEFAULT;
                         return ESUCC;
 
                 case IOCTL_VFS__NON_BLOCKING_WR_MODE:
-                        file->f_flag.fattr.non_blocking_wr = true;
+                        file->f_flag.wr_mode = VFS_WR_MODE_NON_BLOCKING;
                         return ESUCC;
 
                 case IOCTL_VFS__DEFAULT_WR_MODE:
-                        file->f_flag.fattr.non_blocking_wr = false;
+                        file->f_flag.wr_mode = VFS_WR_MODE_DEFAULT;
                         return ESUCC;
 
                 case IOCTL_VFS__IS_NON_BLOCKING_RD_MODE: {
@@ -1530,7 +1525,7 @@ int _vfs_vfioctl(kfile_t *file, int rq, va_list arg)
                         if (!val) {
                                 return EINVAL;
                         }
-                        *val = file->f_flag.fattr.non_blocking_rd;
+                        *val = (file->f_flag.rd_mode == VFS_RD_MODE_NON_BLOCKING);
                         return ESUCC;
                 }
 
@@ -1539,7 +1534,7 @@ int _vfs_vfioctl(kfile_t *file, int rq, va_list arg)
                         if (!val) {
                                 return EINVAL;
                         }
-                        *val = file->f_flag.fattr.non_strict_rd;
+                        *val = (file->f_flag.rd_mode == VFS_RD_MODE_NON_STRICT);
                         return ESUCC;
                 }
 
@@ -1548,7 +1543,7 @@ int _vfs_vfioctl(kfile_t *file, int rq, va_list arg)
                         if (!val) {
                                 return EINVAL;
                         }
-                        *val = file->f_flag.fattr.non_blocking_wr;
+                        *val = (file->f_flag.wr_mode == VFS_WR_MODE_NON_BLOCKING);
                         return ESUCC;
                 }
                 }
@@ -2309,16 +2304,16 @@ static int direct_devfs_close(void *fshdl, void *fhdl)
  * @param  count        data count
  * @param  fpos         file position
  * @param  wrcnt        write count
- * @param  attr         file attributes
+ * @param  mode         write mode
  *
  * @return On success 0 is returned.
  */
 //==============================================================================
 static int direct_devfs_write(void *fshdl, void *fhdl, const u8_t *src, size_t count, fpos_t *fpos, size_t *wrcnt,
-        struct vfs_fattr attr)
+        enum vfs_wr_mode mode)
 {
         UNUSED_ARG1(fshdl);
-        return _driver_write(cast(dev_t, fhdl), src, count, fpos, wrcnt, attr);
+        return _driver_write(cast(dev_t, fhdl), src, count, fpos, wrcnt, mode);
 }
 
 //==============================================================================
@@ -2331,16 +2326,16 @@ static int direct_devfs_write(void *fshdl, void *fhdl, const u8_t *src, size_t c
  * @param  count        data count
  * @param  fpos         file position
  * @param  rdcnt        read count
- * @param  attr         file attributes
+ * @param  mode         read mode
  *
  * @return On success 0 is returned.
  */
 //==============================================================================
 static int direct_devfs_read(void *fshdl, void *fhdl, u8_t *dst, size_t count, fpos_t *fpos, size_t *rdcnt,
-        struct vfs_fattr attr)
+        enum vfs_rd_mode mode)
 {
         UNUSED_ARG1(fshdl);
-        return _driver_read(cast(dev_t, fhdl), dst, count, fpos, rdcnt, attr);
+        return _driver_read(cast(dev_t, fhdl), dst, count, fpos, rdcnt, mode);
 }
 
 //==============================================================================

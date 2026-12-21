@@ -338,13 +338,13 @@ API_MOD_CLOSE(MAX310X, void *device_handle, bool force)
  * @param[in ]           count                  number of bytes to write
  * @param[in ][out]     *fpos                   file position
  * @param[out]          *wrcnt                  number of written bytes
- * @param[in ]           fattr                  file attributes
+ * @param[in ]           mode                   write mode
  *
  * @return One of errno value (errno.h).
  */
 //==============================================================================
 API_MOD_WRITE(MAX310X, void *device_handle, const u8_t *src, size_t count, fpos_t *fpos, size_t *wrcnt,
-        struct vfs_fattr fattr)
+        enum vfs_wr_mode mode)
 {
         UNUSED_ARG1(fpos);
 
@@ -361,7 +361,8 @@ API_MOD_WRITE(MAX310X, void *device_handle, const u8_t *src, size_t count, fpos_
                 if (sys_queue_send(hdl->txq, src, 0) != ESUCC) {
                         sys_semaphore_signal(hdl->chip->sem);
 
-                        if (fattr.non_blocking_wr || (sys_queue_send(hdl->txq, src, _WAIT_FOREVER_MS) != ESUCC)) {
+                        if ((mode == VFS_WR_MODE_NON_BLOCKING) ||
+                                (sys_queue_send(hdl->txq, src, _WAIT_FOREVER_MS) != ESUCC)) {
                                 break;
                         }
                 }
@@ -385,12 +386,12 @@ API_MOD_WRITE(MAX310X, void *device_handle, const u8_t *src, size_t count, fpos_
  * @param[in ]           count                  number of bytes to read
  * @param[in ][out]     *fpos                   file position
  * @param[out]          *rdcnt                  number of read bytes
- * @param[in ]           fattr                  file attributes
+ * @param[in ]           mode                   read mode
  *
  * @return One of errno value (errno.h).
  */
 //==============================================================================
-API_MOD_READ(MAX310X, void *device_handle, u8_t *dst, size_t count, fpos_t *fpos, size_t *rdcnt, struct vfs_fattr fattr)
+API_MOD_READ(MAX310X, void *device_handle, u8_t *dst, size_t count, fpos_t *fpos, size_t *rdcnt, enum vfs_rd_mode mode)
 {
         UNUSED_ARG1(fpos);
 
@@ -402,7 +403,7 @@ API_MOD_READ(MAX310X, void *device_handle, u8_t *dst, size_t count, fpos_t *fpos
                 return EPERM;
         }
 
-        u32_t timeout = fattr.non_blocking_rd ? 0 : _WAIT_FOREVER_MS;
+        u32_t timeout = (mode == VFS_RD_MODE_NON_BLOCKING) ? 0 : _WAIT_FOREVER_MS;
 
         while (count > 0) {
                 if (sys_queue_receive(hdl->rxq, dst, timeout) != ESUCC) {
@@ -413,7 +414,7 @@ API_MOD_READ(MAX310X, void *device_handle, u8_t *dst, size_t count, fpos_t *fpos
                 count--;
                 (*rdcnt)++;
 
-                if (fattr.non_strict_rd) {
+                if (mode == VFS_RD_MODE_NON_STRICT) {
                         timeout = 0;
                 }
         }

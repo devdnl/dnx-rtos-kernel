@@ -167,12 +167,12 @@ enum SYS_FS_TYPE {
  *                                              file position; if left unchanged, the VFS
  *                                              advances the position by *wrcnt.
  * @param wrcnt         [<b>size_t *</b>]       number of wrote bytes
- * @param fattr         [<b>struct vfs_fattr</b>] file access attributes
+ * @param mode          [<b>enum vfs_wr_mode</b>] write mode
  * @return One of @ref errno value.
  *
- * @see struct vfs_fattr
+ * @see enum vfs_wr_mode
  */
-#define API_FS_WRITE(fsname, fs_handle, fhdl, src, count, fpos, wrcnt, fattr)
+#define API_FS_WRITE(fsname, fs_handle, fhdl, src, count, fpos, wrcnt, mode)
 #else
 #define API_FS_WRITE(fsname, ...) int _##fsname##_write(__VA_ARGS__)
 #endif
@@ -196,12 +196,12 @@ enum SYS_FS_TYPE {
  *                                              file position; if left unchanged, the VFS
  *                                              advances the position by *rdcnt.
  * @param rdcnt         [<b>size_t *</b>]       number of read bytes
- * @param fattr         [<b>struct vfs_fattr</b>] file access attributes
+ * @param mode          [<b>enum vfs_rd_mode</b>] read mode
  * @return One of @ref errno value.
  *
- * @see struct vfs_fattr
+ * @see enum vfs_rd_mode
  */
-#define API_FS_READ(fsname, fs_handle, fhdl, dst, count, fpos, rdcnt, fattr)
+#define API_FS_READ(fsname, fs_handle, fhdl, dst, count, fpos, rdcnt, mode)
 #else
 #define API_FS_READ(fsname, ...) int _##fsname##_read(__VA_ARGS__)
 #endif
@@ -553,13 +553,17 @@ enum SYS_FS_TYPE {
   Exported types, enums definitions
 ==============================================================================*/
 #ifdef DOXYGEN
-/**
- * @brief Structure indicate file access mode.
- */
-struct vfs_fattr {
-        bool non_blocking_rd; /*!< Non-blocking file read access.*/
-        bool non_strict_rd;   /*!< Non-strict file read access (short read is not EOF).*/
-        bool non_blocking_wr; /*!< Non-blocking file write access.*/
+/** file read mode */
+enum vfs_rd_mode {
+        VFS_RD_MODE_DEFAULT = 0,  /*!< Wait for all requested data (short read is EOF).*/
+        VFS_RD_MODE_NON_STRICT,   /*!< Wait for the first data only (short read is not EOF).*/
+        VFS_RD_MODE_NON_BLOCKING, /*!< Do not wait for data (short read is not EOF).*/
+};
+
+/** file write mode */
+enum vfs_wr_mode {
+        VFS_WR_MODE_DEFAULT = 0,  /*!< Wait until all data is written.*/
+        VFS_WR_MODE_NON_BLOCKING, /*!< Do not wait for free space (short write is possible).*/
 };
 
 /**
@@ -1904,12 +1908,12 @@ extern int fs_dev_close(dev_t id, bool force);
  * @param count         buffer size
  * @param fpos          file position
  * @param wrcnt         number of written bytes
- * @param fattr         file attributes
+ * @param mode          write mode
  *
  * @return One of @ref errno value.
  */
 //==============================================================================
-extern int fs_dev_write(dev_t id, const u8_t *src, size_t count, fpos_t *fpos, size_t *wrcnt, struct vfs_fattr fattr);
+extern int fs_dev_write(dev_t id, const u8_t *src, size_t count, fpos_t *fpos, size_t *wrcnt, enum vfs_wr_mode mode);
 
 //==============================================================================
 /**
@@ -1922,12 +1926,12 @@ extern int fs_dev_write(dev_t id, const u8_t *src, size_t count, fpos_t *fpos, s
  * @param count         buffer size
  * @param fpos          file position
  * @param rdcnt         number of read byes
- * @param fattr         file attributes
+ * @param mode          read mode
  *
  * @return One of @ref errno value.
  */
 //==============================================================================
-extern int fs_dev_read(dev_t id, u8_t *dst, size_t count, fpos_t *fpos, size_t *rdcnt, struct vfs_fattr fattr);
+extern int fs_dev_read(dev_t id, u8_t *dst, size_t count, fpos_t *fpos, size_t *rdcnt, enum vfs_rd_mode mode);
 
 //==============================================================================
 /**
@@ -2174,12 +2178,12 @@ extern int fs_pipe_get_length(pipe_t *pipe, size_t *len);
  * @param buf           a destination buffer
  * @param count         a count of bytes to read
  * @param rdcnt         a number of read bytes
- * @param non_blocking  a non-blocking access mode
+ * @param mode          a read mode
  *
  * @return One of @ref errno value.
  */
 //==============================================================================
-extern int fs_pipe_read(pipe_t *pipe, u8_t *buf, size_t count, size_t *rdcnt, bool non_blocking);
+extern int fs_pipe_read(pipe_t *pipe, u8_t *buf, size_t count, size_t *rdcnt, enum vfs_rd_mode mode);
 
 //==============================================================================
 /**
@@ -2191,12 +2195,12 @@ extern int fs_pipe_read(pipe_t *pipe, u8_t *buf, size_t count, size_t *rdcnt, bo
  * @param buf           a destination buffer
  * @param count         a count of bytes to read
  * @param wrcnt         a number of written bytes
- * @param non_blocking  a non-blocking access mode
+ * @param mode          a write mode
  *
  * @return One of @ref errno value.
  */
 //==============================================================================
-extern int fs_pipe_write(pipe_t *pipe, const u8_t *buf, size_t count, size_t *wrcnt, bool non_blocking);
+extern int fs_pipe_write(pipe_t *pipe, const u8_t *buf, size_t count, size_t *wrcnt, enum vfs_wr_mode mode);
 
 //==============================================================================
 /**

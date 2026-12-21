@@ -443,14 +443,14 @@ int fs_dev_close(dev_t id, bool force)
  * @param count         buffer size
  * @param fpos          file position
  * @param wrcnt         number of written bytes
- * @param fattr         file attributes
+ * @param mode          write mode
  *
  * @return One of @ref errno value.
  */
 //==============================================================================
-int fs_dev_write(dev_t id, const u8_t *src, size_t count, fpos_t *fpos, size_t *wrcnt, struct vfs_fattr fattr)
+int fs_dev_write(dev_t id, const u8_t *src, size_t count, fpos_t *fpos, size_t *wrcnt, enum vfs_wr_mode mode)
 {
-        return _driver_write(id, src, count, fpos, wrcnt, fattr);
+        return _driver_write(id, src, count, fpos, wrcnt, mode);
 }
 
 //==============================================================================
@@ -462,14 +462,14 @@ int fs_dev_write(dev_t id, const u8_t *src, size_t count, fpos_t *fpos, size_t *
  * @param count         buffer size
  * @param fpos          file position
  * @param rdcnt         number of read byes
- * @param fattr         file attributes
+ * @param mode          read mode
  *
  * @return One of @ref errno value.
  */
 //==============================================================================
-int fs_dev_read(dev_t id, u8_t *dst, size_t count, fpos_t *fpos, size_t *rdcnt, struct vfs_fattr fattr)
+int fs_dev_read(dev_t id, u8_t *dst, size_t count, fpos_t *fpos, size_t *rdcnt, enum vfs_rd_mode mode)
 {
-        return _driver_read(id, dst, count, fpos, rdcnt, fattr);
+        return _driver_read(id, dst, count, fpos, rdcnt, mode);
 }
 
 //==============================================================================
@@ -546,14 +546,14 @@ int fs_pipe_get_length(pipe_t *pipe, size_t *len)
         return _pipe_get_length(pipe, len);
 }
 
-int fs_pipe_read(pipe_t *pipe, u8_t *buf, size_t count, size_t *rdcnt, bool non_blocking)
+int fs_pipe_read(pipe_t *pipe, u8_t *buf, size_t count, size_t *rdcnt, enum vfs_rd_mode mode)
 {
-        return _pipe_read(pipe, buf, count, rdcnt, non_blocking);
+        return _pipe_read(pipe, buf, count, rdcnt, mode);
 }
 
-int fs_pipe_write(pipe_t *pipe, const u8_t *buf, size_t count, size_t *wrcnt, bool non_blocking)
+int fs_pipe_write(pipe_t *pipe, const u8_t *buf, size_t count, size_t *wrcnt, enum vfs_wr_mode mode)
 {
-        return _pipe_write(pipe, buf, count, wrcnt, non_blocking);
+        return _pipe_write(pipe, buf, count, wrcnt, mode);
 }
 
 int fs_pipe_close(pipe_t *pipe)

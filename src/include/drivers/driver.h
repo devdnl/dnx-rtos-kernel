@@ -241,12 +241,12 @@ extern "C" {
  * @param count         [<b>size_t</b>]         bytes to write
  * @param fpos          [<b>fpos_t *</b>]       file position indicator (can be modified)
  * @param wrcnt         [<b>size_t *</b>]       number of wrote bytes
- * @param fattr         [<b>struct vfs_fattr</b>] file access attributes
+ * @param mode          [<b>enum vfs_wr_mode</b>] write mode
  * @return One of @ref errno value.
  *
- * @see struct vfs_fattr
+ * @see enum vfs_wr_mode
  */
-#define API_MOD_WRITE(modname, device_handle, src, count, fpos, wrcnt, fattr)
+#define API_MOD_WRITE(modname, device_handle, src, count, fpos, wrcnt, mode)
 #else
 #define API_MOD_WRITE(modname, ...) _MODULE_EXTERN_C int _##modname##_write(__VA_ARGS__)
 #endif
@@ -266,12 +266,12 @@ extern "C" {
  * @param count         [<b>size_t</b>]         bytes to read
  * @param fpos          [<b>fpos_t *</b>]       file position indicator (can be modified)
  * @param rdcnt         [<b>size_t *</b>]       number of read bytes
- * @param fattr         [<b>struct vfs_fattr</b>] file access attributes
+ * @param mode          [<b>enum vfs_rd_mode</b>] read mode
  * @return One of @ref errno value.
  *
- * @see struct vfs_fattr
+ * @see enum vfs_rd_mode
  */
-#define API_MOD_READ(modname, device_handle, dst, count, fpos, rdcnt, fattr)
+#define API_MOD_READ(modname, device_handle, dst, count, fpos, rdcnt, mode)
 #else
 #define API_MOD_READ(modname, ...) _MODULE_EXTERN_C int _##modname##_read(__VA_ARGS__)
 #endif
