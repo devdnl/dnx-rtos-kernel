@@ -57,13 +57,15 @@ typedef struct {
         u8_t minor;
         u8_t mode;
         u8_t part;
-        u8_t opened;
+        u8_t opened;       /* number of open files (open_mtx) */
+        int size_err;      /* reason of size 0 */
         u16_t part_nodes;  /* disk: created partition nodes (bit n: partition n) */
         u16_t label_nodes; /* disk: created label nodes (bit n: partition n) */
-        kfile_t *dev;
-        kmtx_t *mutex;
-        char *path;  /* device path */
-        char *label; /* label instance: partition name, disk instance: node prefix */
+        kfile_t *dev;      /* open only when the instance is in use: the medium can be changed between uses */
+        kmtx_t *mutex;     /* configuration, geometry and transfers */
+        kmtx_t *open_mtx;  /* opening and closing (not locked by transfers) */
+        char *path;        /* device path */
+        char *label;       /* label instance: partition name, disk instance: node prefix */
         u32_t block_size;
         u64_t offset_bytes;
         u64_t total_bytes;
@@ -85,6 +87,9 @@ typedef struct {
 /*==============================================================================
   Local function prototypes
 ==============================================================================*/
+static int open_device(PART_t *hdl);
+static void close_device(PART_t *hdl);
+static int refresh_geometry(PART_t *hdl);
 static int configure(PART_t *hdl, const PART_config_t *conf);
 static int read_partition_table(PART_t *hdl, bool update_nodes);
 static int release_instance(PART_t *hdl);
@@ -127,16 +132,16 @@ API_MOD_INIT(PART, void **device_handle, u8_t major, u8_t minor, const char *con
 
                 err = sys_mutex_create(KMTX_TYPE_RECURSIVE, &hdl->mutex);
                 if (!err) {
-                        if (config) {
-                                err = configure_str(hdl, config);
-                        }
+                        err = sys_mutex_create(KMTX_TYPE_NORMAL, &hdl->open_mtx);
+                }
 
-                        if (err) {
-                                release_instance(hdl);
-                                *device_handle = NULL;
-                        }
-                } else {
-                        sys_free(device_handle);
+                if (!err && config) {
+                        err = configure_str(hdl, config);
+                }
+
+                if (err) {
+                        release_instance(hdl);
+                        *device_handle = NULL;
                 }
         }
 
@@ -198,7 +203,13 @@ API_MOD_RELEASE(PART, void *device_handle)
 
 //==============================================================================
 /**
- * @brief Open device.
+ * @brief Open device. The first open opens the disk and reads geometry of the
+ *        partition, because the medium could be changed. Device can be opened
+ *        without medium (e.g. to initialize it).
+ *
+ * @note  File system calls this function with own lock, the same lock is needed
+ *        by transfers (hdl->mutex): only the first open, when there are no
+ *        transfers, waits for hdl->mutex.
  *
  * @param[in ]          *device_handle          device allocated memory
  * @param[in ]           flags                  file operation flags (O_RDONLY, O_WRONLY, O_RDWR)
@@ -212,15 +223,30 @@ API_MOD_OPEN(PART, void *device_handle, u32_t flags)
 
         PART_t *hdl = device_handle;
 
-        int err = sys_mutex_lock(hdl->mutex, MUTEX_TIMEOUT_ms);
+        int err = sys_mutex_lock(hdl->open_mtx, MUTEX_TIMEOUT_ms);
         if (!err) {
-                if (hdl->opened < UINT8_MAX) {
-                        hdl->opened++;
-                } else {
+                if (hdl->opened == UINT8_MAX) {
                         err = EMFILE;
+
+                } else if (hdl->opened == 0) {
+                        err = sys_mutex_lock(hdl->mutex, MUTEX_TIMEOUT_ms);
+                        if (!err) {
+                                /* instance without configuration is opened to configure it */
+                                if (hdl->path) {
+                                        err = open_device(hdl);
+                                        if (!err) {
+                                                refresh_geometry(hdl);
+                                        }
+                                }
+                                sys_mutex_unlock(hdl->mutex);
+                        }
                 }
 
-                sys_mutex_unlock(hdl->mutex);
+                if (!err) {
+                        hdl->opened++;
+                }
+
+                sys_mutex_unlock(hdl->open_mtx);
         }
 
         return err;
@@ -228,7 +254,7 @@ API_MOD_OPEN(PART, void *device_handle, u32_t flags)
 
 //==============================================================================
 /**
- * @brief Close device.
+ * @brief Close device. The last close closes the disk.
  *
  * @param[in ]          *device_handle          device allocated memory
  * @param[in ]           force                  device force close (true)
@@ -242,13 +268,21 @@ API_MOD_CLOSE(PART, void *device_handle, bool force)
 
         PART_t *hdl = device_handle;
 
-        int err = sys_mutex_lock(hdl->mutex, MUTEX_TIMEOUT_ms);
+        int err = sys_mutex_lock(hdl->open_mtx, MUTEX_TIMEOUT_ms);
         if (!err) {
-                if (hdl->opened) {
+                if (hdl->opened == 1) {
+                        err = sys_mutex_lock(hdl->mutex, MUTEX_TIMEOUT_ms);
+                        if (!err) {
+                                close_device(hdl);
+                                sys_mutex_unlock(hdl->mutex);
+                        }
+                }
+
+                if (!err && hdl->opened) {
                         hdl->opened--;
                 }
 
-                sys_mutex_unlock(hdl->mutex);
+                sys_mutex_unlock(hdl->open_mtx);
         }
 
         return err;
@@ -294,6 +328,9 @@ API_MOD_WRITE(PART, void *device_handle, const u8_t *src, size_t count, fpos_t *
                         if (!err) {
                                 err = sys_fwrite(src, count, wrcnt, hdl->dev);
                         }
+
+                } else if (hdl->total_bytes == 0) {
+                        err = hdl->size_err;
                 }
 
                 sys_mutex_unlock(hdl->mutex);
@@ -341,6 +378,9 @@ API_MOD_READ(PART, void *device_handle, u8_t *dst, size_t count, fpos_t *fpos, s
                         if (!err) {
                                 err = sys_fread(dst, count, rdcnt, hdl->dev);
                         }
+
+                } else if (hdl->total_bytes == 0) {
+                        err = hdl->size_err;
                 }
 
                 sys_mutex_unlock(hdl->mutex);
@@ -453,16 +493,63 @@ API_MOD_STAT(PART, void *device_handle, struct vfs_dev_stat *device_stat)
 //==============================================================================
 static int release_instance(PART_t *hdl)
 {
-        if (hdl->dev) {
-                sys_fclose(hdl->dev);
-        }
-
+        close_device(hdl);
         sys_free(cast(void **, &hdl->path));
         sys_free(cast(void **, &hdl->label));
-        sys_mutex_destroy(hdl->mutex);
+
+        if (hdl->open_mtx) {
+                sys_mutex_destroy(hdl->open_mtx);
+        }
+
+        if (hdl->mutex) {
+                sys_mutex_destroy(hdl->mutex);
+        }
+
         sys_free(cast(void **, &hdl));
 
         return ESUCC;
+}
+
+//==============================================================================
+/**
+ * @brief  Function opens the disk (read only when it cannot be written).
+ *
+ * @param  hdl          device handle (locked, configured)
+ *
+ * @return One of errno value (errno.h).
+ */
+//==============================================================================
+static int open_device(PART_t *hdl)
+{
+        if (hdl->dev) {
+                return ESUCC;
+        }
+
+        int err = sys_fopen(hdl->path, O_RDWR, 0, &hdl->dev);
+        if ((err == EROFS) || (err == EACCES)) {
+                err = sys_fopen(hdl->path, O_RDONLY, 0, &hdl->dev);
+        }
+
+        if (err) {
+                hdl->dev = NULL;
+        }
+
+        return err;
+}
+
+//==============================================================================
+/**
+ * @brief  Function closes the disk.
+ *
+ * @param  hdl          device handle (locked)
+ */
+//==============================================================================
+static void close_device(PART_t *hdl)
+{
+        if (hdl->dev) {
+                sys_fclose(hdl->dev);
+                hdl->dev = NULL;
+        }
 }
 
 //==============================================================================
@@ -510,18 +597,11 @@ static int configure(PART_t *hdl, const PART_config_t *conf)
         int err = sys_mutex_lock(hdl->mutex, MUTEX_TIMEOUT_ms);
         if (!err) {
 
-                if (hdl->dev) {
-                        sys_fclose(hdl->dev);
-                        hdl->dev = NULL;
-                }
+                close_device(hdl);
 
-                err = sys_fopen(conf->path, O_RDWR, 0, &hdl->dev);
-                if (err == EROFS || err == EACCES) {
-                        err = sys_fopen(conf->path, O_RDONLY, 0, &hdl->dev);
-                }
-
+                err = strdup_or_null(conf->path, &hdl->path);
                 if (!err) {
-                        err = strdup_or_null(conf->path, &hdl->path);
+                        err = open_device(hdl);
                 }
 
                 if (!err) {
@@ -529,6 +609,7 @@ static int configure(PART_t *hdl, const PART_config_t *conf)
                         hdl->block_size = conf->block_size ? conf->block_size : SECTOR_SIZE;
                         hdl->total_bytes = cast(u64_t, conf->total_blocks) * hdl->block_size;
                         hdl->offset_bytes = cast(u64_t, conf->offset_blocks) * hdl->block_size;
+                        hdl->size_err = ENXIO;
 
                         if (conf->label && conf->label[0]) {
                                 hdl->mode = MODE_LABEL;
@@ -551,9 +632,13 @@ static int configure(PART_t *hdl, const PART_config_t *conf)
                         read_partition_table(hdl, false);
                 }
 
-                if (err && hdl->dev) {
-                        sys_fclose(hdl->dev);
-                        hdl->dev = NULL;
+                /* not opened: the disk is opened again by the first open of the instance */
+                if (err || (hdl->opened == 0)) {
+                        close_device(hdl);
+                }
+
+                if (err) {
+                        sys_free(cast(void **, &hdl->path));
                 }
 
                 sys_mutex_unlock(hdl->mutex);
@@ -626,7 +711,7 @@ static int read_sector(kfile_t *dev, u64_t lba, u8_t *buf)
                 err = sys_fread(buf, SECTOR_SIZE, &rdctr, dev);
         }
 
-        return (err || (rdctr != SECTOR_SIZE)) ? EIO : ESUCC;
+        return err ? err : (rdctr != SECTOR_SIZE) ? EIO : ESUCC;
 }
 
 //==============================================================================
@@ -902,42 +987,87 @@ static void update_nodes(PART_t *disk, table_t *tbl)
 
 //==============================================================================
 /**
- * @brief  Function updates geometry of partition instance.
+ * @brief  Function sets geometry of partition instance.
  *
- * @param  hdl          partition instance
- * @param  tbl          partition table (NULL: no partition table)
+ * @param  hdl          partition instance (locked)
+ * @param  dev          disk
+ * @param  tbl          partition table
  */
 //==============================================================================
-static void update_geometry(PART_t *hdl, const table_t *tbl)
+static void set_geometry(PART_t *hdl, kfile_t *dev, const table_t *tbl)
 {
-        if (sys_mutex_lock(hdl->mutex, MUTEX_TIMEOUT_ms) == 0) {
+        if (hdl->mode == MODE_DISK) {
+                struct stat st;
+                hdl->offset_bytes = 0;
+                hdl->total_bytes = (sys_fstat(dev, &st) == 0) ? st.st_size : 0;
+                hdl->size_err = ENOMEDIUM;
 
-                if (hdl->mode == MODE_DISK) {
-                        struct stat st;
-                        hdl->offset_bytes = 0;
-                        hdl->total_bytes = (sys_fstat(hdl->dev, &st) == 0) ? st.st_size : 0;
+        } else if (hdl->mode != MODE_MANUAL) {
+                const entry_t *ent = NULL;
 
-                } else if (hdl->mode != MODE_MANUAL) {
-                        const entry_t *ent = NULL;
-
-                        for (int i = 0; tbl && (i < MAX_PARTITIONS) && !ent; i++) {
-                                if (tbl->entry[i].sectors &&
-                                        ((hdl->mode == MODE_PART) ? (hdl->part == i + 1)
-                                                                  : isstreq(hdl->label, tbl->entry[i].name))) {
-                                        ent = &tbl->entry[i];
-                                }
-                        }
-
-                        /* geometry of mounted partition is not changed */
-                        if (!hdl->opened || ent) {
-                                hdl->block_size = SECTOR_SIZE;
-                                hdl->offset_bytes = ent ? cast(u64_t, ent->first_lba) * SECTOR_SIZE : 0;
-                                hdl->total_bytes = ent ? cast(u64_t, ent->sectors) * SECTOR_SIZE : 0;
+                for (int i = 0; (i < MAX_PARTITIONS) && !ent; i++) {
+                        if (tbl->entry[i].sectors &&
+                                ((hdl->mode == MODE_PART) ? (hdl->part == i + 1)
+                                                          : isstreq(hdl->label, tbl->entry[i].name))) {
+                                ent = &tbl->entry[i];
                         }
                 }
 
-                sys_mutex_unlock(hdl->mutex);
+                /* geometry of mounted partition is not changed */
+                if (!hdl->opened || ent) {
+                        hdl->block_size = SECTOR_SIZE;
+                        hdl->offset_bytes = ent ? cast(u64_t, ent->first_lba) * SECTOR_SIZE : 0;
+                        hdl->total_bytes = ent ? cast(u64_t, ent->sectors) * SECTOR_SIZE : 0;
+                        hdl->size_err = ENXIO;
+                }
         }
+}
+
+//==============================================================================
+/**
+ * @brief  Function reads geometry of instance opened first time: the medium
+ *         could be changed. Not known geometry: size 0, because data of other
+ *         medium cannot be accessed by the old geometry.
+ *
+ * @param  hdl          device handle (locked, disk is open, not opened)
+ *
+ * @return One of errno value (errno.h).
+ */
+//==============================================================================
+static int refresh_geometry(PART_t *hdl)
+{
+        if (hdl->mode == MODE_MANUAL) {
+                return ESUCC;
+        }
+
+        if (hdl->mode == MODE_DISK) {
+                set_geometry(hdl, hdl->dev, NULL);
+                return ESUCC;
+        }
+
+        table_t *tbl;
+        int err = sys_zalloc(sizeof(table_t), cast(void **, &tbl));
+        if (!err) {
+                err = read_table(hdl->dev, tbl);
+
+                if (err == EMEDIUMTYPE) {
+                        memset(tbl->entry, 0, sizeof(tbl->entry));
+                        err = ESUCC;
+                }
+
+                if (!err) {
+                        set_geometry(hdl, hdl->dev, tbl);
+                }
+
+                sys_free(cast(void **, &tbl));
+        }
+
+        if (err) {
+                hdl->total_bytes = 0;
+                hdl->size_err = err;
+        }
+
+        return err;
 }
 
 //==============================================================================
@@ -971,7 +1101,7 @@ static int read_partition_table(PART_t *hdl, bool nodes)
         }
 
         /* read error: instances are not changed, missing table: no partitions */
-        if ((err != EIO) && (err != ETIME)) {
+        if (!err || (err == EMEDIUMTYPE)) {
                 if (err) {
                         memset(tbl->entry, 0, sizeof(tbl->entry));
                 }
@@ -979,7 +1109,7 @@ static int read_partition_table(PART_t *hdl, bool nodes)
                 PART_t *disk;
                 if (((hdl->mode == MODE_DISK) || nodes) &&
                         (drv_get_instance(hdl->major, 0, cast(void **, &disk)) == 0) && (disk->mode == MODE_DISK) &&
-                        disk->label && isstreq(disk->path, hdl->path) &&
+                        disk->label && disk->path && isstreq(disk->path, hdl->path) &&
                         (sys_mutex_lock(disk->mutex, MUTEX_TIMEOUT_ms) == 0)) {
 
                         update_nodes(disk, tbl);
@@ -990,12 +1120,14 @@ static int read_partition_table(PART_t *hdl, bool nodes)
                         for (int minor = 0; minor <= UINT8_MAX; minor++) {
                                 PART_t *sub;
                                 if ((drv_get_instance(hdl->major, minor, cast(void **, &sub)) == 0) && sub->path &&
-                                        isstreq(sub->path, hdl->path)) {
-                                        update_geometry(sub, tbl);
+                                        isstreq(sub->path, hdl->path) &&
+                                        (sys_mutex_lock(sub->mutex, MUTEX_TIMEOUT_ms) == 0)) {
+                                        set_geometry(sub, hdl->dev, tbl);
+                                        sys_mutex_unlock(sub->mutex);
                                 }
                         }
                 } else {
-                        update_geometry(hdl, tbl);
+                        set_geometry(hdl, hdl->dev, tbl);
                 }
         }
 

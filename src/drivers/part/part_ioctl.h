@@ -53,10 +53,28 @@ Mode is selected by configuration (first matching):
     instance releases the partition nodes.
 
 Partitions selected by number or name not found in the partition table have
-size 0. Partition table uses 512-byte sectors, GPT primary header is checked by
+size 0 (read and write: ENXIO). Partition table uses 512-byte sectors, GPT primary header is checked by
 CRC, damaged primary GPT is replaced by the backup GPT (last sector of device),
 GPT is also used when the protective MBR is damaged (no signature or no
 partitions) and the GPT header is valid.
+
+\subsection drv-part-ddesc-medium Change of medium
+The device is opened by the first open of the instance and closed by the last
+close, so medium can be changed when the partition is not in use (e.g. after
+unmount of the file system). The first open reads the partition table again:
+the partition is found on the new medium, not existing one has size 0 and its
+read and write finish with ENXIO (ENOMEDIUM: no medium). Geometry of partition
+in use is not changed by the medium change. Manual geometry is never changed.
+
+Nodes of partitions are not created nor released when the medium is changed,
+only by initialization and @ref IOCTL_PART__READ_PARTITION_TABLE (program
+`storinit`). Partition of removable disk, which can be connected later, should
+be selected by number, then the node always exists:
+@code
+modprobe -i PART 1 1 /dev/usb1 -c path=/dev/usbdisk0,part=1
+@endcode
+SD cards: the new card must be initialized by @ref IOCTL_STORAGE__INITIALIZE
+(program `storinit`).
 
 \subsection drv-part-ddesc-init Driver initialization
 To initialize driver the following code can be used:

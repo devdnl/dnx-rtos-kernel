@@ -1,0 +1,7 @@
+# TinyUSB (USB device and host stacks), sources are not modified
+# files used by dnx RTOS: src/usb/tinyusb_update.sh
+PackageName: TinyUSB
+PackageVersion: 0.21.0+gab719fa1d
+PackageDownloadLocation: https://github.com/hathach/tinyusb
+PackageLicenseDeclared: MIT
+PackageCopyrightText: Copyright (c) 2012-2026 Ha Thach (tinyusb.org)

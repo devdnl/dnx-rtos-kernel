@@ -149,6 +149,10 @@ static struct {
         int usbip_listen; /* USB/IP server, -1: not used */
         int usbip_fd;     /* connected USB/IP host, -1: none */
         struct sockaddr_in usbip_addr;
+        int usbh_fd;                  /* connection with USB/IP server (USB host), -1: none */
+        bool usbh_connected;          /* connection is established */
+        struct sockaddr_in usbh_addr; /* server, port 0: not used */
+        char usbh_busid[32];
         char *drvset_path;
 
         /* watchdog of the WDG driver (own thread, works independently of the system) */
@@ -548,6 +552,11 @@ static void show_usage(const char *name)
         printf("                           USB device (USBD driver) available for the host by USB/IP\n");
         printf("                           protocol on TCP port (default address: 127.0.0.1, usual\n");
         printf("                           port: 3240), connect: usbip attach -r 127.0.0.1 -b 1-1\n");
+        printf("      --usbip-attach [<ip>:]<port>[/<busid>]\n");
+        printf("                           USB device connected to the USB host (USBH driver):\n");
+        printf("                           device exported by USB/IP server (default address:\n");
+        printf("                           127.0.0.1, bus ID: 1-1), e.g. pendrive of Linux exported\n");
+        printf("                           by usbipd; connected when the server is available\n");
         printf("      --drvset <file>      drvset partition image (drivers built separately from\n");
         printf("                           the kernel, tools/drvset), needs drvset enabled in\n");
         printf("                           the kernel configuration\n");
@@ -821,11 +830,12 @@ static bool tap_open(void)
  * @brief  Parse address of USB/IP server: [<ip>:]<port>.
  *
  * @param  val          argument
+ * @param  addr         address
  *
  * @return On success true is returned.
  */
 //==============================================================================
-static bool parse_usbip(const char *val)
+static bool parse_usbip(const char *val, struct sockaddr_in *addr)
 {
         char ip[INET_ADDRSTRLEN] = "127.0.0.1";
         const char *port = strrchr(val, ':');
@@ -848,11 +858,42 @@ static bool parse_usbip(const char *val)
                 return false;
         }
 
-        memset(&host.usbip_addr, 0, sizeof(host.usbip_addr));
-        host.usbip_addr.sin_family = AF_INET;
-        host.usbip_addr.sin_port = htons((uint16_t)number);
+        memset(addr, 0, sizeof(*addr));
+        addr->sin_family = AF_INET;
+        addr->sin_port = htons((uint16_t)number);
 
-        return inet_pton(AF_INET, ip, &host.usbip_addr.sin_addr) == 1;
+        return inet_pton(AF_INET, ip, &addr->sin_addr) == 1;
+}
+
+//==============================================================================
+/**
+ * @brief  Parse address of USB device: [<ip>:]<port>[/<busid>].
+ *
+ * @param  val          argument
+ *
+ * @return On success true is returned.
+ */
+//==============================================================================
+static bool parse_usbip_attach(const char *val)
+{
+        char server[64];
+        const char *busid = strchr(val, '/');
+        size_t len = busid ? (size_t)(busid - val) : strlen(val);
+
+        if (len >= sizeof(server)) {
+                return false;
+        }
+
+        memcpy(server, val, len);
+        server[len] = '\0';
+
+        busid = busid ? (busid + 1) : "1-1";
+        if ((*busid == '\0') || (strlen(busid) >= sizeof(host.usbh_busid))) {
+                return false;
+        }
+        strcpy(host.usbh_busid, busid);
+
+        return parse_usbip(server, &host.usbh_addr);
 }
 
 //==============================================================================
@@ -959,7 +1000,14 @@ static bool parse_args(int argc, char *argv[])
                         i++;
 
                 } else if (strcmp(opt, "--usbip") == 0) {
-                        if (!val || !parse_usbip(val)) {
+                        if (!val || !parse_usbip(val, &host.usbip_addr)) {
+                                fprintf(stderr, "Invalid USB/IP address: %s\n", val ? val : "");
+                                return false;
+                        }
+                        i++;
+
+                } else if (strcmp(opt, "--usbip-attach") == 0) {
+                        if (!val || !parse_usbip_attach(val)) {
                                 fprintf(stderr, "Invalid USB/IP address: %s\n", val ? val : "");
                                 return false;
                         }
@@ -1050,6 +1098,7 @@ int main(int argc, char *argv[])
 
         host.ram_size = (size_t)DEFAULT_RAM_SIZE_KIB * 1024;
         host.tap_fd = -1;
+        host.usbh_fd = -1;
         host.usbip_listen = -1;
         host.usbip_fd = -1;
 
@@ -2318,6 +2367,179 @@ void _host_usbip_close(void)
                 close(host.usbip_fd);
                 host.usbip_fd = -1;
         }
+        unlock();
+}
+
+//==============================================================================
+/**
+ * @brief  Check if USB device of the USB host is selected (option --usbip-attach).
+ *
+ * @return If device is selected then true is returned.
+ */
+//==============================================================================
+bool _host_usbh_is_available(void)
+{
+        return host.usbh_addr.sin_port != 0;
+}
+
+//==============================================================================
+/**
+ * @brief  Bus ID of USB device.
+ *
+ * @return Bus ID.
+ */
+//==============================================================================
+const char *_host_usbh_get_busid(void)
+{
+        return host.usbh_busid;
+}
+
+//==============================================================================
+/**
+ * @brief  Connect to USB/IP server (non-blocking, called until connected).
+ *
+ * @return If connection is established then true is returned.
+ */
+//==============================================================================
+bool _host_usbh_connect(void)
+{
+        lock();
+
+        if (host.usbh_fd < 0) {
+                host.usbh_connected = false;
+                host.usbh_fd = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+        }
+
+        if ((host.usbh_fd >= 0) && !host.usbh_connected) {
+                int res = connect(host.usbh_fd, (struct sockaddr *)&host.usbh_addr, sizeof(host.usbh_addr));
+
+                if ((res == 0) || (errno == EISCONN)) {
+                        int on = 1;
+                        setsockopt(host.usbh_fd, IPPROTO_TCP, TCP_NODELAY, &on, sizeof(on));
+                        host.usbh_connected = true;
+
+                } else if ((errno != EINPROGRESS) && (errno != EALREADY) && (errno != EINTR)) {
+                        close(host.usbh_fd); /* server is not available */
+                        host.usbh_fd = -1;
+                }
+        }
+
+        bool connected = host.usbh_connected;
+
+        unlock();
+
+        return connected;
+}
+
+//==============================================================================
+/**
+ * @brief  Check if USB/IP server did not close the connection.
+ *
+ * @return If connection is open or received data was not read then true is returned.
+ */
+//==============================================================================
+bool _host_usbh_is_connected(void)
+{
+        bool connected = false;
+
+        lock();
+        if (host.usbh_connected) {
+                char c;
+                ssize_t n = recv(host.usbh_fd, &c, 1, MSG_PEEK | MSG_DONTWAIT);
+                connected = (n > 0) || ((n < 0) && ((errno == EAGAIN) || (errno == EINTR)));
+        }
+        unlock();
+
+        return connected;
+}
+
+//==============================================================================
+/**
+ * @brief  Number of bytes received from USB/IP server.
+ *
+ * @return Number of bytes.
+ */
+//==============================================================================
+size_t _host_usbh_available(void)
+{
+        int n = 0;
+
+        lock();
+        if (!host.usbh_connected || (ioctl(host.usbh_fd, FIONREAD, &n) != 0)) {
+                n = 0;
+        }
+        unlock();
+
+        return (size_t)n;
+}
+
+//==============================================================================
+/**
+ * @brief  Receive data from USB/IP server (non-blocking).
+ *
+ * @param  buf          buffer
+ * @param  len          buffer length
+ *
+ * @return Number of bytes, 0 if there is no data, -1 when not connected.
+ */
+//==============================================================================
+int _host_usbh_read(void *buf, size_t len)
+{
+        ssize_t n = -1;
+
+        lock();
+        if (host.usbh_connected) {
+                n = recv(host.usbh_fd, buf, len, 0);
+                if (n == 0) {
+                        n = -1; /* connection closed */
+                } else if ((n < 0) && ((errno == EAGAIN) || (errno == EINTR))) {
+                        n = 0;
+                }
+        }
+        unlock();
+
+        return (int)n;
+}
+
+//==============================================================================
+/**
+ * @brief  Send data to USB/IP server (non-blocking).
+ *
+ * @param  buf          data
+ * @param  len          data length
+ *
+ * @return Number of sent bytes, 0 if the server is busy, -1 when not connected.
+ */
+//==============================================================================
+int _host_usbh_write(const void *buf, size_t len)
+{
+        ssize_t n = -1;
+
+        lock();
+        if (host.usbh_connected) {
+                n = send(host.usbh_fd, buf, len, MSG_NOSIGNAL);
+                if ((n < 0) && ((errno == EAGAIN) || (errno == EINTR))) {
+                        n = 0;
+                }
+        }
+        unlock();
+
+        return (int)n;
+}
+
+//==============================================================================
+/**
+ * @brief  Close connection with USB/IP server.
+ */
+//==============================================================================
+void _host_usbh_close(void)
+{
+        lock();
+        if (host.usbh_fd >= 0) {
+                close(host.usbh_fd);
+                host.usbh_fd = -1;
+        }
+        host.usbh_connected = false;
         unlock();
 }
 

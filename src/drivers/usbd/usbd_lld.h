@@ -122,16 +122,6 @@ extern void _USBD_LLD__set_speed(const USBD_config_t *cfg);
 //==============================================================================
 extern void _USBD_LLD__get_uid(u32_t uid[3]);
 
-//==============================================================================
-/**
- * @brief  Function returns clock of the bus used by the peripheral (HCLK).
- *         Called also by USB stack (tusb_config.h).
- *
- * @return Frequency [Hz].
- */
-//==============================================================================
-extern unsigned long _USBD_LLD__get_core_clock(void);
-
 /*==============================================================================
   Exported inline functions
 ==============================================================================*/

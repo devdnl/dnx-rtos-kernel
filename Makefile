@@ -178,6 +178,7 @@ SYS_LIB_LOC     = $(SYS_LOC)/lib
 SYS_MM_LOC      = $(SYS_LOC)/mm
 SYS_NET_LOC     = $(SYS_LOC)/net
 SYS_CPU_LOC     = $(SYS_LOC)/cpu
+SYS_USB_LOC     = $(SYS_LOC)/usb
 
 #---------------------------------------------------------------------------------------------------
 # BASIC PROGRAMS DEFINITIONS

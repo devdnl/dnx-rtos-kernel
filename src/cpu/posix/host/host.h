@@ -207,6 +207,16 @@ extern int _host_usbip_read(void *buf, size_t len);
 extern int _host_usbip_write(const void *buf, size_t len);
 extern void _host_usbip_close(void);
 
+/* USB host (USB/IP client), one device */
+extern bool _host_usbh_is_available(void);
+extern const char *_host_usbh_get_busid(void);
+extern bool _host_usbh_connect(void);
+extern bool _host_usbh_is_connected(void);
+extern size_t _host_usbh_available(void);
+extern int _host_usbh_read(void *buf, size_t len);
+extern int _host_usbh_write(const void *buf, size_t len);
+extern void _host_usbh_close(void);
+
 /* disks */
 extern int _host_disk_open(int disk, uint64_t *size, bool *read_only);
 extern void _host_disk_close(int disk);

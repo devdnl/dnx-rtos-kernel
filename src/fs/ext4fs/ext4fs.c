@@ -27,6 +27,7 @@ Brief   EXT4 file system
 ==============================================================================*/
 #include "fs/fs.h"
 #include "ext4.h"
+#include "ext4_fs.h"
 #include <stdalign.h>
 
 /*==============================================================================
@@ -252,7 +253,8 @@ API_FS_RELEASE(ext4fs, void *fs_handle)
                 err = ext4_cache_flush(hdl->mp);
         }
 
-        if (err) {
+        /* disconnected medium (e.g. pendrive): not written data is lost, but unmount is possible */
+        if (err && (err != ENOMEDIUM)) {
                 ext4_cache_write_back(__EXT4FS_CFG_WR_BUF_STRATEGY__, hdl->mp);
                 fs_unlock(hdl);
                 return err;
@@ -260,7 +262,16 @@ API_FS_RELEASE(ext4fs, void *fs_handle)
 
         ext4_journal_stop(hdl->mp);
 
-        err = ext4_umount(hdl->mp);
+        if (!err) {
+                err = ext4_umount(hdl->mp);
+        }
+
+        if (err == ENOMEDIUM) {
+                printk("EXT4FS: no medium, not written data is lost");
+                hdl->bd.fs->read_only = true; /* super block is not written */
+                err = ext4_umount(hdl->mp);
+        }
+
         if (err) {
                 /* restore working state */
                 ext4_journal_start(hdl->mp);

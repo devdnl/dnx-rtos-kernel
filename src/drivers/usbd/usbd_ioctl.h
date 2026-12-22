@@ -27,7 +27,7 @@ Brief   USB device driver
 
 \section drv-usbd-desc Description
 Driver handles USB device. Enumeration, descriptors and USB classes are
-handled by the kernel (TinyUSB stack, directory drivers/usbd/tinyusb),
+handled by the kernel (TinyUSB stack, directory src/usb),
 programs use ordinary device files:
 \li virtual serial ports (CDC ACM) that can be used in the same way as UART
     (e.g. console of TTY driver),

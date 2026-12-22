@@ -1,6 +1,0 @@
-# TinyUSB (USB device stack), sources are not modified
-PackageName: TinyUSB
-PackageVersion: 0.21.0
-PackageDownloadLocation: https://github.com/hathach/tinyusb
-PackageLicenseDeclared: MIT
-PackageCopyrightText: Copyright (c) 2012-2026 Ha Thach (tinyusb.org)

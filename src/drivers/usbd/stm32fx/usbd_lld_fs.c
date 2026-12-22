@@ -28,7 +28,7 @@
 ==============================================================================*/
 #include "../usbd_lld.h"
 #include "tusb.h"
-#include "compat/stm32f1xx.h"
+#include "usb/stm32fx/compat/stm32f1xx.h"
 #include "stm32f1/lib/stm32f10x_rcc.h"
 #include "gpio/gpio_ddi.h"
 
@@ -197,21 +197,6 @@ void _USBD_LLD__get_uid(u32_t uid[3])
         for (int i = 0; i < 3; i++) {
                 uid[i] = src[i];
         }
-}
-
-//==============================================================================
-/**
- * @brief  Function returns clock of the core.
- *
- * @return Frequency [Hz].
- */
-//==============================================================================
-unsigned long _USBD_LLD__get_core_clock(void)
-{
-        LL_RCC_ClocksTypeDef freq;
-        LL_RCC_GetSystemClocksFreq(&freq);
-
-        return freq.HCLK_Frequency;
 }
 
 //==============================================================================

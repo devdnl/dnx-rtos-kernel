@@ -40,7 +40,7 @@
 		["__ENABLE_UART__"]="_YES_";
 		["__ENABLE_URANDOM__"]="_YES_";
 		["__ENABLE_USBD__"]="_YES_";
-		["__ENABLE_USBH__"]="_NO_";
+		["__ENABLE_USBH__"]="_YES_";
 		["__ENABLE_W5500__"]="_YES_";
 		["__ENABLE_WDG__"]="_NO_";
 		["__ENABLE_ZERO__"]="_YES_";
@@ -1285,6 +1285,10 @@
 		["__USBD_HIGH_SPEED__"]="_YES_";
 		["__USBD_MSC_BUF_SIZE__"]="8192";
 		["__USBD_MSC_LUNS__"]="2";
+	};
+	["config/arch/stm32h7/usbh_flags.h"]={
+		["__USBH_HIGH_SPEED__"]="_YES_";
+		["__USBH_MSC_DISKS__"]="4";
 	};
 	["config/custom_linker_script.h"]={
 		["__ARCH__"]="stm32f1";
