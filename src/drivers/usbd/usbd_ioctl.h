@@ -102,9 +102,10 @@ Functions not enabled in the kernel configuration (serial ports, HID interfaces,
 disks) are skipped with a warning in the system log, other functions work (e.g.
 console on the serial port when `msc=1` is given and disks are disabled).
 
-OTG FS of STM32F105/F107: with `vbus_sense=1` the device is connected when VBUS
-(5 V of the cable) is on PA9; boards without VBUS on PA9 use `vbus_sense=0`
-(default, the session is valid without VBUS).
+OTG FS of STM32F105/F107 requires `vbus_sense=1` and VBUS (5 V of the cable) on
+PA9: the peripheral has no override of the session without VBUS, with
+`vbus_sense=0` the device is not connected. Boards without VBUS on PA9 need a
+wire from VBUS of the connector to PA9 (5 V tolerant pin).
 
 \subsection drv-usbd-ddesc-cfgstr Configuration string
 Configuration string (@ref IOCTL_USBD__CONFIGURE_STR, program `modprobe -c`) is
@@ -128,7 +129,7 @@ value of column Omitted).
 | `serial`       | text   | CPU ID     | Serial number (ASCII, max. 31 characters) |
 | `power_ma`     | number | 100        | Maximal current taken from the bus [mA] |
 | `self_powered` | bool   | 0          | Device has own power supply |
-| `vbus_sense`   | bool   | 0          | OTG peripherals: detection of connection by VBUS pin |
+| `vbus_sense`   | bool   | 0          | OTG peripherals: detection of connection by VBUS pin (STM32F105/F107: required) |
 | `pullup_port`  | number | not used   | STM32F102/F103: GPIO port index of DP pull-up control, used with pullup_pin |
 | `pullup_pin`   | number | not used   | STM32F102/F103: GPIO pin index of DP pull-up control |
 | `pullup_low`   | bool   | 0          | STM32F102/F103: pull-up is enabled by low level |
