@@ -37,17 +37,22 @@
 ==============================================================================*/
 #define CDC_PORTS (__USBD_CDC_PORTS__)
 #define HID_ITFS  (__USBD_HID_INTERFACES__)
+#define MSC_LUNS  (__USBD_MSC_LUNS__)
 
-#define MUTEX_TIMEOUT    _WAIT_FOREVER_MS
-#define WAIT_GUARD_MS    500 /* state is checked again also without event */
-#define THREAD_STOP_MS   1000
-#define STRING_LEN       32
-#define CDC_CHUNK        1024 /* bytes copied under mutex */
-#define CDC_NOTIF_SIZE   8
-#define HID_INTERVAL     10 /* polling at full speed [ms] */
-#define HID_INTERVAL_HS  7  /* polling at high speed: 2^(n-1) * 125 us = 8 ms */
-#define HID_RX_QUEUE_LEN 4
-#define CONFIG_DESC_SIZE (TUD_CONFIG_DESC_LEN + (CDC_PORTS * TUD_CDC_DESC_LEN) + (HID_ITFS * TUD_HID_INOUT_DESC_LEN))
+#define MUTEX_TIMEOUT      _WAIT_FOREVER_MS
+#define WAIT_GUARD_MS      500 /* state is checked again also without event */
+#define THREAD_STOP_MS     1000
+#define STRING_LEN         32
+#define CDC_CHUNK          1024 /* bytes copied under mutex */
+#define CDC_NOTIF_SIZE     8
+#define HID_INTERVAL       10 /* polling at full speed [ms] */
+#define HID_INTERVAL_HS    7  /* polling at high speed: 2^(n-1) * 125 us = 8 ms */
+#define HID_RX_QUEUE_LEN   4
+#define MSC_PATH_LEN       128
+#define MSC_CMD_SYNC_CACHE 0x35 /* SCSI SYNCHRONIZE CACHE (10) */
+#define MSC_DESC_SIZE      ((MSC_LUNS > 0) ? TUD_MSC_DESC_LEN : 0)
+#define CONFIG_DESC_SIZE \
+        (TUD_CONFIG_DESC_LEN + (CDC_PORTS * TUD_CDC_DESC_LEN) + (HID_ITFS * TUD_HID_INOUT_DESC_LEN) + MSC_DESC_SIZE)
 
 #define DEFAULT_VID          0x1209
 #define DEFAULT_PID          0x0001
@@ -58,6 +63,11 @@
 
 _Static_assert(HID_ITFS <= USBD_HID_MAX, "USBD: too many HID interfaces");
 _Static_assert(CDC_PORTS < USBD_MINOR__HID(0), "USBD: too many CDC ports");
+_Static_assert(MSC_LUNS <= USBD_MSC_MAX, "USBD: too many disks");
+#if MSC_LUNS > 0
+_Static_assert((__USBD_MSC_BUF_SIZE__ % USBD_MSC_BLOCK_SIZE) == 0,
+        "USBD: buffer of mass storage is not multiple of block");
+#endif
 
 /*==============================================================================
   Local object types
@@ -76,6 +86,15 @@ typedef struct {
         u8_t data[USBD_HID_RAW_REPORT_SIZE];
 } hid_report_t;
 
+/* disk of mass storage */
+typedef struct {
+        kfile_t *file; /* attached block device file */
+        u32_t blocks;  /* size of the disk */
+        bool read_only;
+        bool changed; /* new medium: unit attention reported to the host */
+        bool ejected; /* host ejected the disk */
+} msc_disk_t;
+
 /* USB device, common for all minor numbers */
 typedef struct {
         kmtx_t *mtx;       /* configuration and calls of USB stack */
@@ -93,6 +112,12 @@ typedef struct {
 #if HID_ITFS > 0
         ksem_t *hid_tx[HID_ITFS];   /* report sent */
         kqueue_t *hid_rx[HID_ITFS]; /* received reports */
+        u8_t hid_leds[HID_ITFS];    /* the last LED state of keyboard */
+#endif
+#if MSC_LUNS > 0
+        kmtx_t *msc_mtx; /* files of disks, used by the thread of USB stack during I/O */
+        u8_t *msc_buf;   /* data of I/O: DMA capable and aligned (no bounce buffers of block devices) */
+        msc_disk_t msc[MSC_LUNS];
 #endif
         /* descriptors must exist until end of transfer */
         tusb_desc_device_t desc_device;
@@ -126,6 +151,7 @@ static void signal_all(void);
 static size_t make_config_desc(bool high_speed, u8_t type);
 static bool is_cdc(const usbdev_t *hdl);
 static bool is_hid(const usbdev_t *hdl);
+static bool is_msc(const usbdev_t *hdl);
 #if CDC_PORTS > 0
 static bool cdc_is_connected(u8_t port);
 static int cdc_write(u8_t port, const u8_t *src, size_t count, size_t *wrcnt, enum vfs_wr_mode mode);
@@ -139,6 +165,14 @@ static size_t hid_report_size(USBD_hid_type_t type);
 static const u8_t *hid_report_desc(USBD_hid_type_t type, size_t *size);
 static int hid_write(u8_t itf, const u8_t *src, size_t count, size_t *wrcnt, enum vfs_wr_mode mode);
 static int hid_read(u8_t itf, u8_t *dst, size_t count, size_t *rdcnt, enum vfs_rd_mode mode);
+#endif
+#if MSC_LUNS > 0
+static int msc_attach(u8_t lun, const char *path, bool read_only);
+static void msc_detach(u8_t lun, bool ejected);
+static int msc_configure_str(u8_t lun, const char *str);
+static void msc_status(u8_t lun, USBD_MSC_status_t *status);
+static msc_disk_t *msc_lock(u8_t lun);
+static void msc_unlock(void);
 #endif
 
 /*==============================================================================
@@ -185,7 +219,7 @@ API_MOD_INIT(USBD, void **device_handle, u8_t major, u8_t minor, const char *con
 {
         usbdev_t dev = {.major = major, .minor = minor};
 
-        if ((major != 0) || ((minor != USBD_MINOR__DEVICE) && !is_cdc(&dev) && !is_hid(&dev))) {
+        if ((major != 0) || ((minor != USBD_MINOR__DEVICE) && !is_cdc(&dev) && !is_hid(&dev) && !is_msc(&dev))) {
                 return ENODEV;
         }
 
@@ -195,8 +229,8 @@ API_MOD_INIT(USBD, void **device_handle, u8_t major, u8_t minor, const char *con
                         return ENODEV;
                 }
 
-                if (config) {
-                        dev_dbg2(major, minor, "only device 0 can be configured");
+                if (config && !is_msc(&dev)) {
+                        dev_dbg2(major, minor, "only device 0 and disks can be configured");
                         return EINVAL;
                 }
         }
@@ -225,6 +259,17 @@ API_MOD_INIT(USBD, void **device_handle, u8_t major, u8_t minor, const char *con
                         usb->users++;
                         sys_mutex_unlock(usb->mtx);
                 }
+
+#if MSC_LUNS > 0
+                if (!err && config) {
+                        err = msc_configure_str(minor - USBD_MINOR__MSC(0), config);
+
+                        if (err && (sys_mutex_lock(usb->mtx, MUTEX_TIMEOUT) == ESUCC)) {
+                                usb->users--;
+                                sys_mutex_unlock(usb->mtx);
+                        }
+                }
+#endif
         }
 
         if (err) {
@@ -246,6 +291,12 @@ API_MOD_INIT(USBD, void **device_handle, u8_t major, u8_t minor, const char *con
 API_MOD_RELEASE(USBD, void *device_handle)
 {
         usbdev_t *hdl = device_handle;
+
+#if MSC_LUNS > 0
+        if (is_msc(hdl)) {
+                msc_detach(hdl->minor - USBD_MINOR__MSC(0), false);
+        }
+#endif
 
         int err = sys_mutex_lock(usb->mtx, MUTEX_TIMEOUT);
         if (err) {
@@ -401,12 +452,13 @@ API_MOD_IOCTL(USBD, void *device_handle, int request, void *arg)
 
         bool control = (request == IOCTL_USBD__CONNECT) || (request == IOCTL_USBD__DISCONNECT);
 
-        if (!arg && !control) {
+        if (!arg && !control && (request != IOCTL_USBD__MSC_DETACH)) {
                 return EINVAL;
         }
 
         if (hdl->minor != USBD_MINOR__DEVICE) {
-                if (control || (request == IOCTL_USBD__CONFIGURE) || (request == IOCTL_USBD__CONFIGURE_STR)) {
+                if (control || (request == IOCTL_USBD__CONFIGURE) ||
+                        ((request == IOCTL_USBD__CONFIGURE_STR) && !is_msc(hdl))) {
                         return EPERM; /* device 0 */
                 }
         }
@@ -419,6 +471,12 @@ API_MOD_IOCTL(USBD, void *device_handle, int request, void *arg)
                 break;
 
         case IOCTL_USBD__CONFIGURE_STR:
+#if MSC_LUNS > 0
+                if (is_msc(hdl)) {
+                        err = msc_configure_str(hdl->minor - USBD_MINOR__MSC(0), arg);
+                        break;
+                }
+#endif
                 err = configure_str(arg);
                 break;
 
@@ -478,6 +536,41 @@ API_MOD_IOCTL(USBD, void *device_handle, int request, void *arg)
                         status->connected = cdc_is_connected(port);
                         status->rts = usb->started && (tud_cdc_n_get_line_state(port) & 2);
                         sys_mutex_unlock(usb->mtx);
+                }
+                break;
+#endif
+
+#if HID_ITFS > 0
+        case IOCTL_USBD__GET_KEYBOARD_LEDS: {
+                u8_t itf = hdl->minor - USBD_MINOR__HID(0);
+                if (!is_hid(hdl) || (usb->cfg.hid[itf] != USBD_HID__KEYBOARD)) {
+                        return EBADRQC;
+                }
+
+                *cast(u8_t *, arg) = usb->hid_leds[itf];
+                break;
+        }
+#endif
+
+#if MSC_LUNS > 0
+        case IOCTL_USBD__MSC_ATTACH:
+        case IOCTL_USBD__MSC_DETACH:
+        case IOCTL_USBD__GET_MSC_STATUS:
+                if (!is_msc(hdl)) {
+                        return EBADRQC;
+                }
+
+                if (request == IOCTL_USBD__MSC_ATTACH) {
+                        const USBD_MSC_attach_t *attach = arg;
+                        err = attach->path
+                                ? msc_attach(hdl->minor - USBD_MINOR__MSC(0), attach->path, attach->read_only)
+                                : EINVAL;
+
+                } else if (request == IOCTL_USBD__MSC_DETACH) {
+                        msc_detach(hdl->minor - USBD_MINOR__MSC(0), false);
+
+                } else {
+                        msc_status(hdl->minor - USBD_MINOR__MSC(0), arg);
                 }
                 break;
 #endif
@@ -571,6 +664,22 @@ static int device_create(void)
         }
 #endif
 
+#if MSC_LUNS > 0
+        if (!err) {
+                err = sys_mutex_create(KMTX_TYPE_NORMAL, &usb->msc_mtx);
+        }
+
+        if (!err) {
+                /* buffer of USB stack is static: not DMA capable for block devices, data would be copied
+                 * by the kernel in small parts (slow I/O of SD card) */
+                if (sys_malloc2(__USBD_MSC_BUF_SIZE__, _CPUCTL_CACHE_ALIGN, NULL, _MM_FLAG__DMA, _MM_FLAG__DMA,
+                            cast(void **, &usb->msc_buf)) != ESUCC) {
+                        err = sys_malloc2(__USBD_MSC_BUF_SIZE__, _CPUCTL_CACHE_ALIGN, NULL, 0, 0,
+                                cast(void **, &usb->msc_buf));
+                }
+        }
+#endif
+
         if (err) {
                 device_destroy();
         }
@@ -606,6 +715,20 @@ static void device_destroy(void)
                 if (usb->hid_rx[i]) {
                         sys_queue_destroy(usb->hid_rx[i]);
                 }
+        }
+#endif
+
+#if MSC_LUNS > 0
+        if (usb->msc_mtx) {
+                for (u8_t i = 0; i < MSC_LUNS; i++) {
+                        msc_detach(i, false);
+                }
+
+                sys_mutex_destroy(usb->msc_mtx);
+        }
+
+        if (usb->msc_buf) {
+                sys_free(cast(void **, &usb->msc_buf));
         }
 #endif
 
@@ -699,14 +822,17 @@ static int configure_str(const char *str)
         int hid0 = sys_opt_get_enum(str, "hid0", HID, ARRAY_SIZE(HID), USBD_HID__NONE);
         int hid1 = sys_opt_get_enum(str, "hid1", HID, ARRAY_SIZE(HID), USBD_HID__NONE);
         int cdc = sys_opt_get_int(str, "cdc", 0);
+        int msc = sys_opt_get_int(str, "msc", 0);
 
-        if ((port < 0) || (speed < 0) || (hid0 < 0) || (hid1 < 0) || (cdc < 0) || (cdc > UINT8_MAX)) {
+        if ((port < 0) || (speed < 0) || (hid0 < 0) || (hid1 < 0) || (cdc < 0) || (cdc > UINT8_MAX) || (msc < 0) ||
+                (msc > UINT8_MAX)) {
                 return EINVAL;
         }
 
         cfg.port = port;
         cfg.speed = speed;
         cfg.cdc = cdc;
+        cfg.msc = msc;
         cfg.hid[0] = hid0;
         cfg.hid[1] = hid1;
         cfg.vid = sys_opt_get_int(str, "vid", DEFAULT_VID);
@@ -775,6 +901,16 @@ static int check_config(const USBD_config_t *cfg)
         if (cfg->cdc > CDC_PORTS) {
                 dev_dbg2(0, 0, "%u serial ports in kernel configuration", CDC_PORTS);
                 return ENOSPC;
+        }
+
+        if (cfg->msc > MSC_LUNS) {
+                dev_dbg2(0, 0, "%u disks in kernel configuration", MSC_LUNS);
+                return ENOSPC;
+        }
+
+        if (cfg->msc > 0) {
+                endpoints++;
+                functions++;
         }
 
         if (functions == 0) {
@@ -957,6 +1093,20 @@ static bool is_hid(const usbdev_t *hdl)
 
 //==============================================================================
 /**
+ * @brief  Function checks if device is disk of mass storage.
+ *
+ * @param  hdl          device
+ *
+ * @return If device is disk then true is returned.
+ */
+//==============================================================================
+static bool is_msc(const usbdev_t *hdl)
+{
+        return (hdl->minor >= USBD_MINOR__MSC(0)) && (hdl->minor < USBD_MINOR__MSC(MSC_LUNS));
+}
+
+//==============================================================================
+/**
  * @brief  Function creates configuration descriptor in usb->desc_config.
  *
  * @param  high_speed   descriptor for high speed
@@ -1012,6 +1162,17 @@ static size_t make_config_desc(bool high_speed, u8_t type)
                         size += sizeof(hid);
                 }
 
+                itf++;
+                ep++;
+        }
+#endif
+
+#if MSC_LUNS > 0
+        if (usb->cfg.msc > 0) {
+                const u16_t bulk = high_speed ? 512 : 64;
+                const u8_t msc[] = {TUD_MSC_DESCRIPTOR(itf, 0, ep, 0x80 | ep, bulk)};
+                memcpy(&desc[size], msc, sizeof(msc));
+                size += sizeof(msc);
                 itf++;
                 ep++;
         }
@@ -1342,6 +1503,237 @@ static int hid_read(u8_t itf, u8_t *dst, size_t count, size_t *rdcnt, enum vfs_r
 }
 #endif /* HID_ITFS > 0 */
 
+#if MSC_LUNS > 0
+//==============================================================================
+/**
+ * @brief  Function locks disks and returns selected disk.
+ *
+ * @param  lun          disk number (logical unit)
+ *
+ * @return Disk (locked) or NULL when disk does not exist (not locked).
+ */
+//==============================================================================
+static msc_disk_t *msc_lock(u8_t lun)
+{
+        if (!usb || (lun >= MSC_LUNS) || (sys_mutex_lock(usb->msc_mtx, MUTEX_TIMEOUT) != ESUCC)) {
+                return NULL;
+        }
+
+        return &usb->msc[lun];
+}
+
+//==============================================================================
+/**
+ * @brief  Function unlocks disks.
+ */
+//==============================================================================
+static void msc_unlock(void)
+{
+        sys_mutex_unlock(usb->msc_mtx);
+}
+
+//==============================================================================
+/**
+ * @brief  Function closes file of disk.
+ *
+ * @param  file         file (can be NULL)
+ */
+//==============================================================================
+static void msc_close(kfile_t *file)
+{
+        if (file) {
+                sys_fflush(file);
+                sys_fclose(file);
+        }
+}
+
+//==============================================================================
+/**
+ * @brief  Function attaches block device file to the disk.
+ *
+ * @param  lun          disk number
+ * @param  path         file
+ * @param  read_only    host can only read the disk
+ *
+ * @return One of errno value (errno.h).
+ */
+//==============================================================================
+static int msc_attach(u8_t lun, const char *path, bool read_only)
+{
+        kfile_t *file = NULL;
+        int err = sys_fopen(path, read_only ? O_RDONLY : O_RDWR, 0, &file);
+        if (err) {
+                dev_dbg2(0, USBD_MINOR__MSC(lun), "file %s not opened (error %d)", path, err);
+                return err;
+        }
+
+        struct stat st;
+        err = sys_fstat(file, &st);
+
+        u64_t blocks = err ? 0 : (st.st_size / USBD_MSC_BLOCK_SIZE);
+        if (!err && (blocks == 0)) {
+                dev_dbg2(0, USBD_MINOR__MSC(lun), "file %s is smaller than block", path);
+                err = EINVAL;
+        }
+
+        msc_disk_t *disk = err ? NULL : msc_lock(lun);
+        if (!err && !disk) {
+                err = EIO;
+        }
+
+        if (err) {
+                sys_fclose(file);
+                return err;
+        }
+
+        kfile_t *old = disk->file;
+        disk->file = file;
+        disk->blocks = (blocks > UINT32_MAX) ? UINT32_MAX : blocks;
+        disk->read_only = read_only;
+        disk->changed = true;
+        disk->ejected = false;
+        msc_unlock();
+
+        msc_close(old);
+
+        return ESUCC;
+}
+
+//==============================================================================
+/**
+ * @brief  Function detaches file of the disk (host sees disk without medium).
+ *
+ * @param  lun          disk number
+ * @param  ejected      disk is ejected by the host
+ */
+//==============================================================================
+static void msc_detach(u8_t lun, bool ejected)
+{
+        msc_disk_t *disk = msc_lock(lun);
+        if (!disk) {
+                return;
+        }
+
+        kfile_t *old = disk->file;
+        disk->file = NULL;
+        disk->blocks = 0;
+        disk->changed = false;
+        disk->ejected = ejected && old;
+        msc_unlock();
+
+        msc_close(old);
+}
+
+//==============================================================================
+/**
+ * @brief  Function configures disk by configuration string.
+ *
+ * @param  lun          disk number
+ * @param  str          configuration string (keys: file, ro)
+ *
+ * @return One of errno value (errno.h).
+ */
+//==============================================================================
+static int msc_configure_str(u8_t lun, const char *str)
+{
+        char path[MSC_PATH_LEN];
+
+        if (sys_opt_get_str_copy(str, "file", path, sizeof(path)) && (strcmp(path, "none") != 0)) {
+                return msc_attach(lun, path, sys_opt_get_bool(str, "ro", false));
+        }
+
+        msc_detach(lun, false);
+
+        return ESUCC;
+}
+
+//==============================================================================
+/**
+ * @brief  Function reads state of disk.
+ *
+ * @param  lun          disk number
+ * @param  status       state
+ */
+//==============================================================================
+static void msc_status(u8_t lun, USBD_MSC_status_t *status)
+{
+        memset(status, 0, sizeof(*status));
+
+        msc_disk_t *disk = msc_lock(lun);
+        if (disk) {
+                status->size = cast(u64_t, disk->blocks) * USBD_MSC_BLOCK_SIZE;
+                status->attached = disk->file != NULL;
+                status->read_only = disk->read_only;
+                status->ejected = disk->ejected;
+                msc_unlock();
+        }
+}
+
+//==============================================================================
+/**
+ * @brief  Function reads or writes data of disk (thread of USB stack).
+ *
+ * @param  lun          disk number
+ * @param  lba          first block
+ * @param  offset       offset in the block
+ * @param  buffer       data
+ * @param  size         size of data
+ * @param  write        write request
+ *
+ * @return Number of bytes or TUD_MSC_RET_ERROR (sense is set).
+ */
+//==============================================================================
+static int32_t msc_io(u8_t lun, uint32_t lba, uint32_t offset, void *buffer, uint32_t size, bool write)
+{
+        msc_disk_t *disk = msc_lock(lun);
+        if (!disk) {
+                tud_msc_set_sense(lun, SCSI_SENSE_NOT_READY, 0x3A, 0x00);
+                return TUD_MSC_RET_ERROR;
+        }
+
+        int32_t result = TUD_MSC_RET_ERROR;
+        u64_t pos = (cast(u64_t, lba) * USBD_MSC_BLOCK_SIZE) + offset;
+
+        if (!disk->file) {
+                tud_msc_set_sense(lun, SCSI_SENSE_NOT_READY, 0x3A, 0x00); /* medium not present */
+
+        } else if ((pos + size) > (cast(u64_t, disk->blocks) * USBD_MSC_BLOCK_SIZE)) {
+                tud_msc_set_sense(lun, SCSI_SENSE_ILLEGAL_REQUEST, 0x21, 0x00); /* LBA out of range */
+
+        } else {
+                size_t count = 0;
+                u8_t *io = (size <= __USBD_MSC_BUF_SIZE__) ? usb->msc_buf : buffer;
+                int err = sys_fseek(disk->file, pos, VFS_SEEK_SET);
+
+                if (!err && write) {
+                        if (io != buffer) {
+                                memcpy(io, buffer, size);
+                        }
+                        err = sys_fwrite(io, size, &count, disk->file);
+
+                } else if (!err) {
+                        err = sys_fread(io, size, &count, disk->file);
+                        if (!err && (io != buffer)) {
+                                memcpy(buffer, io, count);
+                        }
+                }
+
+                if (!err && (count == size)) {
+                        result = size;
+
+                } else if (write) {
+                        tud_msc_set_sense(lun, SCSI_SENSE_MEDIUM_ERROR, 0x0C, 0x00); /* write error */
+                } else {
+                        tud_msc_set_sense(lun, SCSI_SENSE_MEDIUM_ERROR, 0x11, 0x00); /* unrecovered read error */
+                }
+        }
+
+        msc_unlock();
+
+        return result;
+}
+#endif /* MSC_LUNS > 0 */
+
 /*==============================================================================
   Callbacks of USB stack (thread of USB stack)
 ==============================================================================*/
@@ -1626,6 +2018,10 @@ void tud_hid_set_report_cb(uint8_t instance, uint8_t report_id, hid_report_type_
         report.len = min(bufsize, sizeof(report.data));
         memcpy(report.data, buffer, report.len);
 
+        if ((usb->cfg.hid[itf] == USBD_HID__KEYBOARD) && (report.len > 0)) {
+                usb->hid_leds[itf] = report.data[0];
+        }
+
         /* the oldest report is lost when nobody reads reports */
         while (sys_queue_send(usb->hid_rx[itf], &report, 0) != ESUCC) {
                 hid_report_t old;
@@ -1652,6 +2048,216 @@ void tud_hid_report_complete_cb(uint8_t instance, uint8_t const *report, uint16_
         }
 }
 #endif /* HID_ITFS > 0 */
+
+#if MSC_LUNS > 0
+//==============================================================================
+/**
+ * @brief  Number of disks (logical units).
+ *
+ * @return Number of disks.
+ */
+//==============================================================================
+uint8_t tud_msc_get_maxlun_cb(void)
+{
+        return usb->cfg.msc;
+}
+
+//==============================================================================
+/**
+ * @brief  Identification of the disk (SCSI INQUIRY), texts are filled by spaces.
+ *
+ * @param  lun          disk number
+ * @param  vendor_id    vendor name
+ * @param  product_id   product name
+ * @param  product_rev  product revision
+ */
+//==============================================================================
+void tud_msc_inquiry_cb(uint8_t lun, uint8_t vendor_id[8], uint8_t product_id[16], uint8_t product_rev[4])
+{
+        UNUSED_ARG1(lun);
+
+        memset(vendor_id, ' ', 8);
+        memset(product_id, ' ', 16);
+        memcpy(product_rev, "1.00", 4);
+
+        const char *vendor = usb->str[STR_MANUFACTURER];
+        const char *product = usb->str[STR_PRODUCT];
+        memcpy(vendor_id, vendor, min(strlen(vendor), 8));
+        memcpy(product_id, product, min(strlen(product), 16));
+}
+
+//==============================================================================
+/**
+ * @brief  Disk is ready for read and write. New medium is reported once as
+ *         unit attention (the host reads size and partitions again).
+ *
+ * @param  lun          disk number
+ *
+ * @return True if disk is ready.
+ */
+//==============================================================================
+bool tud_msc_test_unit_ready_cb(uint8_t lun)
+{
+        bool ready = false;
+
+        msc_disk_t *disk = msc_lock(lun);
+        if (disk) {
+                if (disk->file && disk->changed) {
+                        disk->changed = false;
+                        tud_msc_set_sense(lun, SCSI_SENSE_UNIT_ATTENTION, 0x28, 0x00); /* medium may have changed */
+
+                } else if (disk->file) {
+                        ready = true;
+
+                } else {
+                        tud_msc_set_sense(lun, SCSI_SENSE_NOT_READY, 0x3A, 0x00); /* medium not present */
+                }
+
+                msc_unlock();
+
+        } else {
+                tud_msc_set_sense(lun, SCSI_SENSE_NOT_READY, 0x3A, 0x00);
+        }
+
+        return ready;
+}
+
+//==============================================================================
+/**
+ * @brief  Size of the disk.
+ *
+ * @param  lun          disk number
+ * @param  block_count  number of blocks (0: no medium)
+ * @param  block_size   size of block
+ */
+//==============================================================================
+void tud_msc_capacity_cb(uint8_t lun, uint32_t *block_count, uint16_t *block_size)
+{
+        *block_count = 0;
+        *block_size = USBD_MSC_BLOCK_SIZE;
+
+        msc_disk_t *disk = msc_lock(lun);
+        if (disk) {
+                *block_count = disk->blocks;
+                msc_unlock();
+        }
+}
+
+//==============================================================================
+/**
+ * @brief  Start, stop, load and eject (SCSI START STOP UNIT). Ejected disk
+ *         is detached: the file is closed.
+ *
+ * @param  lun                  disk number
+ * @param  power_condition      power condition
+ * @param  start                start or load
+ * @param  load_eject           load or eject
+ *
+ * @return True on success.
+ */
+//==============================================================================
+bool tud_msc_start_stop_cb(uint8_t lun, uint8_t power_condition, bool start, bool load_eject)
+{
+        UNUSED_ARG1(power_condition);
+
+        if (load_eject && !start) {
+                msc_detach(lun, true);
+        }
+
+        return true;
+}
+
+//==============================================================================
+/**
+ * @brief  Read data of disk (SCSI READ 10).
+ *
+ * @param  lun          disk number
+ * @param  lba          first block
+ * @param  offset       offset in the block
+ * @param  buffer       data
+ * @param  bufsize      size of data
+ *
+ * @return Number of bytes or TUD_MSC_RET_ERROR.
+ */
+//==============================================================================
+int32_t tud_msc_read10_cb(uint8_t lun, uint32_t lba, uint32_t offset, void *buffer, uint32_t bufsize)
+{
+        return msc_io(lun, lba, offset, buffer, bufsize, false);
+}
+
+//==============================================================================
+/**
+ * @brief  Write data to disk (SCSI WRITE 10).
+ *
+ * @param  lun          disk number
+ * @param  lba          first block
+ * @param  offset       offset in the block
+ * @param  buffer       data
+ * @param  bufsize      size of data
+ *
+ * @return Number of bytes or TUD_MSC_RET_ERROR.
+ */
+//==============================================================================
+int32_t tud_msc_write10_cb(uint8_t lun, uint32_t lba, uint32_t offset, uint8_t *buffer, uint32_t bufsize)
+{
+        return msc_io(lun, lba, offset, buffer, bufsize, true);
+}
+
+//==============================================================================
+/**
+ * @brief  Host can write the disk.
+ *
+ * @param  lun          disk number
+ *
+ * @return True if disk can be written.
+ */
+//==============================================================================
+bool tud_msc_is_writable_cb(uint8_t lun)
+{
+        bool writable = false;
+
+        msc_disk_t *disk = msc_lock(lun);
+        if (disk) {
+                writable = disk->file && !disk->read_only;
+                msc_unlock();
+        }
+
+        return writable;
+}
+
+//==============================================================================
+/**
+ * @brief  SCSI commands not handled by the stack: SYNCHRONIZE CACHE flushes
+ *         the file, other commands are not supported.
+ *
+ * @param  lun          disk number
+ * @param  scsi_cmd     command
+ * @param  buffer       data
+ * @param  bufsize      size of buffer
+ *
+ * @return Size of response or -1 (sense is set).
+ */
+//==============================================================================
+int32_t tud_msc_scsi_cb(uint8_t lun, uint8_t const scsi_cmd[16], void *buffer, uint16_t bufsize)
+{
+        UNUSED_ARG2(buffer, bufsize);
+
+        if (scsi_cmd[0] == MSC_CMD_SYNC_CACHE) {
+                msc_disk_t *disk = msc_lock(lun);
+                if (disk) {
+                        if (disk->file) {
+                                sys_fflush(disk->file);
+                        }
+                        msc_unlock();
+                }
+                return 0;
+        }
+
+        tud_msc_set_sense(lun, SCSI_SENSE_ILLEGAL_REQUEST, 0x20, 0x00); /* invalid command */
+
+        return -1;
+}
+#endif /* MSC_LUNS > 0 */
 
 /*==============================================================================
   End of file

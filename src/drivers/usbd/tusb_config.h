@@ -88,6 +88,13 @@ extern unsigned long _USBD_LLD__get_core_clock(void);
 #define CFG_TUD_HID            __USBD_HID_INTERFACES__
 #define CFG_TUD_HID_EP_BUFSIZE 64
 
+#if (__USBD_MSC_LUNS__ > 0)
+#define CFG_TUD_MSC            1
+#define CFG_TUD_MSC_EP_BUFSIZE __USBD_MSC_BUF_SIZE__
+#else
+#define CFG_TUD_MSC 0
+#endif
+
 /*==============================================================================
   Exported object types
 ==============================================================================*/

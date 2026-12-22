@@ -67,6 +67,20 @@ this:AddWidget("Spinbox", 0, 2, "Number of HID interfaces")
 --*/
 #define __USBD_HID_INTERFACES__ 1
 
+/*--
+this:AddWidget("Spinbox", 0, 4, "Number of disks (MSC)")
+this:SetToolTip("Mass storage: block devices of the system (e.g. partition of SD card)\n"..
+                "available for the host as disks (logical units of one interface).")
+--*/
+#define __USBD_MSC_LUNS__ 0
+
+/*--
+this:AddWidget("Spinbox", 512, 32768, "Buffer of mass storage")
+this:SetToolTip("Data of one read or write of block device, multiple of 512 bytes.\n"..
+                "Bigger buffer gives faster transfer.")
+--*/
+#define __USBD_MSC_BUF_SIZE__ 512
+
 #endif /* _USBD_FLAGS_H_ */
 /*==============================================================================
   End of file

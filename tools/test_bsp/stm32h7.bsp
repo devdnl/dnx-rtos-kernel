@@ -1283,6 +1283,8 @@
 		["__USBD_CDC_TX_BUF_SIZE__"]="1024";
 		["__USBD_HID_INTERFACES__"]="2";
 		["__USBD_HIGH_SPEED__"]="_YES_";
+		["__USBD_MSC_BUF_SIZE__"]="8192";
+		["__USBD_MSC_LUNS__"]="2";
 	};
 	["config/custom_linker_script.h"]={
 		["__ARCH__"]="stm32f1";

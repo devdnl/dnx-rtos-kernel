@@ -629,6 +629,8 @@
 		["__USBD_CDC_RX_BUF_SIZE__"]="1024";
 		["__USBD_CDC_TX_BUF_SIZE__"]="1024";
 		["__USBD_HID_INTERFACES__"]="2";
+		["__USBD_MSC_BUF_SIZE__"]="512";
+		["__USBD_MSC_LUNS__"]="0";
 	};
 	["config/arch/stm32f1/wdg_flags.h"]={
 		["__WDG_CLK_DIVIDER__"]="256";

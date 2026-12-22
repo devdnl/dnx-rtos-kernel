@@ -1294,6 +1294,8 @@
 		["__USBD_CDC_TX_BUF_SIZE__"]="1024";
 		["__USBD_HID_INTERFACES__"]="2";
 		["__USBD_HIGH_SPEED__"]="_YES_";
+		["__USBD_MSC_BUF_SIZE__"]="4096";
+		["__USBD_MSC_LUNS__"]="2";
 	};
 	["config/arch/stm32f4/usbh_flags.h"]={
 		["__USBH_DEBUG_MSG__"]="_NO_";

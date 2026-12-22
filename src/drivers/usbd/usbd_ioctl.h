@@ -31,7 +31,9 @@ handled by the kernel (TinyUSB stack, directory drivers/usbd/tinyusb),
 programs use ordinary device files:
 \li virtual serial ports (CDC ACM) that can be used in the same way as UART
     (e.g. console of TTY driver),
-\li HID devices (mouse, keyboard, raw data).
+\li HID devices (mouse, keyboard, raw data),
+\li disks (mass storage, MSC): block devices of the system (e.g. partition of
+    SD card) are available for the host.
 
 All selected functions create one composite device.
 
@@ -50,10 +52,11 @@ function:
 | 0         | USB device: configuration and state |
 | 1..       | Virtual serial ports, @ref USBD_MINOR__CDC (0..) |
 | 17..      | HID interfaces, @ref USBD_MINOR__HID (0..) |
+| 33..      | Disks (logical units of mass storage), @ref USBD_MINOR__MSC (0..) |
 
 \subsubsection drv-usbd-ddesc-numres Numeration restrictions
-Device 0 must be initialized first and released last. Number of ports and
-HID interfaces is limited by configuration flags of the driver.
+Device 0 must be initialized first and released last. Number of ports, HID
+interfaces and disks is limited by configuration flags of the driver.
 
 \subsection drv-usbd-ddesc-init Driver initialization
 The device is visible for the host when device 0 is configured:
@@ -88,7 +91,7 @@ Pins of USB:
     (DP), full speed PHY of the microcontroller.
 
 Number of functions is limited by endpoints of the peripheral: a serial port
-uses 2 endpoint numbers, HID interface uses 1. Available are: 7 (stm32f1), 3
+uses 2 endpoint numbers, HID interface and mass storage (all disks) use 1. Available are: 7 (stm32f1), 3
 (OTG FS of stm32f4), 5 (OTG FS of stm32f7, OTG HS of stm32f4), 8 (OTG HS of
 stm32f7, stm32h7). OTG HS of stm32f4 cannot be used when the USBH driver is
 enabled. USB of stm32f1 cannot be used with CAN1 (shared memory).
@@ -106,6 +109,7 @@ value of column Omitted).
 | `cdc`          | number | 0          | Number of virtual serial ports |
 | `hid0`         | text   | none       | HID interface 0: `none`, `mouse`, `keyboard`, `raw` (64-byte reports) |
 | `hid1`         | text   | none       | HID interface 1 |
+| `msc`          | number | 0          | Number of disks (mass storage) |
 | `vid`          | number | 0x1209     | Vendor ID |
 | `pid`          | number | 0x0001     | Product ID |
 | `release`      | number | 0x0100     | Release of device (BCD) |
@@ -121,11 +125,47 @@ value of column Omitted).
 
 Default vid and pid are test numbers (pid.codes), products need own numbers.
 
+Disks (@ref USBD_MINOR__MSC) are configured by own keys (not set keys are
+omitted values):
+
+| Key    | Value | Omitted | Description |
+|--------|-------|---------|-------------|
+| `file` | text  | none    | Block device file, none or empty: disk is detached (no medium) |
+| `ro`   | bool  | 0       | Host can only read the disk |
+
 @code
 modprobe -i USBD 0 0 /dev/usbd -c port=hs,cdc=1,hid0=mouse
 modprobe -i USBD 0 1 /dev/ttyACM0
 modprobe -i USBD 0 17 /dev/usbhid0
 @endcode
+
+\subsection drv-usbd-ddesc-msc Disks (mass storage)
+Each disk (minor @ref USBD_MINOR__MSC) gives one block device to the host
+(any device file, e.g. SD card, partition, memory). The file is attached by
+@ref IOCTL_USBD__MSC_ATTACH request or by configuration string of the disk
+(keys `file` and `ro`, @ref drv-usbd-ddesc-cfgstr):
+
+@code
+modprobe -i USBD 0 0 /dev/usbd -c port=hs,cdc=1,msc=1
+modprobe -i USBD 0 33 /dev/usbmsc0 -c file=/dev/sd0p1
+modprobe -c /dev/usbmsc0 file=
+@endcode
+
+Disk without file is seen by the host as a drive without medium. When the
+host ejects the disk (e.g. "safely remove" on Windows, `eject` on Linux) the
+file is closed and the disk is detached, @ref USBD_MSC_status_t "ejected" is
+set. New file is reported to the host as medium change.
+
+The driver does not check if the file is used by the system: a file system
+mounted in the system must not be given to the host, because both sides
+cache data of the file system (the file system is destroyed). Unmount the
+file system before attach and mount it again after detach (or eject by the
+host). Read-only disk can be read by both sides, when the system does not
+write the file.
+
+The disk works on 512-byte blocks, the size of the file is rounded down.
+Requests of the host are handled by the thread of the USB stack: serial ports
+and HID interfaces wait during reading and writing of the disk.
 
 \subsection drv-usbd-ddesc-write Data write
 Serial port: data is sent to the host. When no program of the host uses the
@@ -143,7 +183,13 @@ Serial port: received data. The host is stopped when the buffer is full (data is
 not lost).
 
 HID: one read returns one report of the host (keyboard: 1 byte with state
-of LEDs, raw: 64 bytes). A few last reports are stored.
+of LEDs, @ref USBD_HID_KEYBOARD_LED__CAPS_LOCK etc., raw: 64 bytes). A few
+last reports are stored. The current state of LEDs is read by
+@ref IOCTL_USBD__GET_KEYBOARD_LEDS.
+
+Keyboard: a key is typed by 2 reports, pressed key (code of HID usage page
+0x07, e.g. 0x04 is A, 0x28 is Enter) and released key (zeros). Characters
+depend on keyboard layout selected on the host. Example: program usbdevkbd.
 
 @{
 */
@@ -208,6 +254,38 @@ extern "C" {
  */
 #define IOCTL_USBD__GET_CDC_STATUS _IOR(USBD, 0x04, USBD_CDC_status_t *)
 
+/**
+ *  @brief  The last state of LEDs set by the host (keyboard interface). Reports
+ *          read from the interface are not changed.
+ *  @param  [RD] u8_t * LEDs, @ref USBD_HID_KEYBOARD_LED__CAPS_LOCK etc. (0
+ *          before the first report of the host)
+ *  @return On success 0 is returned, otherwise -1 and errno is set.
+ */
+#define IOCTL_USBD__GET_KEYBOARD_LEDS _IOR(USBD, 0x08, u8_t *)
+
+/**
+ *  @brief  Attach block device file to the disk (disks of mass storage). The
+ *          previous file is detached. The host sees change of medium.
+ *  @param  [WR] @ref USBD_MSC_attach_t * file
+ *  @return On success 0 is returned, otherwise -1 and errno is set (errors of
+ *          file open, EINVAL: file smaller than one block).
+ */
+#define IOCTL_USBD__MSC_ATTACH _IOW(USBD, 0x05, const USBD_MSC_attach_t *)
+
+/**
+ *  @brief  Detach file of the disk (disks of mass storage). The host sees the
+ *          disk without medium.
+ *  @return On success 0 is returned, otherwise -1 and errno is set.
+ */
+#define IOCTL_USBD__MSC_DETACH _IO(USBD, 0x06)
+
+/**
+ *  @brief  State of the disk (disks of mass storage).
+ *  @param  [RD] @ref USBD_MSC_status_t * state
+ *  @return On success 0 is returned, otherwise -1 and errno is set.
+ */
+#define IOCTL_USBD__GET_MSC_STATUS _IOR(USBD, 0x07, USBD_MSC_status_t *)
+
 /** Minor number of USB device. */
 #define USBD_MINOR__DEVICE 0
 
@@ -216,6 +294,15 @@ extern "C" {
 
 /** Minor number of HID interface (0..). */
 #define USBD_MINOR__HID(interface) (17 + (interface))
+
+/** Minor number of disk of mass storage (0..). */
+#define USBD_MINOR__MSC(disk) (33 + (disk))
+
+/** Maximal number of disks of mass storage. */
+#define USBD_MSC_MAX 16
+
+/** Block size of disks of mass storage. */
+#define USBD_MSC_BLOCK_SIZE 512
 
 /** Maximal number of HID interfaces. */
 #define USBD_HID_MAX 2
@@ -227,6 +314,21 @@ extern "C" {
 #define USBD_HID_MOUSE_BUTTON__LEFT   0x01
 #define USBD_HID_MOUSE_BUTTON__RIGHT  0x02
 #define USBD_HID_MOUSE_BUTTON__MIDDLE 0x04
+
+/** Modifier keys of keyboard report (@ref USBD_HID_keyboard_report_t). */
+#define USBD_HID_KEYBOARD_MOD__LEFT_CTRL   0x01
+#define USBD_HID_KEYBOARD_MOD__LEFT_SHIFT  0x02
+#define USBD_HID_KEYBOARD_MOD__LEFT_ALT    0x04
+#define USBD_HID_KEYBOARD_MOD__LEFT_GUI    0x08
+#define USBD_HID_KEYBOARD_MOD__RIGHT_CTRL  0x10
+#define USBD_HID_KEYBOARD_MOD__RIGHT_SHIFT 0x20
+#define USBD_HID_KEYBOARD_MOD__RIGHT_ALT   0x40
+#define USBD_HID_KEYBOARD_MOD__RIGHT_GUI   0x80
+
+/** LEDs of keyboard set by the host (byte read from keyboard interface). */
+#define USBD_HID_KEYBOARD_LED__NUM_LOCK    0x01
+#define USBD_HID_KEYBOARD_LED__CAPS_LOCK   0x02
+#define USBD_HID_KEYBOARD_LED__SCROLL_LOCK 0x04
 
 /*==============================================================================
   Exported object types
@@ -272,6 +374,7 @@ typedef struct {
         USBD_speed_t speed;                /*!< Maximal speed (OTG HS with high speed PHY).*/
         USBD_hid_type_t hid[USBD_HID_MAX]; /*!< HID interfaces.*/
         u8_t cdc;                          /*!< Number of virtual serial ports.*/
+        u8_t msc;                          /*!< Number of disks of mass storage.*/
         bool self_powered;                 /*!< Device has own power supply.*/
         bool vbus_sense;                   /*!< Connection detected by VBUS pin (OTG).*/
         bool pullup_used;                  /*!< DP pull-up controlled by GPIO (stm32f1).*/
@@ -303,6 +406,24 @@ typedef struct {
 } USBD_CDC_status_t;
 
 /**
+ * File of the disk.
+ */
+typedef struct {
+        const char *path; /*!< Block device file.*/
+        bool read_only;   /*!< Host can only read the disk.*/
+} USBD_MSC_attach_t;
+
+/**
+ * State of the disk.
+ */
+typedef struct {
+        u64_t size;     /*!< Size of the disk in bytes (0: no file).*/
+        bool attached;  /*!< File is attached.*/
+        bool read_only; /*!< Host can only read the disk.*/
+        bool ejected;   /*!< Host ejected the disk (file closed, cleared by attach).*/
+} USBD_MSC_status_t;
+
+/**
  * Report of mouse.
  */
 typedef struct {
@@ -317,7 +438,7 @@ typedef struct {
  * Report of keyboard.
  */
 typedef struct {
-        u8_t modifier; /*!< Modifier keys (bits: L/R CTRL, SHIFT, ALT, GUI).*/
+        u8_t modifier; /*!< Modifier keys, USBD_HID_KEYBOARD_MOD__*.*/
         u8_t reserved; /*!< Must be 0.*/
         u8_t key[6];   /*!< Codes of pressed keys (HID usage page 0x07).*/
 } USBD_HID_keyboard_report_t;

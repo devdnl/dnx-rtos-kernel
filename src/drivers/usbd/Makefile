@@ -25,6 +25,7 @@ ifeq ($(__ENABLE_USBD__), _YES_)
       CSRC_NOARCH   += drivers/usbd/tinyusb/device/usbd.c
       CSRC_NOARCH   += drivers/usbd/tinyusb/class/cdc/cdc_device.c
       CSRC_NOARCH   += drivers/usbd/tinyusb/class/hid/hid_device.c
+      CSRC_NOARCH   += drivers/usbd/tinyusb/class/msc/msc_device.c
       CXXSRC_NOARCH +=
    else
       UNSUPPORTED_MODULES += USBD
