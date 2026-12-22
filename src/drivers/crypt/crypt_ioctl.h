@@ -57,7 +57,8 @@ IOCTL_CRYPT__BENCHMARK (`cryptsetup benchmark`).
 
 Program `cryptsetup` of the workspace has actions and options of Linux
 cryptsetup: `luksFormat`, `open` (node /dev/mapper/<name>), `close`, `status`,
-`luksDump`, `luksAddKey`, `luksKillSlot`, `isLuks`, `benchmark`.
+`luksDump`, `luksAddKey`, `luksKillSlot`, `isLuks`, `benchmark`. Guide (volumes
+prepared on Linux, keys, header backup): `guide/crypt.md` of the workspace.
 
 \section drv-crypt-sup-arch Supported architectures
 \li noarch
@@ -69,11 +70,11 @@ Major and minor numbers select instance (no other meaning).
 \subsection drv-crypt-ddesc-init Driver initialization
 @code
 // volume opened by key file at initialization (e.g. driver unit of service manager)
-driver_init("CRYPT", 0, 0, "/dev/mapper/data", "path=/dev/sda2,keyfile=/etc/keys/data.key");
+driver_init("CRYPT", 0, 0, "/dev/mapper/data", "path=/dev/sd0p2,keyfile=/etc/keys/data.key");
 @endcode
 @code
 // volume opened later by IOCTL_CRYPT__OPEN (program cryptsetup)
-driver_init("CRYPT", 1, 0, "/dev/mapper/home", "path=/dev/sda3");
+driver_init("CRYPT", 1, 0, "/dev/mapper/home", "path=/dev/sd0p3");
 @endcode
 
 \subsection drv-crypt-ddesc-release Driver release
@@ -90,14 +91,14 @@ is a list of `key=value` pairs separated by commas, values are described in
 
 | Key       | Value  | Omitted      | Description |
 |-----------|--------|--------------|-------------|
-| `path`    | path   | required     | encrypted block device or file (e.g. /dev/sda2) |
+| `path`    | path   | required     | encrypted block device or file (e.g. /dev/sd0p2) |
 | `wrbuf`   | number | 4096         | write buffer [bytes], multiple of 512, 512..65536 |
 | `keyfile` | path   | none         | open volume by content of key file (passphrase) |
 | `slot`    | number | -1           | key slot of key file 0..7 (-1: any) |
 | `random`  | path   | /dev/urandom | source of random data (format, new key slots) |
 
 @code
-modprobe -i CRYPT 0 0 /dev/mapper/data -c path=/dev/sda2,wrbuf=16384
+modprobe -i CRYPT 0 0 /dev/mapper/data -c path=/dev/sd0p2,wrbuf=16384
 @endcode
 
 \subsection drv-crypt-ddesc-write Data write
