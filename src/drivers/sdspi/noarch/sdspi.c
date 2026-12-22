@@ -125,6 +125,7 @@ static bool card_transmit_data_block(SDSPI_t *hdl, const u8_t *buff, u8_t token)
 static ssize_t card_read_sectors(SDSPI_t *hdl, u8_t *dst, size_t nsectors, u64_t lseek);
 static ssize_t card_write_sectors(SDSPI_t *hdl, const u8_t *src, size_t nsectors, u64_t lseek);
 static int card_initialize(SDSPI_t *hdl);
+static int card_initialize_slow(SDSPI_t *hdl);
 static int card_read(SDSPI_t *hdl, u8_t *dst, size_t count, u64_t lseek, size_t *rdcnt);
 static int card_write(SDSPI_t *hdl, const u8_t *src, size_t count, u64_t lseek, size_t *wrcnt);
 static int configure_str(SDSPI_t *hdl, const char *str);
@@ -399,6 +400,18 @@ static int configure(SDSPI_t *hdl, const SDSPI_config_t *sdspi_cfg)
 
                 if (err) {
                         sys_fclose(hdl->SPI_file);
+                        hdl->SPI_file = NULL;
+
+                } else {
+                        /* card is initialized at start, other cards by IOCTL_SDSPI__INITIALIZE_CARD */
+                        if (sys_mutex_lock(hdl->protect_mtx, _WAIT_FOREVER_MS) == ESUCC) {
+                                int cerr = card_initialize(hdl);
+                                sys_mutex_unlock(hdl->protect_mtx);
+
+                                if (cerr) {
+                                        dev_dbg(hdl, "card not initialized (%d)", cerr);
+                                }
+                        }
                 }
         }
 
@@ -838,6 +851,44 @@ static ssize_t card_write_sectors(SDSPI_t *hdl, const u8_t *src, size_t nsectors
  */
 //==============================================================================
 static int card_initialize(SDSPI_t *hdl)
+{
+        if (!hdl->SPI_file) {
+                return ENODEV;
+        }
+
+        /* card in SPI mode is initialized at clock up to 400 kHz */
+        SPI_config_t spi_cfg;
+        int err = sys_ioctl(hdl->SPI_file, IOCTL_SPI__GET_CONFIGURATION, &spi_cfg);
+        if (err) {
+                return err;
+        }
+
+        SPI_config_t slow_cfg = spi_cfg;
+        slow_cfg.clk_divider = SPI_CLK_DIV__256;
+
+        err = sys_ioctl(hdl->SPI_file, IOCTL_SPI__SET_CONFIGURATION, &slow_cfg);
+        if (!err) {
+                err = card_initialize_slow(hdl);
+
+                int cerr = sys_ioctl(hdl->SPI_file, IOCTL_SPI__SET_CONFIGURATION, &spi_cfg);
+                if (!err) {
+                        err = cerr;
+                }
+        }
+
+        return err;
+}
+
+//==============================================================================
+/**
+ * @brief Function initialize card (SPI clock is slow).
+ *
+ * @param[in]  hdl      SD module data
+ *
+ * @return One of errno value (errno.h)
+ */
+//==============================================================================
+static int card_initialize_slow(SDSPI_t *hdl)
 {
         int err = EIO;
 

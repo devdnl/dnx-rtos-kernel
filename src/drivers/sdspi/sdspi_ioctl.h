@@ -133,8 +133,11 @@ Writing data to device is the same as writing data to regular file.
 Reading data from device is the same as reading data from regular file.
 
 \subsection drv-sdspi-ddesc-mbr Card initialization
-There is special ioctl() request (@ref IOCTL_SDSPI__INITIALIZE_CARD or
-IOCTL_STORAGE__INITIALIZE) that initialize selected SD card.
+The card is initialized by configuration of the driver (a card not inserted
+is not an error). Card inserted later is initialized by special ioctl() request
+(@ref IOCTL_SDSPI__INITIALIZE_CARD or IOCTL_STORAGE__INITIALIZE). The card is
+initialized at SPI clock divided by 256 (up to 400 kHz required by the card),
+then the configured clock is restored.
 
 <b> The SDSPI Driver configures some options of SPI interface. There are options
 that should be configured by user manually:</b>
