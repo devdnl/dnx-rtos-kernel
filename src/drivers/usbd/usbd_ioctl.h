@@ -38,7 +38,7 @@ programs use ordinary device files:
 All selected functions create one composite device.
 
 \section drv-usbd-sup-arch Supported architectures
-\li stm32f1 (STM32F102, STM32F103: USB FS)
+\li stm32f1 (STM32F102, STM32F103: USB FS; STM32F105, STM32F107: OTG FS)
 \li stm32f4, stm32f7, stm32h7 (OTG FS, OTG HS)
 \li posix (simulator, USB/IP protocol, option --usbip)
 
@@ -82,8 +82,9 @@ configuration string. Each configuration disconnects the device and connects
 it again with new descriptors. Other devices are not configured.
 
 Pins of USB (alternate functions) and clock are configured by GPIO and CLK
-drivers. Full speed PHY (also of OTG HS peripheral) requires 48 MHz clock.
-Pins of USB:
+drivers. Full speed PHY (also of OTG HS peripheral) requires 48 MHz clock
+(STM32F105/F107: PLL VCO divided by 3 or 2, checked by the driver). Pins of
+USB:
 \li port `fs`: PA11 (DM), PA12 (DP),
 \li port `hs`, high speed enabled in driver configuration: ULPI PHY (e.g.
     USB3320); STM32F723, F730, F733: PHY of the microcontroller,
@@ -91,10 +92,19 @@ Pins of USB:
     (DP), full speed PHY of the microcontroller.
 
 Number of functions is limited by endpoints of the peripheral: a serial port
-uses 2 endpoint numbers, HID interface and mass storage (all disks) use 1. Available are: 7 (stm32f1), 3
-(OTG FS of stm32f4), 5 (OTG FS of stm32f7, OTG HS of stm32f4), 8 (OTG HS of
-stm32f7, stm32h7). OTG HS of stm32f4 cannot be used when the USBH driver is
-enabled. USB of stm32f1 cannot be used with CAN1 (shared memory).
+uses 2 endpoint numbers, HID interface and mass storage (all disks) use 1. Available are: 7 (STM32F102,
+F103), 3 (OTG FS of STM32F105, F107 and stm32f4), 5 (OTG FS of stm32f7, OTG HS
+of stm32f4), 8 (OTG HS of stm32f7, stm32h7). OTG HS of stm32f4 cannot be used
+when the USBH driver is enabled. USB of STM32F102/F103 cannot be used with CAN1
+(shared memory), OTG FS of STM32F105/F107 has own memory.
+
+Functions not enabled in the kernel configuration (serial ports, HID interfaces,
+disks) are skipped with a warning in the system log, other functions work (e.g.
+console on the serial port when `msc=1` is given and disks are disabled).
+
+OTG FS of STM32F105/F107: with `vbus_sense=1` the device is connected when VBUS
+(5 V of the cable) is on PA9; boards without VBUS on PA9 use `vbus_sense=0`
+(default, the session is valid without VBUS).
 
 \subsection drv-usbd-ddesc-cfgstr Configuration string
 Configuration string (@ref IOCTL_USBD__CONFIGURE_STR, program `modprobe -c`) is
@@ -104,7 +114,7 @@ value of column Omitted).
 
 | Key            | Value  | Omitted    | Description |
 |----------------|--------|------------|-------------|
-| `port`         | text   | fs         | Peripheral: `fs` (OTG FS), `hs` (OTG HS), not used by stm32f1 |
+| `port`         | text   | fs         | Peripheral: `fs` (OTG FS), `hs` (OTG HS), STM32F1: `fs` |
 | `speed`        | text   | high       | Maximal speed of port `hs` with high speed PHY: `high`, `full` (12 Mbps by the same PHY, e.g. for tests or poor cable), other ports always work at full speed |
 | `cdc`          | number | 0          | Number of virtual serial ports |
 | `hid0`         | text   | none       | HID interface 0: `none`, `mouse`, `keyboard`, `raw` (64-byte reports) |
@@ -119,9 +129,9 @@ value of column Omitted).
 | `power_ma`     | number | 100        | Maximal current taken from the bus [mA] |
 | `self_powered` | bool   | 0          | Device has own power supply |
 | `vbus_sense`   | bool   | 0          | OTG peripherals: detection of connection by VBUS pin |
-| `pullup_port`  | number | not used   | stm32f1: GPIO port index of DP pull-up control, used with pullup_pin |
-| `pullup_pin`   | number | not used   | stm32f1: GPIO pin index of DP pull-up control |
-| `pullup_low`   | bool   | 0          | stm32f1: pull-up is enabled by low level |
+| `pullup_port`  | number | not used   | STM32F102/F103: GPIO port index of DP pull-up control, used with pullup_pin |
+| `pullup_pin`   | number | not used   | STM32F102/F103: GPIO pin index of DP pull-up control |
+| `pullup_low`   | bool   | 0          | STM32F102/F103: pull-up is enabled by low level |
 
 Default vid and pid are test numbers (pid.codes), products need own numbers.
 
@@ -215,7 +225,8 @@ extern "C" {
  *  @param  [WR] @ref USBD_config_t * configuration
  *  @return On success 0 is returned, otherwise -1 and errno is set (ENODEV:
  *          peripheral does not exist or PHY does not respond, ENOSPC: too many
- *          functions for the peripheral).
+ *          functions for the peripheral; functions not enabled in the kernel
+ *          configuration are skipped).
  */
 #define IOCTL_USBD__CONFIGURE _IOW(USBD, 0x00, const USBD_config_t *)
 

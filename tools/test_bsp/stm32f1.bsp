@@ -39,7 +39,7 @@
 		["__ENABLE_TTY__"]="_YES_";
 		["__ENABLE_UART__"]="_YES_";
 		["__ENABLE_URANDOM__"]="_YES_";
-		["__ENABLE_USBD__"]="_NO_";
+		["__ENABLE_USBD__"]="_YES_";
 		["__ENABLE_USBH__"]="_NO_";
 		["__ENABLE_W5500__"]="_YES_";
 		["__ENABLE_WDG__"]="_YES_";
@@ -629,8 +629,8 @@
 		["__USBD_CDC_RX_BUF_SIZE__"]="1024";
 		["__USBD_CDC_TX_BUF_SIZE__"]="1024";
 		["__USBD_HID_INTERFACES__"]="2";
-		["__USBD_MSC_BUF_SIZE__"]="512";
-		["__USBD_MSC_LUNS__"]="0";
+		["__USBD_MSC_BUF_SIZE__"]="4096";
+		["__USBD_MSC_LUNS__"]="1";
 	};
 	["config/arch/stm32f1/wdg_flags.h"]={
 		["__WDG_CLK_DIVIDER__"]="256";

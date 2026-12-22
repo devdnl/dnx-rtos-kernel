@@ -34,8 +34,13 @@
 /*==============================================================================
   Exported macros
 ==============================================================================*/
-/* TinyUSB: size of packet memory (512 bytes) and type of the peripheral */
-#if defined(STM32F10X_LD)
+/* TinyUSB: size of packet memory (512 bytes) and type of the peripheral (USB FS of
+ * STM32F102/F103, OTG FS of STM32F105/F107: the same core as in STM32F4) */
+#if defined(STM32F10X_CL)
+#define STM32F107xC
+#define USB_OTG_FS_PERIPH_BASE      0x50000000UL
+#define USB_OTG_FS_MAX_IN_ENDPOINTS 4
+#elif defined(STM32F10X_LD)
 #define STM32F103x6
 #elif defined(STM32F10X_MD)
 #define STM32F103xB

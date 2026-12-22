@@ -3,7 +3,7 @@
 
 @author  Daniel Zorychta
 
-@brief   USB device driver: USB FS peripheral (STM32F1).
+@brief   USB device driver: USB FS peripheral (STM32F102, STM32F103).
 
 @note    Copyright (C) 2026 Daniel Zorychta <daniel.zorychta@gmail.com>
 
@@ -31,6 +31,9 @@
 #include "compat/stm32f1xx.h"
 #include "stm32f1/lib/stm32f10x_rcc.h"
 #include "gpio/gpio_ddi.h"
+
+/* STM32F102/F103 (USB FS), STM32F105/F107 have OTG FS: usbd_lld_otg.c */
+#if defined(TUP_USBIP_FSDEV)
 
 /*==============================================================================
   Local macros
@@ -230,6 +233,8 @@ void USB_LP_CAN1_RX0_IRQHandler(void)
 {
         tud_int_handler(0);
 }
+
+#endif /* TUP_USBIP_FSDEV */
 
 /*==============================================================================
   End of file

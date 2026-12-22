@@ -143,6 +143,7 @@ static void device_destroy(void);
 static int configure(const USBD_config_t *cfg);
 static int configure_str(const char *str);
 static int check_config(const USBD_config_t *cfg);
+static void fit_config(USBD_config_t *cfg);
 static int start(void);
 static void stop(void);
 static int usb_thread(void *arg);
@@ -752,8 +753,13 @@ static void device_destroy(void)
  * @return One of errno value (errno.h).
  */
 //==============================================================================
-static int configure(const USBD_config_t *cfg)
+static int configure(const USBD_config_t *config)
 {
+        USBD_config_t fitted = *config;
+        const USBD_config_t *cfg = &fitted;
+
+        fit_config(&fitted);
+
         int err = check_config(cfg);
         if (err) {
                 return err;
@@ -862,6 +868,38 @@ static int configure_str(const char *str)
         cfg.pullup_active_low = sys_opt_get_bool(str, "pullup_low", false);
 
         return configure(&cfg);
+}
+
+//==============================================================================
+/**
+ * @brief  Function limits functions to these enabled in kernel configuration.
+ *         Functions not available are skipped with warning in system log, so
+ *         other functions (e.g. console on serial port) still work.
+ *
+ * @param  cfg          configuration
+ */
+//==============================================================================
+static void fit_config(USBD_config_t *cfg)
+{
+        if (cfg->cdc > CDC_PORTS) {
+                printk("USBD: cdc=%u requested, %u serial ports in kernel configuration", cast(uint, cfg->cdc),
+                        cast(uint, CDC_PORTS));
+                cfg->cdc = CDC_PORTS;
+        }
+
+        for (size_t i = HID_ITFS; i < USBD_HID_MAX; i++) {
+                if (cfg->hid[i] != USBD_HID__NONE) {
+                        printk("USBD: hid%u requested, %u HID interfaces in kernel configuration", cast(uint, i),
+                                cast(uint, HID_ITFS));
+                        cfg->hid[i] = USBD_HID__NONE;
+                }
+        }
+
+        if (cfg->msc > MSC_LUNS) {
+                printk("USBD: msc=%u requested, %u disks in kernel configuration", cast(uint, cfg->msc),
+                        cast(uint, MSC_LUNS));
+                cfg->msc = MSC_LUNS;
+        }
 }
 
 //==============================================================================

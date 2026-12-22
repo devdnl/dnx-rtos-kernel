@@ -3,7 +3,7 @@
 
 @author  Daniel Zorychta
 
-@brief   USB device driver: OTG peripherals (STM32F4, STM32F7, STM32H7).
+@brief   USB device driver: OTG peripherals (STM32F105, STM32F107, STM32F4, STM32F7, STM32H7).
 
 @note    Copyright (C) 2026 Daniel Zorychta <daniel.zorychta@gmail.com>
 
@@ -30,7 +30,10 @@
 #include "tusb.h"
 #include "portable/synopsys/dwc2/dwc2_type.h"
 
-#if (__CPU_ARCH__ == stm32f4)
+#if (__CPU_ARCH__ == stm32f1)
+#include "compat/stm32f1xx.h"
+#include "stm32f1/lib/stm32f10x_rcc.h"
+#elif (__CPU_ARCH__ == stm32f4)
 #include "stm32f4/stm32f4xx.h"
 #include "stm32f4/lib/stm32f4xx_rcc.h"
 #elif (__CPU_ARCH__ == stm32f7)
@@ -41,10 +44,14 @@
 #include "stm32h7/lib/stm32h7xx_ll_rcc.h"
 #endif
 
+/* STM32F1: only connectivity line (F105, F107), other devices: usbd_lld_fs.c */
+#if (__CPU_ARCH__ != stm32f1) || defined(TUP_USBIP_DWC2)
+
 /*==============================================================================
   Local macros
 ==============================================================================*/
 #define PHY_TIMEOUT_MS 50
+#define USB_CLOCK_HZ   48000000
 #define RECONNECT_MS   10 /* disconnection seen by the host (at least 2.5 us) */
 
 /* port numbers of TinyUSB: controller table of dwc2_stm32.h */
@@ -69,7 +76,12 @@
 #endif
 
 /* clocks of peripherals */
-#if (__CPU_ARCH__ == stm32h7)
+#if (__CPU_ARCH__ == stm32f1)
+#define FS_ENR  RCC->AHBENR
+#define FS_RSTR RCC->AHBRSTR
+#define FS_EN   RCC_AHBENR_OTGFSEN
+#define FS_RST  RCC_AHBRSTR_OTGFSRST
+#elif (__CPU_ARCH__ == stm32h7)
 #define HS_ENR       RCC->AHB1ENR
 #define HS_LPENR     RCC->AHB1LPENR
 #define HS_RSTR      RCC->AHB1RSTR
@@ -115,6 +127,7 @@
   Local function prototypes
 ==============================================================================*/
 static int enable_usb_power(void);
+static int check_usb_clock(void);
 #if HAVE_HS
 static int check_ulpi_phy(void);
 #endif
@@ -156,8 +169,15 @@ int _USBD_LLD__init(const USBD_config_t *cfg, u8_t *rhport)
         if (cfg->port == USBD_PORT__FS) {
                 *rhport = RHPORT_FS;
 
+                err = check_usb_clock();
+                if (err) {
+                        return err;
+                }
+
                 SET_BIT(FS_ENR, FS_EN);
+#if defined(FS_LPEN)
                 SET_BIT(FS_LPENR, FS_LPEN);
+#endif
                 SET_BIT(FS_RSTR, FS_RST);
                 CLEAR_BIT(FS_RSTR, FS_RST);
 
@@ -268,6 +288,8 @@ u8_t _USBD_LLD__get_endpoints(USBD_port_t port)
         if (port == USBD_PORT__FS) {
 #if (__CPU_ARCH__ == stm32h7)
                 return 8;
+#elif (__CPU_ARCH__ == stm32f1)
+                return USB_OTG_FS_MAX_IN_ENDPOINTS - 1;
 #elif (__CPU_ARCH__ == stm32f7)
                 return 5;
 #else
@@ -338,7 +360,11 @@ void _USBD_LLD__set_speed(const USBD_config_t *cfg)
 //==============================================================================
 void _USBD_LLD__get_uid(u32_t uid[3])
 {
+#if (__CPU_ARCH__ == stm32f1)
+        const volatile u32_t *src = (const volatile u32_t *)0x1FFFF7E8;
+#else
         const volatile u32_t *src = (const volatile u32_t *)UID_BASE;
+#endif
 
         for (int i = 0; i < 3; i++) {
                 uid[i] = src[i];
@@ -381,6 +407,37 @@ static int enable_usb_power(void)
                 }
 
                 sys_sleep_ms(1);
+        }
+#endif
+
+        return ESUCC;
+}
+
+//==============================================================================
+/**
+ * @brief  Function checks clock of OTG FS (STM32F105/F107: 48 MHz from PLL VCO,
+ *         prescaler is set by the CLK driver). Other devices: clock is not checked.
+ *
+ * @return One of errno value (errno.h).
+ */
+//==============================================================================
+static int check_usb_clock(void)
+{
+#if (__CPU_ARCH__ == stm32f1)
+        if ((RCC->CFGR & RCC_CFGR_SWS) != RCC_CFGR_SWS_PLL) {
+                dev_dbg2(0, 0, "PLL is not used: no 48 MHz clock of USB");
+                return ENODEV;
+        }
+
+        LL_RCC_ClocksTypeDef freq;
+        LL_RCC_GetSystemClocksFreq(&freq);
+
+        /* PLL VCO = 2 x PLL clock, prescaler: VCO / 3 or VCO / 2 */
+        u32_t usb = (RCC->CFGR & RCC_CFGR_OTGFSPRE) ? freq.SYSCLK_Frequency : (freq.SYSCLK_Frequency * 2) / 3;
+
+        if (usb != USB_CLOCK_HZ) {
+                dev_dbg2(0, 0, "clock of USB is %lu Hz (48 MHz required, CLK configuration)", (unsigned long)usb);
+                return ENODEV;
         }
 #endif
 
@@ -458,6 +515,8 @@ void OTG_HS_IRQ_HANDLER(void)
         tud_int_handler(RHPORT_HS);
 }
 #endif
+
+#endif /* (__CPU_ARCH__ != stm32f1) || defined(TUP_USBIP_DWC2) */
 
 /*==============================================================================
   End of file

@@ -124,13 +124,13 @@
 #     uC.PERIPH["STM32F103ZCxx"]={"GPIO", "CLK", "CRC", "DMA", "PWM", "WDG", "ADC", "UART", "SPI", "AFM", "IRQ", "I2C", "NVM", "RTC", "CAN", "USBD"}
 #     uC.PERIPH["STM32F103ZExx"]={"GPIO", "CLK", "CRC", "DMA", "PWM", "WDG", "ADC", "UART", "SPI", "AFM", "IRQ", "I2C", "NVM", "RTC", "CAN", "USBD"}
 #     uC.PERIPH["STM32F103ZGxx"]={"GPIO", "CLK", "CRC", "DMA", "PWM", "WDG", "ADC", "UART", "SPI", "AFM", "IRQ", "I2C", "NVM", "RTC", "CAN", "USBD"}
-#     uC.PERIPH["STM32F105RBxx"]={"GPIO", "CLK", "CRC", "DMA", "PWM", "WDG", "ADC", "UART", "SPI", "AFM", "IRQ", "I2C", "NVM", "RTC", "CAN"}
-#     uC.PERIPH["STM32F105RCxx"]={"GPIO", "CLK", "CRC", "DMA", "PWM", "WDG", "ADC", "UART", "SPI", "AFM", "IRQ", "I2C", "NVM", "RTC", "CAN"}
-#     uC.PERIPH["STM32F105VBxx"]={"GPIO", "CLK", "CRC", "DMA", "PWM", "WDG", "ADC", "UART", "SPI", "AFM", "IRQ", "I2C", "NVM", "RTC", "CAN"}
-#     uC.PERIPH["STM32F105VCxx"]={"GPIO", "CLK", "CRC", "DMA", "PWM", "WDG", "ADC", "UART", "SPI", "AFM", "IRQ", "I2C", "NVM", "RTC", "CAN"}
-#     uC.PERIPH["STM32F107RCxx"]={"GPIO", "CLK", "CRC", "DMA", "PWM", "WDG", "ADC", "UART", "SPI", "AFM", "IRQ", "I2C", "NVM", "RTC", "CAN", "ETH"}
-#     uC.PERIPH["STM32F107VBxx"]={"GPIO", "CLK", "CRC", "DMA", "PWM", "WDG", "ADC", "UART", "SPI", "AFM", "IRQ", "I2C", "NVM", "RTC", "CAN", "ETH"}
-#     uC.PERIPH["STM32F107VCxx"]={"GPIO", "CLK", "CRC", "DMA", "PWM", "WDG", "ADC", "UART", "SPI", "AFM", "IRQ", "I2C", "NVM", "RTC", "CAN", "ETH"}
+#     uC.PERIPH["STM32F105RBxx"]={"GPIO", "CLK", "CRC", "DMA", "PWM", "WDG", "ADC", "UART", "SPI", "AFM", "IRQ", "I2C", "NVM", "RTC", "CAN", "USBD"}
+#     uC.PERIPH["STM32F105RCxx"]={"GPIO", "CLK", "CRC", "DMA", "PWM", "WDG", "ADC", "UART", "SPI", "AFM", "IRQ", "I2C", "NVM", "RTC", "CAN", "USBD"}
+#     uC.PERIPH["STM32F105VBxx"]={"GPIO", "CLK", "CRC", "DMA", "PWM", "WDG", "ADC", "UART", "SPI", "AFM", "IRQ", "I2C", "NVM", "RTC", "CAN", "USBD"}
+#     uC.PERIPH["STM32F105VCxx"]={"GPIO", "CLK", "CRC", "DMA", "PWM", "WDG", "ADC", "UART", "SPI", "AFM", "IRQ", "I2C", "NVM", "RTC", "CAN", "USBD"}
+#     uC.PERIPH["STM32F107RCxx"]={"GPIO", "CLK", "CRC", "DMA", "PWM", "WDG", "ADC", "UART", "SPI", "AFM", "IRQ", "I2C", "NVM", "RTC", "CAN", "ETH", "USBD"}
+#     uC.PERIPH["STM32F107VBxx"]={"GPIO", "CLK", "CRC", "DMA", "PWM", "WDG", "ADC", "UART", "SPI", "AFM", "IRQ", "I2C", "NVM", "RTC", "CAN", "ETH", "USBD"}
+#     uC.PERIPH["STM32F107VCxx"]={"GPIO", "CLK", "CRC", "DMA", "PWM", "WDG", "ADC", "UART", "SPI", "AFM", "IRQ", "I2C", "NVM", "RTC", "CAN", "ETH", "USBD"}
 # end
 #
 # if uC.ARCH == "stm32f3" then
