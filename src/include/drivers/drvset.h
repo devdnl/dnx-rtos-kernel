@@ -69,7 +69,7 @@ extern "C" {
 #define _DRVSET_MAGIC 0x53565244UL
 
 /** drvset header version */
-#define _DRVSET_HEADER_VERSION 1
+#define _DRVSET_HEADER_VERSION 2
 
 /*==============================================================================
   Exported object types

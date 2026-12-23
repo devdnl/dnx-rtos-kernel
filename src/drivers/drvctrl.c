@@ -209,16 +209,19 @@ static int driver__get_module_no_and_mem(dev_t id, u16_t *modno, void **mem)
 
 //==============================================================================
 /**
- * @brief  Function checks whether module provides block devices.
+ * @brief  Function checks whether device is a block device.
  *
  * @param  modno        module number
+ * @param  id           device id
  *
- * @return true if block device module, otherwise false.
+ * @return true if block device, otherwise false.
  */
 //==============================================================================
-static inline bool driver__is_block(u16_t modno)
+static inline bool driver__is_block(u16_t modno, dev_t id)
 {
-        return module__entry(modno)->type == S_IFBLK;
+        const struct _module_entry *entry = module__entry(modno);
+
+        return (entry->type == S_IFBLK) && (_dev_t__extract_minor(id) >= entry->blk_minor);
 }
 
 //==============================================================================
@@ -993,7 +996,7 @@ int _driver_open(dev_t id, u32_t flags)
         if (!err) {
                 err = module__entry(modno)->IF.drv_open(drv->mem, vfs_filter_flags_for_device(flags));
 
-                if (!err && driver__is_block(modno)) {
+                if (!err && driver__is_block(modno, id)) {
                         blk__update_params(modno, drv);
                 }
         }
@@ -1125,14 +1128,14 @@ int _driver_ioctl(dev_t id, int request, void *arg)
 
         int err = driver__get(id, &modno, &drv);
         if (!err) {
-                if (driver__is_block(modno) && blk__ioctl(drv, request, arg, &err)) {
+                if (driver__is_block(modno, id) && blk__ioctl(drv, request, arg, &err)) {
                         return err;
                 }
 
                 err = module__entry(modno)->IF.drv_ioctl(drv->mem, request, arg);
 
                 /* block size and buffer requirements can be known after device initialization */
-                if (!err && driver__is_block(modno) && (request == IOCTL_STORAGE__INITIALIZE)) {
+                if (!err && driver__is_block(modno, id) && (request == IOCTL_STORAGE__INITIALIZE)) {
                         blk__update_params(modno, drv);
                 }
         }
@@ -1198,8 +1201,8 @@ int _driver_stat(dev_t id, struct vfs_dev_stat *stat)
 //==============================================================================
 /**
  * @brief Function returns type of device (character or block device). The type
- *        is a property of the module, so the device does not need to be
- *        initialized.
+ *        is a property of the module and minor number, so the device does not
+ *        need to be initialized.
  *
  * @param id            device id
  *
@@ -1211,11 +1214,7 @@ mode_t _driver_get_type(dev_t id)
 {
         u16_t modno = _dev_t__extract_modno(id);
 
-        if (modno < module__count()) {
-                return module__entry(modno)->type;
-        } else {
-                return S_IFCHR;
-        }
+        return ((modno < module__count()) && driver__is_block(modno, id)) ? S_IFBLK : S_IFCHR;
 }
 
 //==============================================================================

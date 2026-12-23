@@ -123,10 +123,29 @@ extern unsigned long _USB__get_core_clock(void);
 #define CFG_TUH_ENUMERATION_BUFSIZE 512
 #define CFG_TUH_DEVICE_MAX          1 /* without hubs */
 #define CFG_TUH_HUB                 0
-#define CFG_TUH_HID                 0
-#define CFG_TUH_CDC                 0
 #define CFG_TUH_MSC                 1
 #define CFG_TUH_MSC_MAXLUN          __USBH_MSC_DISKS__
+
+#ifdef __USBH_SERIAL_PORTS__
+#define CFG_TUH_CDC __USBH_SERIAL_PORTS__
+#else
+#define CFG_TUH_CDC 0
+#endif
+
+#if CFG_TUH_CDC > 0
+#define CFG_TUH_CDC_RX_BUFSIZE __USBH_SERIAL_RX_BUF_SIZE__
+#define CFG_TUH_CDC_TX_BUFSIZE __USBH_SERIAL_TX_BUF_SIZE__
+#define CFG_TUH_CDC_FTDI       1
+#define CFG_TUH_CDC_CP210X     1
+#define CFG_TUH_CDC_CH34X      1
+#define CFG_TUH_CDC_PL2303     1
+#endif
+
+#ifdef __USBH_HID_INTERFACES__
+#define CFG_TUH_HID __USBH_HID_INTERFACES__
+#else
+#define CFG_TUH_HID 0
+#endif
 #else
 #define CFG_TUH_ENABLED 0
 #endif

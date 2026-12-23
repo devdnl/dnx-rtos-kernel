@@ -56,7 +56,7 @@
   Local macros
 ==============================================================================*/
 #define IMPORT_MODULE(name, type) _IMPORT_MODULE_INTERFACE(name);
-#define MODULE_ENTRY(name, type)  _MODULE_INTERFACE(name, type),
+#define MODULE_ENTRY(name, type)  _MODULE_INTERFACE(name, type, 0),
 #define IMPORT_HANDLER(irq, name) extern void name(void) __attribute__((weak));
 #define HANDLER_ENTRY(irq, name)  [irq] = name,
 

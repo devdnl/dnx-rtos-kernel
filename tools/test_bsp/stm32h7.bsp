@@ -1288,7 +1288,9 @@
 	};
 	["config/arch/stm32h7/usbh_flags.h"]={
 		["__USBH_HIGH_SPEED__"]="_YES_";
+		["__USBH_HID_INTERFACES__"]="3";
 		["__USBH_MSC_DISKS__"]="4";
+		["__USBH_SERIAL_PORTS__"]="2";
 	};
 	["config/custom_linker_script.h"]={
 		["__ARCH__"]="stm32f1";

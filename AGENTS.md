@@ -357,7 +357,8 @@ both the C preprocessor and make**:
   - Drivers are character devices (`S_IFCHR`) by default. A driver of a
     medium that can hold a file system (random read and overwrite in place)
     is a block device: it defines `_<NAME>_BLOCK_DEVICE` in `<name>_ioctl.h`
-    (read by `src/drivers/adddriver.sh`) and reports `st_blksize` in
+    (read by `src/drivers/adddriver.sh`; optional value: the first minor number
+    of block device, lower ones are character devices, e.g. `usbh`) and reports `st_blksize` in
     `API_MOD_STAT` (stacked drivers such as `part` and `loop` report 1, the
     underlying device handles alignment). File systems get the type with
     `fs_dev_type(dev)`.

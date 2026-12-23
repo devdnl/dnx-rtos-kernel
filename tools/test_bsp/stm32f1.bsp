@@ -633,7 +633,9 @@
 		["__USBD_MSC_LUNS__"]="1";
 	};
 	["config/arch/stm32f1/usbh_flags.h"]={
+		["__USBH_HID_INTERFACES__"]="3";
 		["__USBH_MSC_DISKS__"]="2";
+		["__USBH_SERIAL_PORTS__"]="2";
 	};
 	["config/arch/stm32f1/wdg_flags.h"]={
 		["__WDG_CLK_DIVIDER__"]="256";

@@ -5,10 +5,10 @@ ifeq ($(__ENABLE_USBH__), _YES_)
    # USB stack: src/usb/Makefile
    ifneq ($(filter $(TARGET), stm32f1 stm32f4 stm32f7 stm32h7),)
       CSRC_ARCH   += drivers/usbh/stm32fx/usbh_lld_otg.c
-      CSRC_NOARCH += drivers/usbh/usbh.c
+      CSRC_NOARCH += drivers/usbh/usbh.c drivers/usbh/usbh_hid.c
    else ifneq ($(filter $(TARGET), rpcm0 posix),)
       CSRC_ARCH   += drivers/usbh/$(TARGET)/usbh_lld.c
-      CSRC_NOARCH += drivers/usbh/usbh.c
+      CSRC_NOARCH += drivers/usbh/usbh.c drivers/usbh/usbh_hid.c
    else
       UNSUPPORTED_MODULES += USBH
    endif

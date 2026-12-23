@@ -339,7 +339,9 @@
 		["__UART_UART1_IRQ_PRIORITY__"]="__CPU_DEFAULT_IRQ_PRIORITY__";
 	};
 	["config/arch/rpcm0/usbh_flags.h"]={
+		["__USBH_HID_INTERFACES__"]="3";
 		["__USBH_MSC_DISKS__"]="2";
+		["__USBH_SERIAL_PORTS__"]="2";
 	};
 	["config/filesystems/eefs_flags.h"]={
 		["__EEFS_CACHE_SIZE__"]="8";

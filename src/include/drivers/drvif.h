@@ -41,9 +41,11 @@ extern "C" {
 /* module entry and interface import, API_MOD_* macros are defined in drivers/driver.h */
 #define _MODULE_NAME(module_name) #module_name
 
-#define _MODULE_INTERFACE(_modname, _type)                    \
+/* minor numbers from _blk_minor are block devices (only when _type is S_IFBLK) */
+#define _MODULE_INTERFACE(_modname, _type, _blk_minor)        \
         {                                                     \
                 .name = #_modname, .type = _type,             \
+                .blk_minor = _blk_minor,                      \
                 .IF = {.drv_init = _##_modname##_init,        \
                         .drv_release = _##_modname##_release, \
                         .drv_open = _##_modname##_open,       \
@@ -86,7 +88,8 @@ struct _module_if {
 /** module entry (module registration table) */
 struct _module_entry {
         const char *name;
-        const mode_t type; /* S_IFCHR or S_IFBLK */
+        const mode_t type;    /* S_IFCHR or S_IFBLK */
+        const u32_t blk_minor; /* S_IFBLK: the first minor number of block device, lower ones are character devices */
         const struct _module_if IF;
 };
 

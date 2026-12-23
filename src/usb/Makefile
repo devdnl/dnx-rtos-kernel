@@ -56,6 +56,8 @@ endif
 ifneq ($(USB_HOST),)
    CSRC_NOARCH += usb/tinyusb/host/usbh.c
    CSRC_NOARCH += usb/tinyusb/host/hub.c
+   CSRC_NOARCH += usb/tinyusb/class/cdc/cdc_host.c
+   CSRC_NOARCH += usb/tinyusb/class/hid/hid_host.c
    CSRC_NOARCH += usb/tinyusb/class/msc/msc_host.c
 
    ifneq ($(USB_STM32),)

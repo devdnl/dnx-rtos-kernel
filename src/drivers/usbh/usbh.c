@@ -3,7 +3,8 @@
 
 @author  Daniel Zorychta
 
-@brief   USB host driver (TinyUSB stack): port and disks (mass storage).
+@brief   USB host driver (TinyUSB stack): port, disks (mass storage), serial
+         ports, keyboards, mice and gamepads.
 
 @note    Copyright (C) 2026 Daniel Zorychta <daniel.zorychta@gmail.com>
 
@@ -29,13 +30,18 @@
 #include "drivers/driver.h"
 #include "usbh_ioctl.h"
 #include "usbh_lld.h"
+#include "usbh_hid.h"
 #include "tusb.h"
 #include "host/hcd.h"
+#include "host/usbh_pvt.h"
 
 /*==============================================================================
   Local macros
 ==============================================================================*/
-#define DISKS (__USBH_MSC_DISKS__)
+#define DISKS        (__USBH_MSC_DISKS__)
+#define SERIAL_PORTS (CFG_TUH_CDC)
+#define HID_ITFS     (CFG_TUH_HID)
+#define GAMEPADS     (min(HID_ITFS, USBH_GAMEPAD_MAX))
 
 #define MUTEX_TIMEOUT      _WAIT_FOREVER_MS
 #define THREAD_STOP_MS     10000
@@ -59,12 +65,33 @@
 #define SENSE_SIZE         18
 #define CAPACITY_SIZE      8
 #define CDB_SIZE           16
+#define SERIAL_CHUNK       1024 /* bytes copied under mutex */
+#define WAIT_GUARD_MS      100
+#define CONTROL_TIMEOUT_MS 5000 /* configuration of serial port */
+#define CONTROL_RETRY_MS   10
+#define CONTROL_TRIES      5
+#define TEXT_FIFO_SIZE     128 /* power of 2, multiple of event size */
+#define MOUSE_FIFO_SIZE    8   /* power of 2 */
+#define PAD_FIFO_SIZE      8   /* power of 2 */
+#define XBOX_SUBCLASS      0x5D /* Xbox 360 interface of vendor class */
+#define XBOX_PROTOCOL      0x01 /* gamepad */
+#define XBOX_BUF_SIZE      64
+#define KEY_CAPS_LOCK      0x39
+#define KEY_SCROLL_LOCK    0x47
+#define KEY_NUM_LOCK       0x53
+#define KEY_MODIFIERS      0xE0
+#define LEDS_UNKNOWN       0xFF
 
 /* additional sense codes */
 #define ASC_BECOMING_READY 0x04
 #define ASC_MEDIUM_CHANGED 0x28
 
 _Static_assert((DISKS > 0) && (DISKS <= USBH_MSC_MAX), "USBH: incorrect number of disks");
+_Static_assert(SERIAL_PORTS <= USBH_SERIAL_MAX, "USBH: incorrect number of serial ports");
+#if SERIAL_PORTS > 0
+_Static_assert(CFG_TUH_CDC_RX_BUFSIZE >= TUH_EPSIZE_BULK_MAX, "USBH: too small receive buffer of serial port");
+#endif
+_Static_assert((TEXT_FIFO_SIZE % sizeof(USBH_keyboard_event_t)) == 0, "USBH: incorrect size of buffer");
 
 /*==============================================================================
   Local object types
@@ -83,6 +110,74 @@ typedef struct {
         u32_t identity;   /* identity of device */
         u16_t files;      /* open files */
 } disk_t;
+
+/* serial port, adapter is configured by USB thread */
+typedef struct {
+        USBH_serial_config_t cfg;
+        ksem_t *rx;                  /* data received, port disconnected */
+        ksem_t *tx;                  /* data sent, port disconnected */
+        ksem_t *configured;          /* configuration finished */
+        kmtx_t *cfg_mtx;             /* one configuration at a time */
+        volatile bool set_coding;    /* requests of configuration */
+        volatile bool set_lines;
+        u8_t tries;
+        int err;                     /* result of configuration */
+} serial_t;
+
+/* HID interface, used by USB thread */
+typedef struct {
+        _USBH_HID_layout_t layout;
+        u8_t keys[_USBH_HID_KEYS_SIZE]; /* pressed keys */
+        u8_t buttons;
+        u8_t leds;      /* state of LEDs sent to the keyboard */
+        u8_t report[2]; /* report of LEDs */
+        u8_t addr;      /* address of device, 0: not used */
+        u8_t pad;       /* number of gamepad from 1, 0: not a gamepad */
+} hid_itf_t;
+
+/* keyboard: all interfaces with keys */
+typedef struct {
+        USBH_keyboard_config_t cfg;
+        ksem_t *rx;
+        u16_t files;
+        u8_t modifiers;
+        u8_t locks;
+        u8_t repeat; /* repeated key, 0: none */
+        clock_t trepeat;
+        u32_t repeat_time;
+        u8_t fifo[TEXT_FIFO_SIZE]; /* characters or events */
+        u32_t head;
+        u32_t tail;
+} keyboard_t;
+
+/* mouse: all interfaces with movement */
+typedef struct {
+        ksem_t *rx;
+        u16_t files;
+        u8_t buttons;
+        USBH_mouse_event_t fifo[MOUSE_FIFO_SIZE];
+        u32_t head;
+        u32_t tail;
+} mouse_t;
+
+typedef struct {
+        ksem_t *rx;
+        u16_t files;
+        USBH_gamepad_state_t state; /* current state */
+        USBH_gamepad_state_t fifo[PAD_FIFO_SIZE];
+        u32_t head;
+        u32_t tail;
+} gamepad_t;
+
+/* gamepad with Xbox 360 protocol, used by USB thread */
+typedef struct {
+        u8_t addr; /* address of device, 0: not used */
+        u8_t itf;  /* number of interface */
+        u8_t ep_in;
+        u8_t ep_out;
+        u16_t size; /* size of packet */
+        u8_t pad;   /* number of gamepad from 1, 0: not connected */
+} xbox_t;
 
 /* USB host, common for all minor numbers */
 typedef struct {
@@ -120,6 +215,23 @@ typedef struct {
         } cmd;
 
         disk_t disk[DISKS];
+
+        u8_t hid_found;    /* HID interfaces of connected device, also not supported by configuration */
+        u8_t serial_found; /* CDC-ACM ports of connected device */
+
+        volatile bool control_active; /* control request of serial port or keyboard is executed */
+
+#if SERIAL_PORTS > 0
+        serial_t serial[SERIAL_PORTS];
+#endif
+
+#if HID_ITFS > 0
+        hid_itf_t hid[HID_ITFS];
+        keyboard_t keyboard;
+        mouse_t mouse;
+        gamepad_t gamepad[GAMEPADS];
+        xbox_t xbox;
+#endif
 } usb_t;
 
 /* device of driver */
@@ -147,6 +259,7 @@ static void restart_port(void);
 static void command_finish(u32_t number, int err, bool passed);
 static bool command_complete(uint8_t addr, const tuh_msc_complete_data_t *data);
 static void reset_complete(uint8_t addr, bool success, uintptr_t arg);
+static int command_wait_done(u32_t timeout);
 static int command_wait(u32_t timeout);
 static int scsi_transfer(u8_t lun, const u8_t *cdb, size_t cdb_len, bool in, void *buf, u32_t len, u32_t timeout,
         bool *passed);
@@ -157,6 +270,66 @@ static int disk_prepare(u8_t lun);
 static int disk_transfer(u8_t lun, bool write, u8_t *buf, size_t count, u64_t pos, size_t *done);
 static bool is_disk(const usbdev_t *hdl);
 static u8_t disk_number(const usbdev_t *hdl);
+static bool is_serial(const usbdev_t *hdl);
+static bool is_keyboard(const usbdev_t *hdl);
+static bool is_mouse(const usbdev_t *hdl);
+static bool is_gamepad(const usbdev_t *hdl);
+static u32_t service(void);
+static bool count_init(void);
+static uint16_t count_open(uint8_t rhport, uint8_t dev_addr, const tusb_desc_interface_t *desc, uint16_t max_len);
+static void count_close(uint8_t dev_addr);
+#if SERIAL_PORTS > 0
+static void wake_up(void);
+static void wake_up_call(void *arg);
+#endif
+
+#if SERIAL_PORTS > 0
+static int serial_create(void);
+static void serial_destroy(void);
+static int serial_configure(u8_t port, const USBH_serial_config_t *cfg);
+static int serial_configure_str(u8_t port, const char *str);
+static bool serial_is_connected(u8_t port);
+static bool serial_service(void);
+static void serial_configured(tuh_xfer_t *xfer);
+static int serial_write(u8_t port, const u8_t *src, size_t count, size_t *wrcnt, enum vfs_wr_mode mode);
+static int serial_read(u8_t port, u8_t *dst, size_t count, size_t *rdcnt, enum vfs_rd_mode mode);
+static int serial_flush(u8_t port);
+#endif
+
+#if HID_ITFS > 0
+static int hid_create(void);
+static void hid_destroy(void);
+static int keyboard_configure(const USBH_keyboard_config_t *cfg);
+static int keyboard_configure_str(const char *str);
+static void keyboard_open(void);
+static void keyboard_close(void);
+static bool keyboard_leds(void);
+static u32_t keyboard_repeat(void);
+static void keyboard_update(hid_itf_t *itf, const u8_t *keys);
+static void keyboard_key(u8_t key, bool pressed);
+static void keyboard_put(const void *data, size_t size);
+static void keyboard_text(u8_t key);
+static int keyboard_read(u8_t *dst, size_t count, size_t *rdcnt, enum vfs_rd_mode mode);
+static void mouse_open(void);
+static void mouse_close(void);
+static void mouse_update(hid_itf_t *itf, const _USBH_HID_state_t *state);
+static int mouse_read(u8_t *dst, size_t count, size_t *rdcnt, enum vfs_rd_mode mode);
+static i16_t add_limited(i16_t a, i16_t b);
+static void gamepad_open(gamepad_t *pad);
+static void gamepad_close(gamepad_t *pad);
+static u8_t gamepad_connect(void);
+static void gamepad_update(gamepad_t *pad, const USBH_gamepad_state_t *state);
+static int gamepad_read(gamepad_t *pad, u8_t *dst, size_t count, size_t *rdcnt, enum vfs_rd_mode mode);
+static bool xbox_init(void);
+static bool xbox_deinit(void);
+static uint16_t xbox_open(uint8_t rhport, uint8_t dev_addr, const tusb_desc_interface_t *desc, uint16_t max_len);
+static bool xbox_set_config(uint8_t dev_addr, uint8_t itf_num);
+static void xbox_start(tuh_xfer_t *xfer);
+static void xbox_receive(void);
+static bool xbox_xfer(uint8_t dev_addr, uint8_t ep_addr, xfer_result_t result, uint32_t len);
+static void xbox_close(uint8_t dev_addr);
+#endif
+
 static void put_be32(u8_t *buf, u32_t val);
 static u32_t get_be32(const u8_t *buf);
 
@@ -170,6 +343,36 @@ static const _thread_attr_t THREAD_ATTR = {
         .priority = _PRIORITY_NORMAL,
         .detached = true,
 };
+
+/* class drivers added to TinyUSB, called before its own drivers */
+static const usbh_class_driver_t CLASS_DRIVER[] = {
+        /* the first one only counts interfaces, it is never used by an interface */
+        {
+                .name = "COUNT",
+                .init = count_init,
+                .open = count_open,
+                .close = count_close,
+        },
+#if HID_ITFS > 0
+        {
+                .name = "XBOX",
+                .init = xbox_init,
+                .deinit = xbox_deinit,
+                .open = xbox_open,
+                .set_config = xbox_set_config,
+                .xfer_cb = xbox_xfer,
+                .close = xbox_close,
+        },
+#endif
+};
+
+#if HID_ITFS > 0
+/* transfer buffers of Xbox 360 gamepad */
+CFG_TUH_MEM_SECTION static struct {
+        TUH_EPBUF_DEF(in, XBOX_BUF_SIZE);
+        TUH_EPBUF_DEF(out, XBOX_BUF_SIZE);
+} xbox_buf;
+#endif
 
 /* callbacks of USB stack have no context, one USB host exists in the system */
 static usb_t *usb;
@@ -197,7 +400,9 @@ API_MOD_INIT(USBH, void **device_handle, u8_t major, u8_t minor, const char *con
 {
         usbdev_t dev = {.major = major, .minor = minor};
 
-        if ((major != 0) || ((minor != USBH_MINOR__HOST) && !is_disk(&dev))) {
+        if ((major != 0) ||
+                ((minor != USBH_MINOR__HOST) && !is_disk(&dev) && !is_serial(&dev) && !is_keyboard(&dev) &&
+                        !is_mouse(&dev) && !is_gamepad(&dev))) {
                 return ENODEV;
         }
 
@@ -207,8 +412,8 @@ API_MOD_INIT(USBH, void **device_handle, u8_t major, u8_t minor, const char *con
                         return ENODEV;
                 }
 
-                if (config) {
-                        dev_dbg2(major, minor, "only device 0 can be configured");
+                if (config && !is_serial(&dev) && !is_keyboard(&dev)) {
+                        dev_dbg2(major, minor, "device has no configuration");
                         return EINVAL;
                 }
         }
@@ -232,7 +437,20 @@ API_MOD_INIT(USBH, void **device_handle, u8_t major, u8_t minor, const char *con
                 }
 
         } else {
-                err = sys_mutex_lock(usb->mtx, MUTEX_TIMEOUT);
+#if SERIAL_PORTS > 0
+                if (is_serial(&dev) && config) {
+                        err = serial_configure_str(minor - USBH_MINOR__SERIAL(0), config);
+                }
+#endif
+#if HID_ITFS > 0
+                if (is_keyboard(&dev) && config) {
+                        err = keyboard_configure_str(config);
+                }
+#endif
+
+                if (!err) {
+                        err = sys_mutex_lock(usb->mtx, MUTEX_TIMEOUT);
+                }
                 if (!err) {
                         usb->users++;
                         sys_mutex_unlock(usb->mtx);
@@ -270,7 +488,7 @@ API_MOD_RELEASE(USBH, void *device_handle)
 
         } else if (usb->users > 0) {
                 sys_mutex_unlock(usb->mtx);
-                return EBUSY; /* release disks first */
+                return EBUSY; /* release other devices first */
 
         } else {
                 stop();
@@ -298,6 +516,16 @@ API_MOD_OPEN(USBH, void *device_handle, u32_t flags)
         UNUSED_ARG1(flags);
 
         usbdev_t *hdl = device_handle;
+
+#if HID_ITFS > 0
+        if (is_keyboard(hdl)) {
+                keyboard_open();
+        } else if (is_mouse(hdl)) {
+                mouse_open();
+        } else if (is_gamepad(hdl)) {
+                gamepad_open(&usb->gamepad[hdl->minor - USBH_MINOR__GAMEPAD(0)]);
+        }
+#endif
 
         if (!is_disk(hdl)) {
                 return ESUCC;
@@ -328,6 +556,16 @@ API_MOD_CLOSE(USBH, void *device_handle, bool force)
         UNUSED_ARG1(force);
 
         usbdev_t *hdl = device_handle;
+
+#if HID_ITFS > 0
+        if (is_keyboard(hdl)) {
+                keyboard_close();
+        } else if (is_mouse(hdl)) {
+                mouse_close();
+        } else if (is_gamepad(hdl)) {
+                gamepad_close(&usb->gamepad[hdl->minor - USBH_MINOR__GAMEPAD(0)]);
+        }
+#endif
 
         if (!is_disk(hdl)) {
                 return ESUCC;
@@ -374,6 +612,12 @@ API_MOD_WRITE(USBH, void *device_handle, const u8_t *src, size_t count, fpos_t *
 
         *wrcnt = 0;
 
+#if SERIAL_PORTS > 0
+        if (is_serial(hdl)) {
+                return serial_write(hdl->minor - USBH_MINOR__SERIAL(0), src, count, wrcnt, mode);
+        }
+#endif
+
         if (!is_disk(hdl)) {
                 return ENOTSUP;
         }
@@ -402,6 +646,22 @@ API_MOD_READ(USBH, void *device_handle, u8_t *dst, size_t count, fpos_t *fpos, s
         usbdev_t *hdl = device_handle;
 
         *rdcnt = 0;
+
+#if SERIAL_PORTS > 0
+        if (is_serial(hdl)) {
+                return serial_read(hdl->minor - USBH_MINOR__SERIAL(0), dst, count, rdcnt, mode);
+        }
+#endif
+
+#if HID_ITFS > 0
+        if (is_keyboard(hdl)) {
+                return keyboard_read(dst, count, rdcnt, mode);
+        } else if (is_mouse(hdl)) {
+                return mouse_read(dst, count, rdcnt, mode);
+        } else if (is_gamepad(hdl)) {
+                return gamepad_read(&usb->gamepad[hdl->minor - USBH_MINOR__GAMEPAD(0)], dst, count, rdcnt, mode);
+        }
+#endif
 
         if (!is_disk(hdl)) {
                 return ENOTSUP;
@@ -433,13 +693,62 @@ API_MOD_IOCTL(USBH, void *device_handle, int request, void *arg)
 
         switch (request) {
         case IOCTL_USBH__CONFIGURE:
-        case IOCTL_USBH__CONFIGURE_STR:
-                if (is_disk(hdl)) {
-                        return EPERM; /* device 0 */
-                }
-
-                err = (request == IOCTL_USBH__CONFIGURE) ? configure(arg) : configure_str(arg);
+                err = (hdl->minor == USBH_MINOR__HOST) ? configure(arg) : EPERM;
                 break;
+
+        case IOCTL_USBH__CONFIGURE_STR:
+                if (hdl->minor == USBH_MINOR__HOST) {
+                        err = configure_str(arg);
+#if SERIAL_PORTS > 0
+                } else if (is_serial(hdl)) {
+                        err = serial_configure_str(hdl->minor - USBH_MINOR__SERIAL(0), arg);
+#endif
+#if HID_ITFS > 0
+                } else if (is_keyboard(hdl)) {
+                        err = keyboard_configure_str(arg);
+#endif
+                } else {
+                        err = EPERM;
+                }
+                break;
+
+#if SERIAL_PORTS > 0
+        case IOCTL_USBH__SET_SERIAL_CONFIG:
+                err = is_serial(hdl) ? serial_configure(hdl->minor - USBH_MINOR__SERIAL(0), arg) : EBADRQC;
+                break;
+
+        case IOCTL_USBH__GET_SERIAL_CONFIG:
+                if (is_serial(hdl)) {
+                        *cast(USBH_serial_config_t *, arg) = usb->serial[hdl->minor - USBH_MINOR__SERIAL(0)].cfg;
+                } else {
+                        err = EBADRQC;
+                }
+                break;
+#endif
+
+#if HID_ITFS > 0
+        case IOCTL_USBH__SET_KEYBOARD_CONFIG:
+                err = is_keyboard(hdl) ? keyboard_configure(arg) : EBADRQC;
+                break;
+
+        case IOCTL_USBH__GET_KEYBOARD_CONFIG:
+                if (is_keyboard(hdl)) {
+                        *cast(USBH_keyboard_config_t *, arg) = usb->keyboard.cfg;
+                } else {
+                        err = EBADRQC;
+                }
+                break;
+
+        case IOCTL_USBH__GET_GAMEPAD_STATE:
+                if (is_gamepad(hdl)) {
+                        sys_critical_section_begin();
+                        *cast(USBH_gamepad_state_t *, arg) = usb->gamepad[hdl->minor - USBH_MINOR__GAMEPAD(0)].state;
+                        sys_critical_section_end();
+                } else {
+                        err = EBADRQC;
+                }
+                break;
+#endif
 
         case IOCTL_USBH__GET_STATUS: {
                 USBH_status_t *status = arg;
@@ -497,9 +806,10 @@ API_MOD_IOCTL(USBH, void *device_handle, int request, void *arg)
 
 //==============================================================================
 /**
- * @brief  Flush device: each write is finished by the disk, there is nothing to
- *         wait for. SYNCHRONIZE CACHE is not sent: write cache of pendrives is
- *         not reported and some of them stop working after unknown command.
+ * @brief  Flush device. Serial port: wait until data is sent. Disks: each write
+ *         is finished by the disk, there is nothing to wait for. SYNCHRONIZE
+ *         CACHE is not sent: write cache of pendrives is not reported and some
+ *         of them stop working after unknown command.
  *
  * @param  device_handle device allocated memory
  *
@@ -509,6 +819,14 @@ API_MOD_IOCTL(USBH, void *device_handle, int request, void *arg)
 API_MOD_FLUSH(USBH, void *device_handle)
 {
         UNUSED_ARG1(device_handle);
+
+#if SERIAL_PORTS > 0
+        usbdev_t *hdl = device_handle;
+
+        if (is_serial(hdl)) {
+                return serial_flush(hdl->minor - USBH_MINOR__SERIAL(0));
+        }
+#endif
 
         return ESUCC;
 }
@@ -575,6 +893,18 @@ static int host_create(void)
                 err = sys_semaphore_create(1, 0, &usb->cmd.done);
         }
 
+#if SERIAL_PORTS > 0
+        if (!err) {
+                err = serial_create();
+        }
+#endif
+
+#if HID_ITFS > 0
+        if (!err) {
+                err = hid_create();
+        }
+#endif
+
         if (err) {
                 host_destroy();
         }
@@ -589,6 +919,14 @@ static int host_create(void)
 //==============================================================================
 static void host_destroy(void)
 {
+#if HID_ITFS > 0
+        hid_destroy();
+#endif
+
+#if SERIAL_PORTS > 0
+        serial_destroy();
+#endif
+
         if (usb->cmd.done) {
                 sys_semaphore_destroy(usb->cmd.done);
         }
@@ -789,6 +1127,8 @@ static void port_stop(void)
                 _USBH_LLD__release();
         }
 
+        usb->control_active = false;
+
         sys_mutex_unlock(usb->stack_mtx);
 
         /* buffer is not used by the peripheral from now */
@@ -814,8 +1154,10 @@ static int usb_thread(void *arg)
         clock_t tdetect = 0;
 
         while (usb->run) {
+                const u32_t poll = service();
+
                 if (usb->active) {
-                        tuh_task_ext(THREAD_POLL_MS, false);
+                        tuh_task_ext(poll, false);
                 } else {
                         sys_sleep_ms(POLL_MS); /* the port was not started again */
                 }
@@ -915,6 +1257,28 @@ void tuh_mount_cb(uint8_t daddr)
 
         tuh_vid_pid_get(daddr, &status->vid, &status->pid);
         status->disks = tuh_msc_get_maxlun(daddr); /* 0: other class */
+        status->serial_ports = 0;
+        status->keyboard = false;
+        status->mouse = false;
+        status->gamepads = 0;
+
+#if SERIAL_PORTS > 0
+        for (u8_t i = 0; i < SERIAL_PORTS; i++) {
+                status->serial_ports += tuh_cdc_mounted(i) ? 1 : 0;
+        }
+#endif
+
+#if HID_ITFS > 0
+        for (size_t i = 0; i < HID_ITFS; i++) {
+                status->keyboard |= (usb->hid[i].addr != 0) && usb->hid[i].layout.keyboard;
+                status->mouse |= (usb->hid[i].addr != 0) && usb->hid[i].layout.mouse;
+        }
+
+        for (size_t i = 0; i < GAMEPADS; i++) {
+                status->gamepads += usb->gamepad[i].state.connected ? 1 : 0;
+        }
+#endif
+
         status->manufacturer[0] = '\0';
         status->product[0] = '\0';
         status->serial[0] = '\0';
@@ -935,6 +1299,7 @@ void tuh_umount_cb(uint8_t daddr)
 
         usb->ready = false;
         usb->removed = true;
+        usb->control_active = false;
 }
 
 //==============================================================================
@@ -979,12 +1344,23 @@ static void get_next_string(void)
         status->connections++;
         usb->ready = true;
 
-        printk("USBH: %s %s (%04X:%04X), %s speed, disks: %u", status->manufacturer, status->product, status->vid,
-                status->pid,
+        printk("USBH: %s %s (%04X:%04X), %s speed", status->manufacturer, status->product, status->vid, status->pid,
                 (status->speed == USBH_SPEED__HIGH)           ? "high"
                         : (status->speed == USBH_SPEED__FULL) ? "full"
-                                                              : "low",
-                cast(uint, status->disks));
+                                                              : "low");
+        printk("USBH: disks: %u, serial ports: %u%s%s%s", cast(uint, status->disks), cast(uint, status->serial_ports),
+                status->keyboard ? ", keyboard" : "", status->mouse ? ", mouse" : "",
+                (status->gamepads > 0) ? ", gamepad" : "");
+
+        if (usb->hid_found > HID_ITFS) {
+                printk("USBH: %u HID interfaces, configured: %u (__USBH_HID_INTERFACES__)", cast(uint, usb->hid_found),
+                        cast(uint, HID_ITFS));
+        }
+
+        if (usb->serial_found > SERIAL_PORTS) {
+                printk("USBH: %u serial ports, configured: %u (__USBH_SERIAL_PORTS__)", cast(uint, usb->serial_found),
+                        cast(uint, SERIAL_PORTS));
+        }
 }
 
 //==============================================================================
@@ -1102,6 +1478,29 @@ static void command_finish(u32_t number, int err, bool passed)
 
 //==============================================================================
 /**
+ * @brief  Function waits until the command is finished. Kill of the process does
+ *         not stop the waiting: the buffer is in use and the disk works
+ *         correctly, so the port must not be restarted.
+ *
+ * @param  timeout      time limit [ms]
+ *
+ * @return One of errno value (errno.h).
+ */
+//==============================================================================
+static int command_wait_done(u32_t timeout)
+{
+        clock_t tref = sys_get_uptime_ms();
+        int err;
+
+        do {
+                err = sys_semaphore_wait(usb->cmd.done, timeout);
+        } while ((err == ECANCELED) && ((timeout == _WAIT_FOREVER_MS) || !sys_is_time_expired(tref, timeout)));
+
+        return err;
+}
+
+//==============================================================================
+/**
  * @brief  Function waits for the end of command. Command without response is
  *         finished by restart of the port, because the buffer is in use until
  *         then.
@@ -1113,14 +1512,14 @@ static void command_finish(u32_t number, int err, bool passed)
 //==============================================================================
 static int command_wait(u32_t timeout)
 {
-        if (sys_semaphore_wait(usb->cmd.done, timeout) == ESUCC) {
+        if (command_wait_done(timeout) == ESUCC) {
                 return usb->cmd.err;
         }
 
         restart_port();
 
         /* finished by the restart (or by configuration, or a moment ago) */
-        sys_semaphore_wait(usb->cmd.done, _WAIT_FOREVER_MS);
+        command_wait_done(_WAIT_FOREVER_MS);
 
         return ETIME;
 }
@@ -1600,6 +1999,1664 @@ static u32_t get_be32(const u8_t *buf)
 {
         return (cast(u32_t, buf[0]) << 24) | (cast(u32_t, buf[1]) << 16) | (cast(u32_t, buf[2]) << 8) | buf[3];
 }
+
+//==============================================================================
+/**
+ * @brief  Function checks if device is a serial port.
+ *
+ * @param  hdl          device
+ *
+ * @return If device is a serial port then true is returned.
+ */
+//==============================================================================
+static bool is_serial(const usbdev_t *hdl)
+{
+        return (hdl->minor >= USBH_MINOR__SERIAL(0)) && (hdl->minor < USBH_MINOR__SERIAL(SERIAL_PORTS));
+}
+
+//==============================================================================
+/**
+ * @brief  Function checks if device is the keyboard.
+ *
+ * @param  hdl          device
+ *
+ * @return If device is the keyboard then true is returned.
+ */
+//==============================================================================
+static bool is_keyboard(const usbdev_t *hdl)
+{
+        return (HID_ITFS > 0) && (hdl->minor == USBH_MINOR__KEYBOARD);
+}
+
+//==============================================================================
+/**
+ * @brief  Function checks if device is the mouse.
+ *
+ * @param  hdl          device
+ *
+ * @return If device is the mouse then true is returned.
+ */
+//==============================================================================
+static bool is_mouse(const usbdev_t *hdl)
+{
+        return (HID_ITFS > 0) && (hdl->minor == USBH_MINOR__MOUSE);
+}
+
+//==============================================================================
+/**
+ * @brief  Function checks if device is a gamepad.
+ *
+ * @param  hdl          device
+ *
+ * @return If device is a gamepad then true is returned.
+ */
+//==============================================================================
+static bool is_gamepad(const usbdev_t *hdl)
+{
+        return (hdl->minor >= USBH_MINOR__GAMEPAD(0)) && (hdl->minor < USBH_MINOR__GAMEPAD(GAMEPADS));
+}
+
+/*==============================================================================
+  Class drivers added to TinyUSB
+==============================================================================*/
+
+//==============================================================================
+/**
+ * @brief  Function returns additional class drivers of TinyUSB.
+ *
+ * @param  driver_count number of drivers
+ *
+ * @return Drivers.
+ */
+//==============================================================================
+usbh_class_driver_t const *usbh_app_driver_get_cb(uint8_t *driver_count)
+{
+        *driver_count = ARRAY_SIZE(CLASS_DRIVER);
+        return CLASS_DRIVER;
+}
+
+//==============================================================================
+/**
+ * @brief  Function clears number of interfaces.
+ *
+ * @return Always true.
+ */
+//==============================================================================
+static bool count_init(void)
+{
+        count_close(0);
+        return true;
+}
+
+//==============================================================================
+/**
+ * @brief  Function counts interfaces of connected device (USB thread). TinyUSB
+ *         skips interfaces above limits of the configuration without information.
+ *
+ * @param  rhport       port
+ * @param  dev_addr     address of device
+ * @param  desc         interface descriptor
+ * @param  max_len      size of remaining descriptors
+ *
+ * @return Always 0: the interface is used by other driver.
+ */
+//==============================================================================
+static uint16_t count_open(uint8_t rhport, uint8_t dev_addr, const tusb_desc_interface_t *desc, uint16_t max_len)
+{
+        UNUSED_ARG3(rhport, dev_addr, max_len);
+
+        if (desc->bInterfaceClass == TUSB_CLASS_HID) {
+                usb->hid_found++;
+
+        } else if ((desc->bInterfaceClass == TUSB_CLASS_CDC) &&
+                (desc->bInterfaceSubClass == CDC_COMM_SUBCLASS_ABSTRACT_CONTROL_MODEL)) {
+                usb->serial_found++;
+        }
+
+        return 0;
+}
+
+//==============================================================================
+/**
+ * @brief  Device is disconnected.
+ *
+ * @param  dev_addr     address of device
+ */
+//==============================================================================
+static void count_close(uint8_t dev_addr)
+{
+        UNUSED_ARG1(dev_addr);
+
+        usb->hid_found = 0;
+        usb->serial_found = 0;
+}
+
+/*==============================================================================
+  Requests executed by USB thread
+==============================================================================*/
+
+//==============================================================================
+/**
+ * @brief  Function sends control requests of serial ports and keyboards (one at a
+ *         time, other threads only set request flags) and repeats pressed key.
+ *
+ * @return Time to the next call [ms].
+ */
+//==============================================================================
+static u32_t service(void)
+{
+        u32_t next = THREAD_POLL_MS;
+
+        if (!usb->active || !usb->ready) {
+                return next;
+        }
+
+        if (!usb->control_active) {
+                bool retry = false;
+#if SERIAL_PORTS > 0
+                retry = serial_service();
+#endif
+#if HID_ITFS > 0
+                if (!retry && !usb->control_active) {
+                        retry = keyboard_leds();
+                }
+#endif
+                if (retry) {
+                        next = CONTROL_RETRY_MS;
+                }
+        }
+
+#if HID_ITFS > 0
+        next = min(next, keyboard_repeat());
+#endif
+
+        return next;
+}
+
+#if SERIAL_PORTS > 0
+//==============================================================================
+/**
+ * @brief  Function wakes up USB thread to execute requests.
+ */
+//==============================================================================
+static void wake_up(void)
+{
+        sys_mutex_lock(usb->stack_mtx, MUTEX_TIMEOUT);
+        if (usb->active) {
+                usbh_defer_func(wake_up_call, NULL, false);
+        }
+        sys_mutex_unlock(usb->stack_mtx);
+}
+
+//==============================================================================
+/**
+ * @brief  Function called by USB thread (requests are executed by service()).
+ *
+ * @param  arg          not used
+ */
+//==============================================================================
+static void wake_up_call(void *arg)
+{
+        UNUSED_ARG1(arg);
+}
+#endif
+
+#if SERIAL_PORTS > 0
+/*==============================================================================
+  Serial ports
+==============================================================================*/
+
+//==============================================================================
+/**
+ * @brief  Function creates objects of serial ports.
+ *
+ * @return One of errno value (errno.h).
+ */
+//==============================================================================
+static int serial_create(void)
+{
+        int err = ESUCC;
+
+        for (size_t i = 0; !err && (i < SERIAL_PORTS); i++) {
+                serial_t *serial = &usb->serial[i];
+
+                serial->cfg = (USBH_serial_config_t){.baud = 115200, .data_bits = 8, .dtr = true, .rts = true};
+
+                err = sys_semaphore_create(1, 0, &serial->rx);
+                if (!err) {
+                        err = sys_semaphore_create(1, 0, &serial->tx);
+                }
+                if (!err) {
+                        err = sys_semaphore_create(1, 0, &serial->configured);
+                }
+                if (!err) {
+                        err = sys_mutex_create(KMTX_TYPE_NORMAL, &serial->cfg_mtx);
+                }
+        }
+
+        return err;
+}
+
+//==============================================================================
+/**
+ * @brief  Function destroys objects of serial ports.
+ */
+//==============================================================================
+static void serial_destroy(void)
+{
+        for (size_t i = 0; i < SERIAL_PORTS; i++) {
+                serial_t *serial = &usb->serial[i];
+
+                if (serial->cfg_mtx) {
+                        sys_mutex_destroy(serial->cfg_mtx);
+                }
+                if (serial->configured) {
+                        sys_semaphore_destroy(serial->configured);
+                }
+                if (serial->tx) {
+                        sys_semaphore_destroy(serial->tx);
+                }
+                if (serial->rx) {
+                        sys_semaphore_destroy(serial->rx);
+                }
+        }
+}
+
+//==============================================================================
+/**
+ * @brief  Function configures serial port. The configuration is sent now (when the
+ *         adapter is connected) and after each connection.
+ *
+ * @param  port         serial port
+ * @param  cfg          configuration
+ *
+ * @return One of errno value (errno.h).
+ */
+//==============================================================================
+static int serial_configure(u8_t port, const USBH_serial_config_t *cfg)
+{
+        if ((cfg->baud == 0) || (cfg->data_bits < 5) || (cfg->data_bits > 8) || (cfg->parity > USBH_PARITY__SPACE) ||
+                (cfg->stop_bits > USBH_STOP_BITS__2)) {
+                return EINVAL;
+        }
+
+        serial_t *serial = &usb->serial[port];
+
+        int err = sys_mutex_lock(serial->cfg_mtx, MUTEX_TIMEOUT);
+        if (err) {
+                return err;
+        }
+
+        const bool connected = serial_is_connected(port);
+
+        sys_semaphore_wait(serial->configured, 0);
+
+        sys_critical_section_begin();
+        serial->cfg = *cfg;
+        serial->tries = 0;
+        serial->err = ESUCC;
+        serial->set_coding = true;
+        serial->set_lines = true;
+        sys_critical_section_end();
+
+        if (connected) {
+                wake_up();
+
+                clock_t tref = sys_get_uptime_ms();
+                while ((serial->set_coding || serial->set_lines) && serial_is_connected(port) && !err) {
+                        sys_semaphore_wait(serial->configured, WAIT_GUARD_MS);
+                        err = sys_is_time_expired(tref, CONTROL_TIMEOUT_MS) ? ETIME : ESUCC;
+                }
+
+                if (!err) {
+                        err = serial->err;
+                }
+        }
+
+        sys_mutex_unlock(serial->cfg_mtx);
+
+        return err;
+}
+
+//==============================================================================
+/**
+ * @brief  Function configures serial port by configuration string.
+ *
+ * @param  port         serial port
+ * @param  str          configuration string
+ *
+ * @return One of errno value (errno.h).
+ */
+//==============================================================================
+static int serial_configure_str(u8_t port, const char *str)
+{
+        static const char *const PARITY[] = {[USBH_PARITY__OFF] = "off", [USBH_PARITY__ODD] = "odd",
+                [USBH_PARITY__EVEN] = "even", [USBH_PARITY__MARK] = "mark", [USBH_PARITY__SPACE] = "space"};
+        static const char *const STOP[] = {[USBH_STOP_BITS__1] = "1", [USBH_STOP_BITS__1_5] = "1.5",
+                [USBH_STOP_BITS__2] = "2"};
+
+        USBH_serial_config_t cfg = usb->serial[port].cfg;
+
+        int baud = sys_opt_get_int(str, "baud", cfg.baud);
+        int data_bits = sys_opt_get_int(str, "data_bits", cfg.data_bits);
+        int parity = sys_opt_get_enum(str, "parity", PARITY, ARRAY_SIZE(PARITY), cfg.parity);
+        int stop_bits = sys_opt_get_enum(str, "stop_bits", STOP, ARRAY_SIZE(STOP), cfg.stop_bits);
+
+        if ((baud <= 0) || (data_bits < 5) || (data_bits > 8) || (parity < 0) || (stop_bits < 0)) {
+                return EINVAL;
+        }
+
+        cfg.baud = baud;
+        cfg.data_bits = data_bits;
+        cfg.parity = parity;
+        cfg.stop_bits = stop_bits;
+        cfg.dtr = sys_opt_get_bool(str, "dtr", cfg.dtr);
+        cfg.rts = sys_opt_get_bool(str, "rts", cfg.rts);
+
+        return serial_configure(port, &cfg);
+}
+
+//==============================================================================
+/**
+ * @brief  Function checks if adapter is connected.
+ *
+ * @param  port         serial port
+ *
+ * @return If adapter is connected then true is returned.
+ */
+//==============================================================================
+static bool serial_is_connected(u8_t port)
+{
+        return usb->active && usb->ready && tuh_cdc_mounted(port);
+}
+
+//==============================================================================
+/**
+ * @brief  Function sends configuration of serial ports (USB thread).
+ *
+ * @return If request shall be repeated later then true is returned.
+ */
+//==============================================================================
+static bool serial_service(void)
+{
+        for (u8_t port = 0; port < SERIAL_PORTS; port++) {
+                serial_t *serial = &usb->serial[port];
+
+                if (!tuh_cdc_mounted(port) || (!serial->set_coding && !serial->set_lines)) {
+                        continue;
+                }
+
+                sys_critical_section_begin();
+                const USBH_serial_config_t cfg = serial->cfg;
+                const bool coding = serial->set_coding;
+                sys_critical_section_end();
+
+                usb->control_active = true;
+                bool sent;
+
+                if (coding) {
+                        const cdc_line_coding_t line = {
+                                .bit_rate = cfg.baud,
+                                .stop_bits = cfg.stop_bits,
+                                .parity = cfg.parity,
+                                .data_bits = cfg.data_bits,
+                        };
+                        serial->set_coding = false;
+
+                        /* the same settings are refused by PL2303 */
+                        cdc_line_coding_t now;
+                        if (tuh_cdc_get_line_coding_local(port, &now) && (memcmp(&now, &line, sizeof(line)) == 0)) {
+                                usb->control_active = false;
+                                return true;
+                        }
+
+                        sent = tuh_cdc_set_line_coding(port, &line, serial_configured, port);
+                } else {
+                        const u16_t lines = (cfg.dtr ? CDC_CONTROL_LINE_STATE_DTR : 0) |
+                                (cfg.rts ? CDC_CONTROL_LINE_STATE_RTS : 0);
+                        serial->set_lines = false;
+                        sent = tuh_cdc_set_control_line_state(port, lines, serial_configured, port);
+                }
+
+                if (sent) {
+                        return false;
+                }
+
+                usb->control_active = false;
+
+                if (++serial->tries < CONTROL_TRIES) {
+                        /* queue of control requests can be full */
+                        if (coding) {
+                                serial->set_coding = true;
+                        } else {
+                                serial->set_lines = true;
+                        }
+                        return true;
+                }
+
+                /* refused by driver of the adapter; lines are optional (e.g. CDC-ACM without them) */
+                serial->tries = 0;
+                if (coding) {
+                        serial->err = ENOTSUP;
+                }
+                sys_semaphore_signal(serial->configured);
+        }
+
+        return false;
+}
+
+//==============================================================================
+/**
+ * @brief  Configuration request is finished (USB thread).
+ *
+ * @param  xfer         transfer
+ */
+//==============================================================================
+static void serial_configured(tuh_xfer_t *xfer)
+{
+        serial_t *serial = &usb->serial[xfer->user_data];
+
+        if (xfer->result != XFER_RESULT_SUCCESS) {
+                const bool lines = !serial->set_lines;
+                printk("USBH: serial port %u: %s not set", cast(uint, xfer->user_data), lines ? "DTR and RTS" : "baud rate");
+                if (!lines) {
+                        serial->err = ENOTSUP;
+                }
+        }
+
+        serial->tries = 0;
+        usb->control_active = false;
+        sys_semaphore_signal(serial->configured);
+}
+
+//==============================================================================
+/**
+ * @brief  Function writes data to serial port.
+ *
+ * @param  port         serial port
+ * @param  src          data
+ * @param  count        number of bytes
+ * @param  wrcnt        number of written bytes
+ * @param  mode         write mode
+ *
+ * @return One of errno value (errno.h).
+ */
+//==============================================================================
+static int serial_write(u8_t port, const u8_t *src, size_t count, size_t *wrcnt, enum vfs_wr_mode mode)
+{
+        while (count > 0) {
+                int err = sys_mutex_lock(usb->stack_mtx, MUTEX_TIMEOUT);
+                if (err) {
+                        return err;
+                }
+
+                const bool connected = serial_is_connected(port);
+                size_t n = 0;
+
+                if (connected) {
+                        n = tuh_cdc_write(port, src, min(count, (size_t)SERIAL_CHUNK));
+                        tuh_cdc_write_flush(port);
+                }
+
+                sys_mutex_unlock(usb->stack_mtx);
+
+                if (!connected) {
+                        *wrcnt += count; /* nobody receives data */
+                        break;
+                }
+
+                src += n;
+                count -= n;
+                *wrcnt += n;
+
+                if (n == 0) {
+                        if (mode == VFS_WR_MODE_NON_BLOCKING) {
+                                break;
+                        }
+
+                        if (sys_semaphore_wait(usb->serial[port].tx, WAIT_GUARD_MS) == ECANCELED) {
+                                return ECANCELED; /* process is killed */
+                        }
+                }
+        }
+
+        return ESUCC;
+}
+
+//==============================================================================
+/**
+ * @brief  Function reads data from serial port.
+ *
+ * @param  port         serial port
+ * @param  dst          buffer
+ * @param  count        number of bytes
+ * @param  rdcnt        number of read bytes
+ * @param  mode         read mode
+ *
+ * @return One of errno value (errno.h).
+ */
+//==============================================================================
+static int serial_read(u8_t port, u8_t *dst, size_t count, size_t *rdcnt, enum vfs_rd_mode mode)
+{
+        while (count > 0) {
+                int err = sys_mutex_lock(usb->stack_mtx, MUTEX_TIMEOUT);
+                if (err) {
+                        return err;
+                }
+
+                /* the read starts also reception stopped by full buffer or failed transfer */
+                size_t n = serial_is_connected(port) ? tuh_cdc_read(port, dst, min(count, (size_t)SERIAL_CHUNK)) : 0;
+
+                sys_mutex_unlock(usb->stack_mtx);
+
+                dst += n;
+                count -= n;
+                *rdcnt += n;
+
+                if (n == 0) {
+                        if ((mode == VFS_RD_MODE_NON_BLOCKING) || ((mode == VFS_RD_MODE_NON_STRICT) && (*rdcnt > 0))) {
+                                break;
+                        }
+
+                        if (sys_semaphore_wait(usb->serial[port].rx, WAIT_GUARD_MS) == ECANCELED) {
+                                return ECANCELED; /* process is killed */
+                        }
+                }
+        }
+
+        return ESUCC;
+}
+
+//==============================================================================
+/**
+ * @brief  Function waits until data is sent to the adapter.
+ *
+ * @param  port         serial port
+ *
+ * @return One of errno value (errno.h).
+ */
+//==============================================================================
+static int serial_flush(u8_t port)
+{
+        for (;;) {
+                int err = sys_mutex_lock(usb->stack_mtx, MUTEX_TIMEOUT);
+                if (err) {
+                        return err;
+                }
+
+                bool empty = !serial_is_connected(port) || (tuh_cdc_write_available(port) == CFG_TUH_CDC_TX_BUFSIZE);
+
+                sys_mutex_unlock(usb->stack_mtx);
+
+                if (empty) {
+                        return ESUCC;
+                }
+
+                if (sys_semaphore_wait(usb->serial[port].tx, WAIT_GUARD_MS) == ECANCELED) {
+                        return ECANCELED; /* process is killed */
+                }
+        }
+}
+
+//==============================================================================
+/**
+ * @brief  Serial port is connected (USB thread).
+ *
+ * @param  idx          serial port
+ */
+//==============================================================================
+void tuh_cdc_mount_cb(uint8_t idx)
+{
+        serial_t *serial = &usb->serial[idx];
+
+        serial->tries = 0;
+        serial->set_coding = true;
+        serial->set_lines = true;
+}
+
+//==============================================================================
+/**
+ * @brief  Serial port is disconnected.
+ *
+ * @param  idx          serial port
+ */
+//==============================================================================
+void tuh_cdc_umount_cb(uint8_t idx)
+{
+        sys_semaphore_signal(usb->serial[idx].rx);
+        sys_semaphore_signal(usb->serial[idx].tx);
+        sys_semaphore_signal(usb->serial[idx].configured);
+}
+
+//==============================================================================
+/**
+ * @brief  Data is received (USB thread).
+ *
+ * @param  idx          serial port
+ */
+//==============================================================================
+void tuh_cdc_rx_cb(uint8_t idx)
+{
+        sys_semaphore_signal(usb->serial[idx].rx);
+}
+
+//==============================================================================
+/**
+ * @brief  Data is sent (USB thread).
+ *
+ * @param  idx          serial port
+ */
+//==============================================================================
+void tuh_cdc_tx_complete_cb(uint8_t idx)
+{
+        sys_semaphore_signal(usb->serial[idx].tx);
+}
+#endif /* SERIAL_PORTS > 0 */
+
+#if HID_ITFS > 0
+/*==============================================================================
+  Keyboard, mouse and gamepads
+==============================================================================*/
+
+//==============================================================================
+/**
+ * @brief  Function creates objects of keyboard, mouse and gamepads.
+ *
+ * @return One of errno value (errno.h).
+ */
+//==============================================================================
+static int hid_create(void)
+{
+        usb->keyboard.locks = USBH_KEYBOARD_LED__NUM_LOCK;
+        usb->keyboard.cfg.repeat_delay_ms = 500;
+        usb->keyboard.cfg.repeat_ms = 40;
+
+        tuh_hid_set_default_protocol(HID_PROTOCOL_REPORT);
+
+        int err = sys_semaphore_create(1, 0, &usb->keyboard.rx);
+        if (!err) {
+                err = sys_semaphore_create(1, 0, &usb->mouse.rx);
+        }
+
+        for (size_t i = 0; !err && (i < GAMEPADS); i++) {
+                err = sys_semaphore_create(1, 0, &usb->gamepad[i].rx);
+        }
+
+        return err;
+}
+
+//==============================================================================
+/**
+ * @brief  Function destroys objects of keyboard, mouse and gamepads.
+ */
+//==============================================================================
+static void hid_destroy(void)
+{
+        for (size_t i = 0; i < GAMEPADS; i++) {
+                if (usb->gamepad[i].rx) {
+                        sys_semaphore_destroy(usb->gamepad[i].rx);
+                }
+        }
+
+        if (usb->mouse.rx) {
+                sys_semaphore_destroy(usb->mouse.rx);
+        }
+
+        if (usb->keyboard.rx) {
+                sys_semaphore_destroy(usb->keyboard.rx);
+        }
+}
+
+//==============================================================================
+/**
+ * @brief  HID interface is connected (USB thread).
+ *
+ * @param  dev_addr     address of device
+ * @param  idx          interface
+ * @param  desc         report descriptor (NULL: not received)
+ * @param  len          size of descriptor
+ */
+//==============================================================================
+void tuh_hid_mount_cb(uint8_t dev_addr, uint8_t idx, uint8_t const *desc, uint16_t len)
+{
+        hid_itf_t *itf = &usb->hid[idx];
+        memset(itf, 0, sizeof(*itf));
+
+        if (!desc || !_USBH_HID__parse(&itf->layout, desc, len)) {
+                const u8_t protocol = tuh_hid_interface_protocol(dev_addr, idx);
+
+                if ((protocol != HID_ITF_PROTOCOL_KEYBOARD) && (protocol != HID_ITF_PROTOCOL_MOUSE)) {
+                        return; /* other interface, e.g. configuration of the mouse */
+                }
+
+                /* reports of not known layout are not used: boot protocol */
+                _USBH_HID__set_boot_layout(&itf->layout, protocol == HID_ITF_PROTOCOL_MOUSE);
+                tuh_hid_set_protocol(dev_addr, idx, HID_PROTOCOL_BOOT);
+        }
+
+        itf->leds = LEDS_UNKNOWN;
+        itf->addr = dev_addr;
+
+        if (itf->layout.gamepad) {
+                itf->pad = gamepad_connect();
+        }
+
+        tuh_hid_receive_report(dev_addr, idx);
+}
+
+//==============================================================================
+/**
+ * @brief  HID interface is disconnected: keys are released.
+ *
+ * @param  dev_addr     address of device
+ * @param  idx          interface
+ */
+//==============================================================================
+void tuh_hid_umount_cb(uint8_t dev_addr, uint8_t idx)
+{
+        UNUSED_ARG1(dev_addr);
+
+        hid_itf_t *itf = &usb->hid[idx];
+
+        if (itf->addr != 0) {
+                _USBH_HID_state_t state;
+                memset(&state, 0, sizeof(state));
+
+                keyboard_update(itf, state.keys);
+                mouse_update(itf, &state);
+
+                if (itf->pad != 0) {
+                        gamepad_update(&usb->gamepad[itf->pad - 1], &state.pad); /* not connected */
+                        itf->pad = 0;
+                }
+
+                itf->addr = 0;
+        }
+}
+
+//==============================================================================
+/**
+ * @brief  Report is received (USB thread).
+ *
+ * @param  dev_addr     address of device
+ * @param  idx          interface
+ * @param  report       report
+ * @param  len          size of report
+ */
+//==============================================================================
+void tuh_hid_report_received_cb(uint8_t dev_addr, uint8_t idx, uint8_t const *report, uint16_t len)
+{
+        hid_itf_t *itf = &usb->hid[idx];
+
+        _USBH_HID_state_t state;
+        _USBH_HID__decode(&itf->layout, report, len, &state);
+
+        if (state.keyboard && itf->layout.keyboard) {
+                keyboard_update(itf, state.keys);
+        }
+
+        if (state.mouse && itf->layout.mouse) {
+                mouse_update(itf, &state);
+        }
+
+        if (state.gamepad && (itf->pad != 0)) {
+                state.pad.connected = true;
+                gamepad_update(&usb->gamepad[itf->pad - 1], &state.pad);
+        }
+
+        tuh_hid_receive_report(dev_addr, idx);
+}
+
+//==============================================================================
+/**
+ * @brief  Report of LEDs is sent (USB thread). LEDs refused by the keyboard are not
+ *         sent again.
+ *
+ * @param  dev_addr     address of device
+ * @param  idx          interface
+ * @param  report_id    ID of report
+ * @param  report_type  type of report
+ * @param  len          size of report (0: error)
+ */
+//==============================================================================
+void tuh_hid_set_report_complete_cb(uint8_t dev_addr, uint8_t idx, uint8_t report_id, uint8_t report_type,
+        uint16_t len)
+{
+        UNUSED_ARG3(dev_addr, idx, report_id);
+        UNUSED_ARG2(report_type, len);
+
+        usb->control_active = false;
+}
+
+//==============================================================================
+/**
+ * @brief  Function configures keyboard.
+ *
+ * @param  cfg          configuration
+ *
+ * @return One of errno value (errno.h).
+ */
+//==============================================================================
+static int keyboard_configure(const USBH_keyboard_config_t *cfg)
+{
+        if ((cfg->mode > USBH_KEYBOARD_MODE__EVENT) || (cfg->keymap > USBH_KEYMAP__PL) || (cfg->repeat_ms == 0)) {
+                return EINVAL;
+        }
+
+        keyboard_t *kbd = &usb->keyboard;
+
+        sys_critical_section_begin();
+        if (kbd->cfg.mode != cfg->mode) {
+                kbd->tail = kbd->head;
+        }
+        kbd->cfg = *cfg;
+        kbd->repeat = 0;
+        sys_critical_section_end();
+
+        return ESUCC;
+}
+
+//==============================================================================
+/**
+ * @brief  Function configures keyboard by configuration string.
+ *
+ * @param  str          configuration string
+ *
+ * @return One of errno value (errno.h).
+ */
+//==============================================================================
+static int keyboard_configure_str(const char *str)
+{
+        static const char *const MODE[] = {[USBH_KEYBOARD_MODE__TEXT] = "text", [USBH_KEYBOARD_MODE__EVENT] = "event"};
+        static const char *const KEYMAP[] = {[USBH_KEYMAP__US] = "us", [USBH_KEYMAP__PL] = "pl"};
+
+        USBH_keyboard_config_t cfg = usb->keyboard.cfg;
+
+        int mode = sys_opt_get_enum(str, "mode", MODE, ARRAY_SIZE(MODE), cfg.mode);
+        int keymap = sys_opt_get_enum(str, "keymap", KEYMAP, ARRAY_SIZE(KEYMAP), cfg.keymap);
+        int delay = sys_opt_get_int(str, "repeat_delay", cfg.repeat_delay_ms);
+        int period = sys_opt_get_int(str, "repeat_ms", cfg.repeat_ms);
+
+        if ((mode < 0) || (keymap < 0) || (delay < 0) || (delay > UINT16_MAX) || (period <= 0) ||
+                (period > UINT16_MAX)) {
+                return EINVAL;
+        }
+
+        cfg.mode = mode;
+        cfg.keymap = keymap;
+        cfg.repeat_delay_ms = delay;
+        cfg.repeat_ms = period;
+
+        return keyboard_configure(&cfg);
+}
+
+//==============================================================================
+/**
+ * @brief  Function opens keyboard: data is stored from now.
+ */
+//==============================================================================
+static void keyboard_open(void)
+{
+        sys_critical_section_begin();
+        if (usb->keyboard.files++ == 0) {
+                usb->keyboard.tail = usb->keyboard.head;
+        }
+        sys_critical_section_end();
+}
+
+//==============================================================================
+/**
+ * @brief  Function closes keyboard.
+ */
+//==============================================================================
+static void keyboard_close(void)
+{
+        sys_critical_section_begin();
+        if (usb->keyboard.files > 0) {
+                usb->keyboard.files--;
+        }
+        sys_critical_section_end();
+}
+
+//==============================================================================
+/**
+ * @brief  Function sends state of locks to LEDs of keyboards (USB thread).
+ *
+ * @return If request shall be repeated later then true is returned.
+ */
+//==============================================================================
+static bool keyboard_leds(void)
+{
+        for (u8_t i = 0; i < HID_ITFS; i++) {
+                hid_itf_t *itf = &usb->hid[i];
+                const u8_t leds = usb->keyboard.locks;
+
+                if ((itf->addr == 0) || !itf->layout.keyboard || !itf->layout.leds || (itf->leds == leds)) {
+                        continue;
+                }
+
+                const u8_t id = itf->layout.led_id;
+                size_t len = 0;
+
+                if (id != 0) {
+                        itf->report[len++] = id;
+                }
+                itf->report[len++] = leds;
+
+                usb->control_active = true;
+
+                if (tuh_hid_set_report(itf->addr, i, id, HID_REPORT_TYPE_OUTPUT, itf->report, len)) {
+                        itf->leds = leds;
+                        return false;
+                }
+
+                usb->control_active = false;
+                return true;
+        }
+
+        return false;
+}
+
+//==============================================================================
+/**
+ * @brief  Function repeats pressed key in text mode (USB thread).
+ *
+ * @return Time to the next call [ms].
+ */
+//==============================================================================
+static u32_t keyboard_repeat(void)
+{
+        keyboard_t *kbd = &usb->keyboard;
+
+        if (kbd->repeat == 0) {
+                return THREAD_POLL_MS;
+        }
+
+        u32_t elapsed = sys_get_uptime_ms() - kbd->trepeat;
+
+        if (elapsed >= kbd->repeat_time) {
+                keyboard_text(kbd->repeat);
+                kbd->trepeat = sys_get_uptime_ms();
+                kbd->repeat_time = kbd->cfg.repeat_ms;
+                elapsed = 0;
+        }
+
+        return kbd->repeat_time - elapsed;
+}
+
+//==============================================================================
+/**
+ * @brief  Function finds changed keys (USB thread).
+ *
+ * @param  itf          interface
+ * @param  keys         pressed keys
+ */
+//==============================================================================
+static void keyboard_update(hid_itf_t *itf, const u8_t *keys)
+{
+        /* released keys, modifier keys, other pressed keys */
+        for (int step = 0; step < 3; step++) {
+                for (int key = 0; key < (_USBH_HID_KEYS_SIZE * 8); key++) {
+                        const u8_t bit = 1 << (key % 8);
+                        const bool pressed = keys[key / 8] & bit;
+                        const bool modifier = (key >= KEY_MODIFIERS) && (key < (KEY_MODIFIERS + 8));
+
+                        if ((pressed != ((itf->keys[key / 8] & bit) != 0)) &&
+                                (pressed ? (step == (modifier ? 1 : 2)) : (step == 0))) {
+                                itf->keys[key / 8] ^= bit;
+                                keyboard_key(key, pressed);
+                        }
+                }
+        }
+}
+
+//==============================================================================
+/**
+ * @brief  Function handles pressed or released key (USB thread).
+ *
+ * @param  key          key
+ * @param  pressed      pressed (true) or released (false)
+ */
+//==============================================================================
+static void keyboard_key(u8_t key, bool pressed)
+{
+        keyboard_t *kbd = &usb->keyboard;
+
+        if ((key >= KEY_MODIFIERS) && (key < (KEY_MODIFIERS + 8))) {
+                const u8_t bit = 1 << (key - KEY_MODIFIERS);
+                kbd->modifiers = pressed ? (kbd->modifiers | bit) : (kbd->modifiers & ~bit);
+
+        } else if (pressed) {
+                kbd->locks ^= (key == KEY_CAPS_LOCK) ? USBH_KEYBOARD_LED__CAPS_LOCK
+                        : (key == KEY_NUM_LOCK)      ? USBH_KEYBOARD_LED__NUM_LOCK
+                        : (key == KEY_SCROLL_LOCK)   ? USBH_KEYBOARD_LED__SCROLL_LOCK
+                                                     : 0;
+        }
+
+        if (kbd->cfg.mode == USBH_KEYBOARD_MODE__EVENT) {
+                const USBH_keyboard_event_t event = {
+                        .key = key, .modifiers = kbd->modifiers, .locks = kbd->locks, .pressed = pressed};
+                keyboard_put(&event, sizeof(event));
+
+        } else if (pressed && (key < KEY_MODIFIERS)) {
+                keyboard_text(key);
+                kbd->repeat = (kbd->cfg.repeat_delay_ms > 0) ? key : 0;
+                kbd->repeat_time = kbd->cfg.repeat_delay_ms;
+                kbd->trepeat = sys_get_uptime_ms();
+
+        } else if (!pressed && (key == kbd->repeat)) {
+                kbd->repeat = 0;
+        }
+}
+
+//==============================================================================
+/**
+ * @brief  Function stores data (whole or nothing when the buffer is full).
+ *
+ * @param  data         data
+ * @param  size         size of data
+ */
+//==============================================================================
+static void keyboard_put(const void *data, size_t size)
+{
+        keyboard_t *kbd = &usb->keyboard;
+        const u8_t *src = data;
+
+        sys_critical_section_begin();
+        const bool store = (kbd->files > 0) && ((kbd->head - kbd->tail + size) <= TEXT_FIFO_SIZE);
+        for (size_t i = 0; store && (i < size); i++) {
+                kbd->fifo[kbd->head++ % TEXT_FIFO_SIZE] = src[i];
+        }
+        sys_critical_section_end();
+
+        if (store) {
+                sys_semaphore_signal(kbd->rx);
+        }
+}
+
+//==============================================================================
+/**
+ * @brief  Function stores characters of the key.
+ *
+ * @param  key          key
+ */
+//==============================================================================
+static void keyboard_text(u8_t key)
+{
+        char buf[_USBH_HID_TEXT_SIZE];
+        size_t n = _USBH_HID__key_to_text(key, usb->keyboard.modifiers, usb->keyboard.locks, usb->keyboard.cfg.keymap,
+                buf);
+
+        if (n > 0) {
+                keyboard_put(buf, n);
+        }
+}
+
+//==============================================================================
+/**
+ * @brief  Function reads characters or events.
+ *
+ * @param  dst          buffer
+ * @param  count        number of bytes
+ * @param  rdcnt        number of read bytes
+ * @param  mode         read mode
+ *
+ * @return One of errno value (errno.h).
+ */
+//==============================================================================
+static int keyboard_read(u8_t *dst, size_t count, size_t *rdcnt, enum vfs_rd_mode mode)
+{
+        keyboard_t *kbd = &usb->keyboard;
+
+        if ((kbd->cfg.mode == USBH_KEYBOARD_MODE__EVENT) && ((count % sizeof(USBH_keyboard_event_t)) != 0)) {
+                return EINVAL;
+        }
+
+        while (count > 0) {
+                size_t n = 0;
+
+                sys_critical_section_begin();
+                while ((n < count) && (kbd->tail != kbd->head)) {
+                        dst[n++] = kbd->fifo[kbd->tail++ % TEXT_FIFO_SIZE];
+                }
+                sys_critical_section_end();
+
+                dst += n;
+                count -= n;
+                *rdcnt += n;
+
+                if (n == 0) {
+                        if ((mode == VFS_RD_MODE_NON_BLOCKING) || ((mode == VFS_RD_MODE_NON_STRICT) && (*rdcnt > 0))) {
+                                break;
+                        }
+
+                        if (sys_semaphore_wait(kbd->rx, WAIT_GUARD_MS) == ECANCELED) {
+                                return ECANCELED; /* process is killed */
+                        }
+                }
+        }
+
+        return ESUCC;
+}
+
+//==============================================================================
+/**
+ * @brief  Function opens mouse: events are stored from now.
+ */
+//==============================================================================
+static void mouse_open(void)
+{
+        sys_critical_section_begin();
+        if (usb->mouse.files++ == 0) {
+                usb->mouse.tail = usb->mouse.head;
+        }
+        sys_critical_section_end();
+}
+
+//==============================================================================
+/**
+ * @brief  Function closes mouse.
+ */
+//==============================================================================
+static void mouse_close(void)
+{
+        sys_critical_section_begin();
+        if (usb->mouse.files > 0) {
+                usb->mouse.files--;
+        }
+        sys_critical_section_end();
+}
+
+//==============================================================================
+/**
+ * @brief  Function stores event of mouse (USB thread). Movement is added to the last
+ *         event when it is not read yet and buttons are not changed.
+ *
+ * @param  itf          interface
+ * @param  state        state of mouse
+ */
+//==============================================================================
+static void mouse_update(hid_itf_t *itf, const _USBH_HID_state_t *state)
+{
+        mouse_t *mouse = &usb->mouse;
+
+        itf->buttons = state->buttons;
+
+        u8_t buttons = 0;
+        for (size_t i = 0; i < HID_ITFS; i++) {
+                buttons |= usb->hid[i].buttons;
+        }
+
+        const bool changed = buttons != mouse->buttons;
+        mouse->buttons = buttons;
+
+        if (!changed && (state->x == 0) && (state->y == 0) && (state->wheel == 0) && (state->pan == 0)) {
+                return;
+        }
+
+        sys_critical_section_begin();
+        const bool store = mouse->files > 0;
+        const u32_t count = mouse->head - mouse->tail;
+
+        if (store) {
+                USBH_mouse_event_t *event = &mouse->fifo[(mouse->head - 1) % MOUSE_FIFO_SIZE];
+
+                /* full buffer: the last event gets the current state of buttons */
+                if ((count == 0) || ((event->buttons != buttons) && (count < MOUSE_FIFO_SIZE))) {
+                        event = &mouse->fifo[mouse->head++ % MOUSE_FIFO_SIZE];
+                        memset(event, 0, sizeof(*event));
+                }
+
+                event->x = add_limited(event->x, state->x);
+                event->y = add_limited(event->y, state->y);
+                event->wheel = add_limited(event->wheel, state->wheel);
+                event->pan = add_limited(event->pan, state->pan);
+                event->buttons = buttons;
+        }
+        sys_critical_section_end();
+
+        if (store) {
+                sys_semaphore_signal(mouse->rx);
+        }
+}
+
+//==============================================================================
+/**
+ * @brief  Function reads events of mouse.
+ *
+ * @param  dst          buffer
+ * @param  count        number of bytes
+ * @param  rdcnt        number of read bytes
+ * @param  mode         read mode
+ *
+ * @return One of errno value (errno.h).
+ */
+//==============================================================================
+static int mouse_read(u8_t *dst, size_t count, size_t *rdcnt, enum vfs_rd_mode mode)
+{
+        mouse_t *mouse = &usb->mouse;
+
+        if ((count % sizeof(USBH_mouse_event_t)) != 0) {
+                return EINVAL;
+        }
+
+        while (count > 0) {
+                USBH_mouse_event_t event;
+
+                sys_critical_section_begin();
+                const bool ready = mouse->tail != mouse->head;
+                if (ready) {
+                        event = mouse->fifo[mouse->tail++ % MOUSE_FIFO_SIZE];
+                }
+                sys_critical_section_end();
+
+                if (ready) {
+                        memcpy(dst, &event, sizeof(event));
+                        dst += sizeof(event);
+                        count -= sizeof(event);
+                        *rdcnt += sizeof(event);
+
+                } else if ((mode == VFS_RD_MODE_NON_BLOCKING) || ((mode == VFS_RD_MODE_NON_STRICT) && (*rdcnt > 0))) {
+                        break;
+
+                } else {
+                        if (sys_semaphore_wait(mouse->rx, WAIT_GUARD_MS) == ECANCELED) {
+                                return ECANCELED; /* process is killed */
+                        }
+                }
+        }
+
+        return ESUCC;
+}
+
+//==============================================================================
+/**
+ * @brief  Function adds numbers with limit of the type.
+ *
+ * @param  a            number
+ * @param  b            number
+ *
+ * @return Sum.
+ */
+//==============================================================================
+static i16_t add_limited(i16_t a, i16_t b)
+{
+        return min(max(cast(i32_t, a) + b, INT16_MIN), INT16_MAX);
+}
+
+//==============================================================================
+/**
+ * @brief  Function opens gamepad: the first read returns the current state.
+ *
+ * @param  pad          gamepad
+ */
+//==============================================================================
+static void gamepad_open(gamepad_t *pad)
+{
+        sys_critical_section_begin();
+        if (pad->files++ == 0) {
+                pad->tail = pad->head;
+                pad->fifo[pad->head++ % PAD_FIFO_SIZE] = pad->state;
+        }
+        sys_critical_section_end();
+}
+
+//==============================================================================
+/**
+ * @brief  Function closes gamepad.
+ *
+ * @param  pad          gamepad
+ */
+//==============================================================================
+static void gamepad_close(gamepad_t *pad)
+{
+        sys_critical_section_begin();
+        if (pad->files > 0) {
+                pad->files--;
+        }
+        sys_critical_section_end();
+}
+
+//==============================================================================
+/**
+ * @brief  Function assigns the first free gamepad to connected interface (USB
+ *         thread).
+ *
+ * @return Number of gamepad from 1, 0: too many gamepads.
+ */
+//==============================================================================
+static u8_t gamepad_connect(void)
+{
+        for (size_t i = 0; i < GAMEPADS; i++) {
+                if (!usb->gamepad[i].state.connected) {
+                        const USBH_gamepad_state_t state = {.connected = true};
+                        gamepad_update(&usb->gamepad[i], &state);
+                        return i + 1;
+                }
+        }
+
+        return 0;
+}
+
+//==============================================================================
+/**
+ * @brief  Function stores state of gamepad (USB thread). Not read state is replaced
+ *         when only axes are changed.
+ *
+ * @param  pad          gamepad
+ * @param  state        new state
+ */
+//==============================================================================
+static void gamepad_update(gamepad_t *pad, const USBH_gamepad_state_t *state)
+{
+        const bool keys = (state->buttons != pad->state.buttons) || (state->hat != pad->state.hat) ||
+                (state->connected != pad->state.connected);
+
+        if (!keys && (memcmp(state->axis, pad->state.axis, sizeof(state->axis)) == 0)) {
+                return;
+        }
+
+        sys_critical_section_begin();
+        pad->state = *state;
+
+        const bool store = pad->files > 0;
+        const u32_t count = pad->head - pad->tail;
+
+        if (store) {
+                if ((count == 0) || (keys && (count < PAD_FIFO_SIZE))) {
+                        pad->head++;
+                }
+                pad->fifo[(pad->head - 1) % PAD_FIFO_SIZE] = *state;
+        }
+        sys_critical_section_end();
+
+        if (store) {
+                sys_semaphore_signal(pad->rx);
+        }
+}
+
+//==============================================================================
+/**
+ * @brief  Function reads states of gamepad.
+ *
+ * @param  pad          gamepad
+ * @param  dst          buffer
+ * @param  count        number of bytes
+ * @param  rdcnt        number of read bytes
+ * @param  mode         read mode
+ *
+ * @return One of errno value (errno.h).
+ */
+//==============================================================================
+static int gamepad_read(gamepad_t *pad, u8_t *dst, size_t count, size_t *rdcnt, enum vfs_rd_mode mode)
+{
+        if ((count % sizeof(USBH_gamepad_state_t)) != 0) {
+                return EINVAL;
+        }
+
+        while (count > 0) {
+                USBH_gamepad_state_t state;
+
+                sys_critical_section_begin();
+                const bool ready = pad->tail != pad->head;
+                if (ready) {
+                        state = pad->fifo[pad->tail++ % PAD_FIFO_SIZE];
+                }
+                sys_critical_section_end();
+
+                if (ready) {
+                        memcpy(dst, &state, sizeof(state));
+                        dst += sizeof(state);
+                        count -= sizeof(state);
+                        *rdcnt += sizeof(state);
+
+                } else if ((mode == VFS_RD_MODE_NON_BLOCKING) || ((mode == VFS_RD_MODE_NON_STRICT) && (*rdcnt > 0))) {
+                        break;
+
+                } else {
+                        if (sys_semaphore_wait(pad->rx, WAIT_GUARD_MS) == ECANCELED) {
+                                return ECANCELED; /* process is killed */
+                        }
+                }
+        }
+
+        return ESUCC;
+}
+
+/*==============================================================================
+  Gamepads with Xbox 360 protocol: class driver of TinyUSB
+==============================================================================*/
+
+//==============================================================================
+/**
+ * @brief  Initialize class driver.
+ *
+ * @return Always true.
+ */
+//==============================================================================
+static bool xbox_init(void)
+{
+        memset(&usb->xbox, 0, sizeof(usb->xbox));
+        return true;
+}
+
+//==============================================================================
+/**
+ * @brief  Release class driver.
+ *
+ * @return Always true.
+ */
+//==============================================================================
+static bool xbox_deinit(void)
+{
+        if (usb->xbox.addr != 0) {
+                xbox_close(usb->xbox.addr);
+        }
+        return true;
+}
+
+//==============================================================================
+/**
+ * @brief  Function checks interface and opens its endpoints (USB thread).
+ *
+ * @param  rhport       port
+ * @param  dev_addr     address of device
+ * @param  desc         interface descriptor
+ * @param  max_len      size of remaining descriptors
+ *
+ * @return Size of used descriptors, 0: other interface.
+ */
+//==============================================================================
+static uint16_t xbox_open(uint8_t rhport, uint8_t dev_addr, const tusb_desc_interface_t *desc, uint16_t max_len)
+{
+        UNUSED_ARG1(rhport);
+
+        xbox_t *xbox = &usb->xbox;
+
+        if ((desc->bInterfaceClass != TUSB_CLASS_VENDOR_SPECIFIC) || (desc->bInterfaceSubClass != XBOX_SUBCLASS) ||
+                (desc->bInterfaceProtocol != XBOX_PROTOCOL) || (xbox->addr != 0)) {
+                return 0;
+        }
+
+        const u8_t *begin = cast(const u8_t *, desc);
+        size_t pos = begin[0];
+
+        memset(xbox, 0, sizeof(*xbox));
+
+        /* unknown descriptor and endpoints, up to the next interface */
+        while (((pos + 2) <= max_len) && (begin[pos] >= 2) && ((pos + begin[pos]) <= max_len) &&
+                (begin[pos + 1] != TUSB_DESC_INTERFACE) && (begin[pos + 1] != TUSB_DESC_INTERFACE_ASSOCIATION)) {
+
+                if ((begin[pos + 1] == TUSB_DESC_ENDPOINT) && (begin[pos] >= sizeof(tusb_desc_endpoint_t))) {
+                        const tusb_desc_endpoint_t *ep = cast(const tusb_desc_endpoint_t *, &begin[pos]);
+                        const u16_t size = tu_edpt_packet_size(ep);
+                        const bool in = tu_edpt_dir(ep->bEndpointAddress) == TUSB_DIR_IN;
+
+                        if ((size <= XBOX_BUF_SIZE) && ((in ? xbox->ep_in : xbox->ep_out) == 0) &&
+                                tuh_edpt_open(dev_addr, ep)) {
+                                if (in) {
+                                        xbox->ep_in = ep->bEndpointAddress;
+                                        xbox->size = size;
+                                } else {
+                                        xbox->ep_out = ep->bEndpointAddress;
+                                }
+                        }
+                }
+
+                pos += begin[pos];
+        }
+
+        if (xbox->ep_in == 0) {
+                return 0;
+        }
+
+        xbox->addr = dev_addr;
+        xbox->itf = desc->bInterfaceNumber;
+
+        return pos;
+}
+
+//==============================================================================
+/**
+ * @brief  Function starts the gamepad (USB thread). Some gamepads send reports only
+ *         after this request (it is sent also by Windows and Linux), other ones
+ *         refuse it.
+ *
+ * @param  dev_addr     address of device
+ * @param  itf_num      number of interface
+ *
+ * @return Always true (the end is reported by usbh_driver_set_config_complete()).
+ */
+//==============================================================================
+static bool xbox_set_config(uint8_t dev_addr, uint8_t itf_num)
+{
+        UNUSED_ARG1(itf_num);
+
+        static const tusb_control_request_t REQUEST = {
+                .bmRequestType_bit = {.recipient = TUSB_REQ_RCPT_INTERFACE, .type = TUSB_REQ_TYPE_VENDOR,
+                        .direction = TUSB_DIR_IN},
+                .bRequest = 0x01,
+                .wValue = 0x0100,
+                .wIndex = 0,
+                .wLength = 20,
+        };
+
+        tuh_xfer_t xfer = {
+                .daddr = dev_addr,
+                .setup = &REQUEST,
+                .buffer = xbox_buf.in,
+                .complete_cb = xbox_start,
+        };
+
+        if (!tuh_control_xfer(&xfer)) {
+                xfer.result = XFER_RESULT_FAILED;
+                xbox_start(&xfer);
+        }
+
+        return true;
+}
+
+//==============================================================================
+/**
+ * @brief  Start request is finished: reports are received from now, LED 1 of the
+ *         gamepad is switched on (USB thread).
+ *
+ * @param  xfer         transfer
+ */
+//==============================================================================
+static void xbox_start(tuh_xfer_t *xfer)
+{
+        xbox_t *xbox = &usb->xbox;
+
+        if ((xbox->addr == 0) || (xbox->addr != xfer->daddr)) {
+                return; /* disconnected */
+        }
+
+        xbox->pad = gamepad_connect();
+        xbox_receive();
+
+        if ((xbox->ep_out != 0) && usbh_edpt_claim(xbox->addr, xbox->ep_out)) {
+                static const u8_t LED[] = {0x01, 0x03, 0x06};
+                memcpy(xbox_buf.out, LED, sizeof(LED));
+
+                if (!usbh_edpt_xfer(xbox->addr, xbox->ep_out, xbox_buf.out, sizeof(LED))) {
+                        usbh_edpt_release(xbox->addr, xbox->ep_out);
+                }
+        }
+
+        usbh_driver_set_config_complete(xbox->addr, xbox->itf);
+}
+
+//==============================================================================
+/**
+ * @brief  Function starts reception of report (USB thread).
+ */
+//==============================================================================
+static void xbox_receive(void)
+{
+        xbox_t *xbox = &usb->xbox;
+
+        if (usbh_edpt_claim(xbox->addr, xbox->ep_in) &&
+                !usbh_edpt_xfer(xbox->addr, xbox->ep_in, xbox_buf.in, xbox->size)) {
+                usbh_edpt_release(xbox->addr, xbox->ep_in);
+        }
+}
+
+//==============================================================================
+/**
+ * @brief  Transfer is finished (USB thread).
+ *
+ * @param  dev_addr     address of device
+ * @param  ep_addr      endpoint
+ * @param  result       result of transfer
+ * @param  len          number of bytes
+ *
+ * @return If transfer was handled then true is returned.
+ */
+//==============================================================================
+static bool xbox_xfer(uint8_t dev_addr, uint8_t ep_addr, xfer_result_t result, uint32_t len)
+{
+        xbox_t *xbox = &usb->xbox;
+
+        if ((xbox->addr != dev_addr) || (xbox->ep_in != ep_addr)) {
+                return true; /* LED command */
+        }
+
+        USBH_gamepad_state_t state;
+
+        if ((result == XFER_RESULT_SUCCESS) && (xbox->pad != 0) &&
+                _USBH_HID__decode_xbox(xbox_buf.in, len, &state)) {
+                state.connected = true;
+                gamepad_update(&usb->gamepad[xbox->pad - 1], &state);
+        }
+
+        if ((result != XFER_RESULT_STALLED) && (result != XFER_RESULT_ABORTED)) {
+                xbox_receive();
+        }
+
+        return true;
+}
+
+//==============================================================================
+/**
+ * @brief  Gamepad is disconnected.
+ *
+ * @param  dev_addr     address of device
+ */
+//==============================================================================
+static void xbox_close(uint8_t dev_addr)
+{
+        xbox_t *xbox = &usb->xbox;
+
+        if (xbox->addr == dev_addr) {
+                if (xbox->pad != 0) {
+                        const USBH_gamepad_state_t state = {.connected = false};
+                        gamepad_update(&usb->gamepad[xbox->pad - 1], &state);
+                }
+                memset(xbox, 0, sizeof(*xbox));
+        }
+}
+#endif /* HID_ITFS > 0 */
 
 /*==============================================================================
   End of file
