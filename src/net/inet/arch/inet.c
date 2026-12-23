@@ -126,7 +126,7 @@ static const u32_t THREAD_EXIT_TIMEOUT = 5000;
 
 static const _thread_attr_t if_thread_attr = {
         .priority = _PRIORITY_NORMAL,
-        .stack_depth = _STACK_DEPTH_LOW,
+        .stack_size = _STACK_SIZE_1K,
         .detached = true,
 };
 

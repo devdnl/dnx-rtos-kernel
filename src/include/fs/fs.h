@@ -572,8 +572,10 @@ enum vfs_wr_mode {
 struct _prog_data {
         const char *name;           /*!< Program name.*/
         const size_t *globals_size; /*!< Size of program global variables.*/
-        const size_t *stack_depth;  /*!< Stack depth.*/
+        const size_t *stack_size;   /*!< Stack size of main thread [B].*/
         process_func_t main;        /*!< Program main function.*/
+        int16_t stack_percent;      /*!< Change of stack size of all threads [%].*/
+        int16_t stack_offset;       /*!< Change of stack size of all threads [B].*/
 };
 #endif
 

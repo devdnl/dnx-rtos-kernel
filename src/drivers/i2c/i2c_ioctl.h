@@ -238,7 +238,7 @@ static const I2C_config_t cfg = {
       .mode          = I2C_MODE__MASTER,              // master mode
 };
 
-int_main(ee_ex, STACK_DEPTH_MEDIUM, int argc, char *argv[])
+int_main(ee_ex, STACK_SIZE_2K, int argc, char *argv[])
 {
       FILE *dev = fopen(dev_path, "r+");
 
@@ -286,7 +286,7 @@ static const I2C_config_t cfg = {
       .mode          = I2C_MODE__SLAVE,               // slave mode
 };
 
-int_main(slave, STACK_DEPTH_MEDIUM, int argc, char *argv[])
+int_main(slave, STACK_SIZE_2K, int argc, char *argv[])
 {
       FILE *dev = fopen(dev_path, "r+");
 
@@ -370,7 +370,7 @@ GLOBAL_VARIABLES_SECTION {
       char blk2[100];
 };
 
-int_main(ee_ex, STACK_DEPTH_MEDIUM, int argc, char *argv[])
+int_main(ee_ex, STACK_SIZE_2K, int argc, char *argv[])
 {
       FILE *dev = fopen(dev_path, "r+");
 
@@ -418,7 +418,7 @@ static const I2C_config_t cfg = {
       .mode          = I2C_MODE__SLAVE,               // slave mode
 };
 
-int_main(slave, STACK_DEPTH_MEDIUM, int argc, char *argv[])
+int_main(slave, STACK_SIZE_2K, int argc, char *argv[])
 {
       FILE *dev = fopen(dev_path, "r+");
 

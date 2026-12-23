@@ -65,7 +65,7 @@ static bool transmit(struct UART_mem *hdl, u32_t timeout);
 MODULE_NAME(UART);
 
 static const _thread_attr_t SERVICE_ATTR = {
-        .stack_depth = _STACK_DEPTH_LOW,
+        .stack_size = _STACK_SIZE_1K,
         .priority = _PRIORITY_NORMAL,
         .detached = true,
 };

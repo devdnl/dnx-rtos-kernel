@@ -108,7 +108,7 @@ static int configure_str(port_t *hdl, const char *str);
 MODULE_NAME(MAX310X);
 
 static const _thread_attr_t THREAD_ATTR = {
-        .stack_depth = _STACK_DEPTH_LOW,
+        .stack_size = _STACK_SIZE_1K,
         .priority = _PRIORITY_NORMAL,
         .detached = true,
 };

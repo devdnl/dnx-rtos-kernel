@@ -130,7 +130,7 @@ static int get_window_size(tty_t *tty, TTY_window_size_t *ws);
 MODULE_NAME(TTY);
 
 static const _thread_attr_t SERVICE_IN_ATTR = {
-        .stack_depth = _STACK_DEPTH_LOW,
+        .stack_size = _STACK_SIZE_1K,
         .priority = _PRIORITY_NORMAL,
         .detached = true,
 };

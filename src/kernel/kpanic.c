@@ -131,7 +131,7 @@ int _kernel_panic_init(void)
                 return err;
         }
 
-        err = _task_create(app_crash_handler, "", _STACK_DEPTH_LOW, NULL, &kpanic_app_crash_task);
+        err = _task_create(app_crash_handler, "", _STACK_SIZE_1K, NULL, &kpanic_app_crash_task);
         if (!err) {
                 _task_set_priority(kpanic_app_crash_task, _PRIORITY_REALTIME);
         } else {

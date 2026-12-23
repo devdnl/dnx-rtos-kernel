@@ -121,7 +121,7 @@ static const DHT11_config_t cfg = {
       .pin_idx  = IOCTL_GPIO_PIN_IDX__DHT11
 };
 
-int_main(dht11, STACK_DEPTH_LOW, int argc, char *argv[])
+int_main(dht11, STACK_SIZE_1K, int argc, char *argv[])
 {
       FILE *dev = fopen("/dev/DHT11-0", "r+");
       if (dev) {

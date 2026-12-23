@@ -199,16 +199,25 @@ extern "C" {
 /** timeout value used to wait forever */
 #define _WAIT_FOREVER_MS (_MAX_DELAY_MS + 1)
 
-/** standard stack sizes (thread attributes) */
-#define _STACK_DEPTH_MINIMAL    ((1 * (__OS_TASK_MIN_STACK_DEPTH__)) + (__OS_IRQ_STACK_DEPTH__))
-#define _STACK_DEPTH_VERY_LOW   ((2 * (__OS_TASK_MIN_STACK_DEPTH__)) + (__OS_IRQ_STACK_DEPTH__))
-#define _STACK_DEPTH_LOW        ((4 * (__OS_TASK_MIN_STACK_DEPTH__)) + (__OS_IRQ_STACK_DEPTH__))
-#define _STACK_DEPTH_MEDIUM     ((8 * (__OS_TASK_MIN_STACK_DEPTH__)) + (__OS_IRQ_STACK_DEPTH__))
-#define _STACK_DEPTH_LARGE      ((16 * (__OS_TASK_MIN_STACK_DEPTH__)) + (__OS_IRQ_STACK_DEPTH__))
-#define _STACK_DEPTH_VERY_LARGE ((32 * (__OS_TASK_MIN_STACK_DEPTH__)) + (__OS_IRQ_STACK_DEPTH__))
-#define _STACK_DEPTH_HUGE       ((64 * (__OS_TASK_MIN_STACK_DEPTH__)) + (__OS_IRQ_STACK_DEPTH__))
-#define _STACK_DEPTH_VERY_HUGE  ((128 * (__OS_TASK_MIN_STACK_DEPTH__)) + (__OS_IRQ_STACK_DEPTH__))
-#define _STACK_DEPTH_CUSTOM(depth) (depth))
+/**
+ * standard stack sizes of threads [B] (thread attributes, the same values as STACK_SIZE_* of libc):
+ * stack used by the thread code only, stack of interrupts (__OS_IRQ_STACK_DEPTH__) and kernel
+ * (__OS_IO_STACK_DEPTH__) is added by the kernel
+ */
+#define _STACK_SIZE_256           256
+#define _STACK_SIZE_512           512
+#define _STACK_SIZE_768           768
+#define _STACK_SIZE_1K            1024
+#define _STACK_SIZE_1K5           1536
+#define _STACK_SIZE_2K            2048
+#define _STACK_SIZE_3K            3072
+#define _STACK_SIZE_4K            4096
+#define _STACK_SIZE_6K            6144
+#define _STACK_SIZE_8K            8192
+#define _STACK_SIZE_12K           12288
+#define _STACK_SIZE_16K           16384
+#define _STACK_SIZE_32K           32768
+#define _STACK_SIZE_CUSTOM(bytes) (bytes)
 
 /** spinlock initializer */
 #define SYS_SPINLOCK_INIT   \

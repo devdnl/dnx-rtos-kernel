@@ -62,7 +62,7 @@ static bool assert_hook_suspend;
 #endif
 
 static StaticTask_t xIdleTaskTCB[_CPUCTL_CORE_NUM];
-static StackType_t uxIdleTaskStack[_CPUCTL_CORE_NUM][_STACK_DEPTH_MINIMAL];
+static StackType_t uxIdleTaskStack[_CPUCTL_CORE_NUM][(__OS_TASK_MIN_STACK_DEPTH__) + (__OS_IRQ_STACK_DEPTH__)];
 
 /*==============================================================================
   Exported object definitions

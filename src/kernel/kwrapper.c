@@ -237,6 +237,23 @@ task_t *_kernel_get_idle_task_handle(void)
 
 //==============================================================================
 /**
+ * @brief  Function calculates stack depth of task: stack size used by task code
+ *         (at least minimal task stack) and stack used by interrupts.
+ *
+ * @param  stack_size   stack size [B] used by task code
+ *
+ * @return Stack depth [levels].
+ */
+//==============================================================================
+size_t _task_stack_depth(size_t stack_size)
+{
+        size_t depth = (stack_size + sizeof(StackType_t) - 1) / sizeof(StackType_t);
+
+        return max(depth, (size_t)(__OS_TASK_MIN_STACK_DEPTH__)) + (__OS_IRQ_STACK_DEPTH__);
+}
+
+//==============================================================================
+/**
  * @brief Function create new task and if enabled add to monitor list
  *
  * Function by default allocate memory for task data (localized in task tag)
@@ -244,18 +261,18 @@ task_t *_kernel_get_idle_task_handle(void)
  *
  * @param[in ] func             task code
  * @param[in ] name             task name
- * @param[in ] stack_depth      stack deep
+ * @param[in ] stack_size       stack size [B] used by task code, stack of interrupts is added
  * @param[in ] argv             argument pointer (can be NULL)
  * @param[out] task             task handle (can be NULL)
  *
  * @return On of errno value.
  */
 //==============================================================================
-int _task_create(task_func_t func, const char *name, const size_t stack_depth, void *argv, task_t **task)
+int _task_create(task_func_t func, const char *name, const size_t stack_size, void *argv, task_t **task)
 {
         int err = EINVAL;
 
-        if (func && name && stack_depth) {
+        if (func && name && stack_size) {
                 int scheduler_status = xTaskGetSchedulerState();
                 UBaseType_t parent_priority = _PRIORITY(0);
 
@@ -277,7 +294,7 @@ int _task_create(task_func_t func, const char *name, const size_t stack_depth, v
                                                                                            : parent_priority;
 
                 TaskHandle_t tsk = NULL;
-                if (xTaskCreate(func, name, stack_depth, argv, child_priority, &tsk) == pdPASS) {
+                if (xTaskCreate(func, name, _task_stack_depth(stack_size), argv, child_priority, &tsk) == pdPASS) {
 
                         if (task) {
                                 *task = tsk;

@@ -719,17 +719,17 @@ this:SetToolTip("TCPIP_THREAD_NAME: The name assigned to the main tcpip thread."
 #define __NETWORK_TCPIP_THREAD_NAME__ "tcpipd"
 /*--
 this:AddWidget("Combobox", "TCPIP_THREAD_STACKSIZE")
-this:AddItem("Low stack size", "_STACK_DEPTH_LOW")
-this:AddItem("Medium stack size", "_STACK_DEPTH_MEDIUM")
-this:AddItem("Large stack size", "_STACK_DEPTH_LARGE")
-this:AddItem("Very large stack size", "_STACK_DEPTH_VERY_LARGE")
-this:AddItem("Huge stack size", "_STACK_DEPTH_HUGE")
-this:AddItem("Very huge stack size", "_STACK_DEPTH_VERY_HUGE")
+this:AddItem("1 KiB", "_STACK_SIZE_1K")
+this:AddItem("2 KiB", "_STACK_SIZE_2K")
+this:AddItem("4 KiB", "_STACK_SIZE_4K")
+this:AddItem("8 KiB", "_STACK_SIZE_8K")
+this:AddItem("16 KiB", "_STACK_SIZE_16K")
+this:AddItem("32 KiB", "_STACK_SIZE_32K")
 this:SetToolTip("TCPIP_THREAD_STACKSIZE: The stack size used by the main tcpip thread. "..
-                "The stack size value itself is platform-dependent, but is passed to "..
+                "Stack size in bytes (stack of interrupts and kernel is added), passed to "..
                 "sys_thread_new() when the thread is created.")
 --*/
-#define __NETWORK_TCPIP_THREAD_STACKSIZE__ _STACK_DEPTH_LOW
+#define __NETWORK_TCPIP_THREAD_STACKSIZE__ _STACK_SIZE_1K
 /*--
 this:AddWidget("Spinbox", -128, 127, "TCPIP_THREAD_PRIO")
 this:SetToolTip("TCPIP_THREAD_PRIO: The priority assigned to the main tcpip thread. "..
@@ -751,17 +751,17 @@ this:SetToolTip("SLIPIF_THREAD_NAME: The name assigned to the slipif_loop thread
 #define __NETWORK_SLIPIF_THREAD_NAME__ "slipifd"
 /*--
 this:AddWidget("Combobox", "SLIPIF_THREAD_STACKSIZE")
-this:AddItem("Low stack size", "_STACK_DEPTH_LOW")
-this:AddItem("Medium stack size", "_STACK_DEPTH_MEDIUM")
-this:AddItem("Large stack size", "_STACK_DEPTH_LARGE")
-this:AddItem("Very large stack size", "_STACK_DEPTH_VERY_LARGE")
-this:AddItem("Huge stack size", "_STACK_DEPTH_HUGE")
-this:AddItem("Very huge stack size", "_STACK_DEPTH_VERY_HUGE")
+this:AddItem("1 KiB", "_STACK_SIZE_1K")
+this:AddItem("2 KiB", "_STACK_SIZE_2K")
+this:AddItem("4 KiB", "_STACK_SIZE_4K")
+this:AddItem("8 KiB", "_STACK_SIZE_8K")
+this:AddItem("16 KiB", "_STACK_SIZE_16K")
+this:AddItem("32 KiB", "_STACK_SIZE_32K")
 this:SetToolTip("SLIPIF_THREAD_STACKSIZE: The stack size used by the main tcpip thread. "..
-                "The stack size value itself is platform-dependent, but is passed to "..
+                "Stack size in bytes (stack of interrupts and kernel is added), passed to "..
                 "sys_thread_new() when the thread is created.")
 --*/
-#define __NETWORK_SLIPIF_THREAD_STACKSIZE__ _STACK_DEPTH_LOW
+#define __NETWORK_SLIPIF_THREAD_STACKSIZE__ _STACK_SIZE_1K
 /*--
 this:AddWidget("Spinbox", -128, 127, "SLIPIF_THREAD_PRIO")
 this:SetToolTip("SLIPIF_THREAD_PRIO: The priority assigned to the main tcpip thread. "..
@@ -776,17 +776,17 @@ this:SetToolTip("DEFAULT_THREAD_NAME: The name assigned to any other lwIP thread
 #define __NETWORK_DEFAULT_THREAD_NAME__ "lwipd"
 /*--
 this:AddWidget("Combobox", "DEFAULT_THREAD_STACKSIZE")
-this:AddItem("Low stack size", "_STACK_DEPTH_LOW")
-this:AddItem("Medium stack size", "_STACK_DEPTH_MEDIUM")
-this:AddItem("Large stack size", "_STACK_DEPTH_LARGE")
-this:AddItem("Very large stack size", "_STACK_DEPTH_VERY_LARGE")
-this:AddItem("Huge stack size", "_STACK_DEPTH_HUGE")
-this:AddItem("Very huge stack size", "_STACK_DEPTH_VERY_HUGE")
+this:AddItem("1 KiB", "_STACK_SIZE_1K")
+this:AddItem("2 KiB", "_STACK_SIZE_2K")
+this:AddItem("4 KiB", "_STACK_SIZE_4K")
+this:AddItem("8 KiB", "_STACK_SIZE_8K")
+this:AddItem("16 KiB", "_STACK_SIZE_16K")
+this:AddItem("32 KiB", "_STACK_SIZE_32K")
 this:SetToolTip("DEFAULT_THREAD_STACKSIZE: The stack size used by the main tcpip thread. "..
-                "The stack size value itself is platform-dependent, but is passed to "..
+                "Stack size in bytes (stack of interrupts and kernel is added), passed to "..
                 "sys_thread_new() when the thread is created.")
 --*/
-#define __NETWORK_DEFAULT_THREAD_STACKSIZE__ _STACK_DEPTH_LOW
+#define __NETWORK_DEFAULT_THREAD_STACKSIZE__ _STACK_SIZE_1K
 /*--
 this:AddWidget("Spinbox", -128, 127, "DEFAULT_THREAD_PRIO")
 this:SetToolTip("DEFAULT_THREAD_PRIO: The priority assigned to the main tcpip thread. "..

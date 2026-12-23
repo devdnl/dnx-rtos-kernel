@@ -142,7 +142,7 @@ sys_thread_t lwip_sys_thread_new(const char *name, lwip_thread_fn thread, void *
 
         UNUSED_ARG1(name);
 
-        _thread_attr_t attr = {.priority = prio, .stack_depth = stacksize, .detached = true};
+        _thread_attr_t attr = {.priority = prio, .stack_size = stacksize, .detached = true};
 
         sys_thread_t thr = 0;
 

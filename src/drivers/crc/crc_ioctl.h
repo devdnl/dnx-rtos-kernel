@@ -71,7 +71,7 @@ GLOBAL_VARIABLES_SECTION {
       u32_t CRC;
 };
 
-int_main(crc_ex, STACK_DEPTH_MEDIUM, int argc, char *argv[])
+int_main(crc_ex, STACK_SIZE_2K, int argc, char *argv[])
 {
       FILE *dev = fopen(dev_path, "r+");
 
@@ -111,7 +111,7 @@ GLOBAL_VARIABLES_SECTION {
       u32_t CRC;
 };
 
-int_main(crc_ex, STACK_DEPTH_MEDIUM, int argc, char *argv[])
+int_main(crc_ex, STACK_SIZE_2K, int argc, char *argv[])
 {
       FILE *dev = fopen(dev_path, "r+");
 

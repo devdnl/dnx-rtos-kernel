@@ -509,7 +509,9 @@ both the C preprocessor and make**:
   and effective IDs, others set effective ID to own real or effective ID),
   `_process_umask`
   (`SYSCALL_UMASK`), `_process_get_owner` (real user ID of main thread, used
-  by kill). The program table magic is `ASV3` (entry with `flags`); appsets
+  by kill). The program table magic is `ASV4` (entry with `flags`,
+  `stack_percent` and `stack_offset`: change of stack size of all threads of
+  the program, `get_stack_size()` in `process.c`); appsets
   built for older kernels are rejected. Checks are done only in syscalls
   (`src/kernel/syscall.c`) by `_vfs_access()` / `_vfs_access_parent()`
   (`fs/vfs.h`): owner/group/other bits, root (uid 0) passes all, `dev://`
@@ -591,6 +593,16 @@ repositories, so the interface between them must stay consistent:
   `libtui` library (nano, mc, dialog). In raw mode input bytes go directly to
   the reader and output bypasses the screen buffer; `dsh` switches the
   terminal back to line mode before each prompt.
+- **Stack sizes**: `_STACK_SIZE_*` (`sysapi.h`), `_thread_attr_t::stack_size`
+  and `stack_size` of the program entry are in bytes of the thread code only
+  (the same values as `STACK_SIZE_*` of the workspace libc). The kernel adds
+  its parts in one place each: `_task_create()` (`_task_stack_depth()`,
+  `kwrapper.c`) converts bytes to levels (at least
+  `__OS_TASK_MIN_STACK_DEPTH__`) and adds `__OS_IRQ_STACK_DEPTH__` for every
+  task; `get_stack_size()` (`process.c`) adds `__OS_IO_STACK_DEPTH__` for
+  threads of processes (programs, kworker: drivers and network). Process and
+  thread statistics report whole stacks in bytes (`u32_t`). lwIP thread stack
+  sizes (`__NETWORK_*_THREAD_STACKSIZE__`) are bytes too.
 - **Thread and process lifetime**: a finished thread that is not detached
   stays a zombie (thread ID reserved) until `thread_join` releases it, kernel
   (kworker) threads are always detached. `process_kill` does not remove the

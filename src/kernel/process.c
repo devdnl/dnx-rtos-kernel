@@ -63,7 +63,7 @@
 
 #define SHEBANGLEN 64
 
-#define APPSET_TABLE_MAGIC 0x33565341
+#define APPSET_TABLE_MAGIC 0x34565341
 
 /*
  * Programs started from files of file system (appsetfs): command in path form and program search
@@ -170,6 +170,7 @@ static void process_free(_process_t *proc);
 
 static bool is_appset_table_valid(const _program_table_desc_t *table);
 static bool is_program_entry_known(const _program_entry_t *entry);
+static size_t get_stack_size(const _program_entry_t *entry, size_t stack_size);
 static int file_ioctl(kfile_t *file, int request, ...);
 
 #if defined(CMD_PATHS)
@@ -421,10 +422,9 @@ int _process_create(const char *cmd, const _process_attr_t *attr, pid_t *pid)
         }
 
         ATOMIC (process_mtx) {
-                size_t stack_size = *proc->pdata->stack_depth + (__OS_IRQ_STACK_DEPTH__) + (__OS_IO_STACK_DEPTH__);
-                stack_size = max(stack_size, _STACK_DEPTH_MINIMAL);
+                size_t stack_size = get_stack_size(proc->pdata, *proc->pdata->stack_size);
 
-                proc->main_task.stack_size = stack_size;
+                proc->main_task.stack_depth = _task_stack_depth(stack_size);
                 proc->main_task.kernelspace = (proc->flag & PROC_FLAG_KWORKER);
                 proc->main_task.id = 0;
                 proc->main_task.syscalls_per_sec = 0;
@@ -440,8 +440,7 @@ int _process_create(const char *cmd, const _process_attr_t *attr, pid_t *pid)
 
                 proc->main_task.start_args = task_args;
 
-                err = _task_create(process_code, proc->pdata->name, proc->main_task.stack_size, task_args,
-                        &proc->main_task.task);
+                err = _task_create(process_code, proc->pdata->name, stack_size, task_args, &proc->main_task.task);
                 if (!err) {
                         if (attr) {
                                 i16_t priority = min(attr->priority, _PRIORITY_HIGHEST);
@@ -1990,11 +1989,10 @@ int _process_thread_create(_process_t *proc, thread_func_t func, const _thread_a
                                 args->proc = proc;
                                 args->task_data = td;
 
-                                size_t stack_depth = attr ? attr->stack_depth : _STACK_DEPTH_LOW;
-                                size_t stack_size = stack_depth + (__OS_IRQ_STACK_DEPTH__) + (__OS_IO_STACK_DEPTH__);
-                                stack_size = max(stack_size, _STACK_DEPTH_MINIMAL);
+                                size_t stack_size = get_stack_size(proc->pdata,
+                                        attr ? attr->stack_size : _STACK_SIZE_1K);
 
-                                td->stack_size = stack_size;
+                                td->stack_depth = _task_stack_depth(stack_size);
                                 td->id = id;
                                 td->curr_syscall = NO_SYSCALL;
                                 td->kernelspace = (proc->flag & PROC_FLAG_KWORKER);
@@ -2013,7 +2011,7 @@ int _process_thread_create(_process_t *proc, thread_func_t func, const _thread_a
 
                                 td->start_args = args;
 
-                                err = _task_create(thread_code, "", td->stack_size, args, &td->task);
+                                err = _task_create(thread_code, "", stack_size, args, &td->task);
                                 if (!err) {
 
                                         td->running = true;
@@ -2237,9 +2235,9 @@ int _process_thread_get_stat(pid_t pid, tid_t tid, _thread_stat_t *stat)
 
                         stat->priority = _task_get_priority(td->task);
 
-                        stat->stack_size = td->stack_size;
+                        stat->stack_size = td->stack_depth * sizeof(StackType_t);
 
-                        stat->stack_max_usage = td->stack_size - _task_get_free_stack(td->task);
+                        stat->stack_max_usage = (td->stack_depth - _task_get_free_stack(td->task)) * sizeof(StackType_t);
 
                         stat->syscalls_per_sec = td->syscalls_per_sec;
 
@@ -2369,7 +2367,7 @@ int _process_thread_exit(int exit)
                         }
 
                         while (true) {
-                                int err = _task_create(_kill_thread_helper, "", _STACK_DEPTH_MINIMAL,
+                                int err = _task_create(_kill_thread_helper, "", _STACK_SIZE_TASK_MIN,
                                         _task_get_handle(), NULL);
                                 while (!err) {
                                         _sleep_ms(10);
@@ -2778,15 +2776,15 @@ bool _process_is_consistent(bool isr)
                         goto end;
                 }
 
-                sanity_ok = (p->pdata->stack_depth != NULL);
+                sanity_ok = (p->pdata->stack_size != NULL);
                 if (!sanity_ok) {
                         if (not isr) {
-                                _printk("PID %u: NULL stack depth pointer!", p->pid);
+                                _printk("PID %u: NULL stack size pointer!", p->pid);
                         }
                         goto end;
                 }
 
-                sanity_ok = (*p->pdata->stack_depth != 0);
+                sanity_ok = (*p->pdata->stack_size != 0);
                 if (!sanity_ok) {
                         if (not isr) {
                                 _printk("PID %u: 0 stack size!", p->pid);
@@ -2971,7 +2969,7 @@ bool _process_is_consistent(bool isr)
                                 goto end;
                         }
 
-                        sanity_ok = (td and td->task) ? (td->stack_size > 0) : true;
+                        sanity_ok = (td and td->task) ? (td->stack_depth > 0) : true;
                         if (!sanity_ok) {
                                 if (not isr) {
                                         _printk("PID %u: 0 stack size of thread %u!", p->pid, i);
@@ -3768,9 +3766,10 @@ static void process_get_stat(_process_t *proc, _process_stat_t *stat)
 
                         stat->syscalls_per_sec += td->syscalls_per_sec;
 
-                        stat->stack_max_usage += (td->stack_size - _task_get_free_stack(td->task));
+                        stat->stack_max_usage += (td->stack_depth - _task_get_free_stack(td->task)) *
+                                sizeof(StackType_t);
 
-                        stat->stack_size += td->stack_size;
+                        stat->stack_size += td->stack_depth * sizeof(StackType_t);
                 }
         }
 
@@ -4902,6 +4901,36 @@ static bool is_program_entry_known(const _program_entry_t *entry)
 
 //==============================================================================
 /**
+ * @brief  Function calculates stack size of program thread: stack size requested
+ *         by the program is changed by values of the program entry (appset
+ *         configuration), then stack used by kernel (syscalls) is added. Stack of
+ *         interrupts is added by _task_create().
+ *
+ * @param  entry        program entry
+ * @param  stack_size   stack size requested by program [B]
+ *
+ * @return Stack size [B].
+ */
+//==============================================================================
+static size_t get_stack_size(const _program_entry_t *entry, size_t stack_size)
+{
+        i64_t depth = (stack_size + sizeof(StackType_t) - 1) / sizeof(StackType_t);
+
+        if (entry->stack_percent or entry->stack_offset) {
+                depth += (depth * entry->stack_percent) / 100;
+                depth += entry->stack_offset / (i64_t)sizeof(StackType_t);
+        }
+
+        // stack depth of task is kept in 16-bit field
+        i64_t depth_max = UINT16_MAX - (__OS_IRQ_STACK_DEPTH__) - (__OS_IO_STACK_DEPTH__);
+        depth = max(depth, (i64_t)(__OS_TASK_MIN_STACK_DEPTH__));
+        depth = min(depth, depth_max);
+
+        return (depth + (__OS_IO_STACK_DEPTH__)) * sizeof(StackType_t);
+}
+
+//==============================================================================
+/**
  * @brief Function find program by name and return program descriptor container.
  *
  * @param name         program name
@@ -4912,14 +4941,14 @@ static bool is_program_entry_known(const _program_entry_t *entry)
 //==============================================================================
 static int find_program(const char *name, const _program_entry_t **prog)
 {
-        static const size_t kworker_stack_depth = __OS_TASK_MIN_STACK_DEPTH__;
+        static const size_t kworker_stack_size = _STACK_SIZE_TASK_MIN;
         static const size_t kworker_globals_size = 0;
 
         static const _program_entry_t kworker = {
                 .globals_size = &kworker_globals_size,
                 .main = _kworker_process,
                 .name = "kworker",
-                .stack_depth = &kworker_stack_depth,
+                .stack_size = &kworker_stack_size,
         };
 
         if (strncmp(name, "kworker", 128) == 0) {

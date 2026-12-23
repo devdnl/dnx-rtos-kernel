@@ -67,6 +67,9 @@ extern "C" {
 #define _PRIORITY_HIGHEST  ((int)((configMAX_PRIORITIES / 2) - 1))
 #define _PRIORITY_REALTIME ((int)(configMAX_PRIORITIES / 2))
 
+/** stack size of the smallest task [B] */
+#define _STACK_SIZE_TASK_MIN ((size_t)(__OS_TASK_MIN_STACK_DEPTH__) * sizeof(StackType_t))
+
 /*==============================================================================
   Exported types, enums definitions
 ==============================================================================*/
@@ -86,6 +89,7 @@ extern void _kernel_scheduler_unlock(void);
 extern void _kernel_release_resources(void);
 extern task_t *_kernel_get_idle_task_handle(void);
 extern int _task_create(task_func_t, const char *, const size_t, void *, task_t **);
+extern size_t _task_stack_depth(size_t);
 extern void _task_destroy(task_t *);
 extern void _task_exit(void);
 extern void _task_suspend(task_t *);

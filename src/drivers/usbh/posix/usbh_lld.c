@@ -119,7 +119,7 @@ static u32_t get32(const u8_t *buf);
   Local objects
 ==============================================================================*/
 static const _thread_attr_t THREAD_ATTR = {
-        .stack_depth = _STACK_DEPTH_LOW,
+        .stack_size = _STACK_SIZE_1K,
         .priority = _PRIORITY_NORMAL,
         .detached = true,
 };

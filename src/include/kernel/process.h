@@ -82,10 +82,12 @@ typedef struct _thread _thread_t;
 typedef struct {
         const char *name;           //!< program name
         const size_t *globals_size; //!< size of program global variables
-        const size_t *stack_depth;  //!< stack depth
+        const size_t *stack_size;   //!< stack size of main thread [B]
         const char ***pref_ram;     //!< preffered application RAM
         const uint32_t *flags;      //!< program flags (_PROGRAM_FLAG_*)
         process_func_t main;        //!< program main function
+        int16_t stack_percent;      //!< change of stack size of all threads [%] (0: no change)
+        int16_t stack_offset;       //!< change of stack size of all threads [B] (0: no change)
 } _program_entry_t;
 
 typedef struct {
@@ -112,7 +114,7 @@ typedef struct {
         u16_t CPU_load[_CPUCTL_CORE_NUM]; //!< CPU load
         u16_t syscalls_per_sec;           //!< syscalls/s
         u16_t syscalls_ctr;               //!< syscall counter
-        u16_t stack_size;                 //!< stack size
+        u16_t stack_depth;                //!< stack depth [levels] (with stack of interrupts and kernel)
         bool kernelspace;                 //!< execution in kernel space
         tid_t id;                         //!< thread id
         u8_t curr_syscall;                //!< current syscall

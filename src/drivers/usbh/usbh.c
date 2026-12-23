@@ -166,7 +166,7 @@ static u32_t get_be32(const u8_t *buf);
 MODULE_NAME(USBH);
 
 static const _thread_attr_t THREAD_ATTR = {
-        .stack_depth = _STACK_DEPTH_MEDIUM,
+        .stack_size = _STACK_SIZE_2K,
         .priority = _PRIORITY_NORMAL,
         .detached = true,
 };

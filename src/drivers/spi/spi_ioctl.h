@@ -167,7 +167,7 @@ static const SPI_config_t cfg = {
      .CS_pin_idx  = IOCTL_GPIO_PIN_NO__CS0            // pin number of CS0
 };
 
-int_main(spi_ex, STACK_DEPTH_MEDIUM, int argc, char *argv[])
+int_main(spi_ex, STACK_SIZE_2K, int argc, char *argv[])
 {
       FILE *dev = fopen(dev_path, "r+");
 
@@ -222,7 +222,7 @@ GLOBAL_VARIABLES_SECTION {
       char blk[100];
 };
 
-int_main(spi_ex, STACK_DEPTH_MEDIUM, int argc, char *argv[])
+int_main(spi_ex, STACK_SIZE_2K, int argc, char *argv[])
 {
       FILE *dev = fopen(dev_path, "r+");
 
@@ -276,7 +276,7 @@ GLOBAL_VARIABLES_SECTION {
       char rx[5];
 };
 
-int_main(spi_ex, STACK_DEPTH_MEDIUM, int argc, char *argv[])
+int_main(spi_ex, STACK_SIZE_2K, int argc, char *argv[])
 {
       FILE *dev = fopen(dev_path, "r+");
 

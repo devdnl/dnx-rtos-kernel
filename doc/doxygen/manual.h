@@ -229,7 +229,7 @@ A simple program is presented in this section.
     /// @brief Example program main function
     /// @param argc        number of arguments
     /// @param argv        list of arguments
-    int_main(example_program, STACK_DEPTH_LOW, int argc, char *argv[])
+    int_main(example_program, STACK_SIZE_1K, int argc, char *argv[])
     {
             // access to global variable
             global->my_variable = my_constant;

@@ -319,8 +319,8 @@ typedef struct {
         u16_t socket_count;       //!< number of used sockets
         u16_t threads_count;      //!< number of threads
         u16_t CPU_load;           //!< CPU load (1% = 10)
-        u16_t stack_size;         //!< stack size
-        u16_t stack_max_usage;    //!< max stack usage
+        u32_t stack_size;         //!< stack size of all threads [B]
+        u32_t stack_max_usage;    //!< max stack usage of all threads [B]
         i16_t priority;           //!< priority
         u16_t syscalls_per_sec;   //!< syscalls per second
         uid_t uid;                //!< user ID of main thread (0 without permissions)
@@ -335,8 +335,8 @@ typedef struct {
 typedef struct {
         tid_t tid;              //!< thread ID
         u16_t CPU_load;         //!< CPU load (1% = 10)
-        u16_t stack_size;       //!< stack size
-        u16_t stack_max_usage;  //!< max stack usage
+        u32_t stack_size;       //!< stack size [B]
+        u32_t stack_max_usage;  //!< max stack usage [B]
         i16_t priority;         //!< priority
         u16_t syscalls_per_sec; //!< syscalls per second
 } _thread_stat_t;
@@ -347,7 +347,7 @@ typedef struct {
  * The type represent thread attributes that configures thread settings.
  */
 typedef struct {
-        size_t stack_depth; //!< stack depth
+        size_t stack_size;  //!< stack size [B] (_STACK_SIZE_*), stack of interrupts and kernel is added
         i16_t priority;     //!< thread priority
         bool detached;      //!< independent thread (without join possibility)
 } _thread_attr_t;

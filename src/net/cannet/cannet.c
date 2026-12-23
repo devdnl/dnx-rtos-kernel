@@ -343,7 +343,7 @@ int CANNET_ifinit(void **ctx, const char *if_path)
                 cannet->thread_run = true;
 
                 static const _thread_attr_t attr = {.priority = _PRIORITY_NORMAL,
-                        .stack_depth = _STACK_DEPTH_LOW,
+                        .stack_size = _STACK_SIZE_1K,
                         .detached = true};
 
                 int merr = sys_mutex_create(KMTX_TYPE_RECURSIVE, &cannet->mutex);
