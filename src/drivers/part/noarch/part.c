@@ -818,67 +818,120 @@ static int read_gpt(kfile_t *dev, u64_t lba, table_t *tbl)
 
 //==============================================================================
 /**
- * @brief  Function reads partition table (GPT or MBR) of device.
+ * @brief  Function checks if sector is a boot sector of FAT, exFAT or NTFS
+ *         volume (it has the same signature as MBR).
+ *
+ * @param  sector       sector
+ *
+ * @return If sector is a volume boot sector then true is returned, otherwise false.
+ */
+//==============================================================================
+static bool is_volume_boot_sector(const u8_t *sector)
+{
+        if ((sector[0] != 0xEB) && (sector[0] != 0xE9)) {
+                return false;
+        }
+
+        if ((memcmp(sector + 3, "EXFAT   ", 8) == 0) || (memcmp(sector + 3, "NTFS    ", 8) == 0)) {
+                return true;
+        }
+
+        /* FAT: BIOS parameter block */
+        u32_t bytes_per_sector = sector[11] | (sector[12] << 8);
+        u32_t sectors_per_cluster = sector[13];
+        u32_t reserved_sectors = sector[14] | (sector[15] << 8);
+        u32_t fats = sector[16];
+        u32_t media = sector[21];
+
+        return (bytes_per_sector >= 512) && (bytes_per_sector <= 4096) &&
+               ((bytes_per_sector & (bytes_per_sector - 1)) == 0) &&
+               (sectors_per_cluster != 0) && ((sectors_per_cluster & (sectors_per_cluster - 1)) == 0) &&
+               (reserved_sectors != 0) && ((fats == 1) || (fats == 2)) &&
+               ((media == 0xF0) || (media >= 0xF8));
+}
+
+//==============================================================================
+/**
+ * @brief  Function reads partition table (GPT or MBR) of device. Device without
+ *         partition table: partition 1 is the whole device.
  *
  * @param  dev          device
  * @param  tbl          partition table
  *
- * @return One of errno value (errno.h).
+ * @return One of errno value (errno.h), EMEDIUMTYPE: damaged GPT.
  */
 //==============================================================================
 static int read_table(kfile_t *dev, table_t *tbl)
 {
-        int err = read_sector(dev, 0, tbl->sector);
+        struct stat st;
+        int err = sys_fstat(dev, &st);
+        if (!err) {
+                err = read_sector(dev, 0, tbl->sector);
+        }
         if (err) {
                 return err;
         }
 
-        /*
-         * GPT: protective MBR (type 0xEE). Damaged protective MBR (no signature
-         * or no partitions): GPT is used when its header is valid.
-         */
+        const u64_t dev_sectors = st.st_size / SECTOR_SIZE;
         bool mbr = (MBR_get_boot_signature(tbl->sector) == MBR_SIGNATURE);
-        bool gpt = !mbr;
+        bool gpt = false;
         bool empty = true;
+
+        memset(tbl->entry, 0, sizeof(tbl->entry));
 
         for (int i = 0; mbr && (i < 4); i++) {
                 const u8_t *entry = tbl->sector + MBR_PARTITION_1_ENTRY_OFFSET + MBR_PARTITION_ENTRY_SIZE * i;
+                const u32_t first_lba = MBR_get_partition_first_LBA_sector(i + 1, tbl->sector);
+                const u32_t sectors = MBR_get_partition_number_of_sectors(i + 1, tbl->sector);
+
+                /* code or text of boot sector instead of partition entries */
+                if (((entry[MBR_PARTITION_ENTRY_STATUS_OFFSET] & 0x7F) != 0) ||
+                        (sectors && ((first_lba == 0) || (first_lba >= dev_sectors)) &&
+                         is_volume_boot_sector(tbl->sector))) {
+                        mbr = false;
+                        break;
+                }
+
                 if (entry[MBR_PARTITION_ENTRY_PARTITION_TYPE_OFFSET] == MBR_TYPE_GPT) {
                         gpt = true;
                 }
-                if (MBR_get_partition_number_of_sectors(i + 1, tbl->sector)) {
+
+                if (sectors) {
+                        tbl->entry[i].first_lba = first_lba;
+                        tbl->entry[i].sectors = sectors;
                         empty = false;
                 }
         }
 
-        if (gpt || empty) {
-                memset(tbl->entry, 0, sizeof(tbl->entry));
-
-                err = read_gpt(dev, 1, tbl);
-
-                if (err == EMEDIUMTYPE) {
-                        /* primary header or entries damaged: backup header in the last sector */
-                        struct stat st;
-                        err = sys_fstat(dev, &st);
-                        if (!err) {
-                                err = (st.st_size >= 3 * SECTOR_SIZE)
-                                        ? read_gpt(dev, (st.st_size / SECTOR_SIZE) - 1, tbl)
-                                        : EMEDIUMTYPE;
-                        }
-                }
-
-                /* MBR without partitions and without GPT: empty partition table */
-                if (!gpt && mbr && (err == EMEDIUMTYPE)) {
-                        memset(tbl->entry, 0, sizeof(tbl->entry));
-                        err = ESUCC;
-                }
-
-                return err;
+        if (mbr && !empty && !gpt) {
+                return ESUCC;
         }
 
-        for (int i = 0; i < 4; i++) {
-                tbl->entry[i].first_lba = MBR_get_partition_first_LBA_sector(i + 1, tbl->sector);
-                tbl->entry[i].sectors = MBR_get_partition_number_of_sectors(i + 1, tbl->sector);
+        const bool volume = (!mbr || empty) && is_volume_boot_sector(tbl->sector);
+
+        if (!volume) {
+                /*
+                 * GPT: protective MBR (type 0xEE). Damaged protective MBR (no
+                 * signature or no partitions): GPT is used when its primary
+                 * header is valid.
+                 */
+                err = read_gpt(dev, 1, tbl);
+
+                if (mbr && gpt && (err == EMEDIUMTYPE)) {
+                        /* primary header or entries damaged: backup header in the last sector */
+                        return (dev_sectors >= 3) ? read_gpt(dev, dev_sectors - 1, tbl) : EMEDIUMTYPE;
+                }
+
+                if (err != EMEDIUMTYPE) {
+                        return err;
+                }
+        }
+
+        memset(tbl->entry, 0, sizeof(tbl->entry));
+
+        /* MBR without partitions: empty partition table, otherwise no table: whole device */
+        if (!mbr || volume) {
+                tbl->entry[0].sectors = (dev_sectors < UINT32_MAX) ? dev_sectors : UINT32_MAX;
         }
 
         return ESUCC;
@@ -1100,7 +1153,7 @@ static int read_partition_table(PART_t *hdl, bool nodes)
                 sys_mutex_unlock(hdl->mutex);
         }
 
-        /* read error: instances are not changed, missing table: no partitions */
+        /* read error: instances are not changed, damaged table: no partitions */
         if (!err || (err == EMEDIUMTYPE)) {
                 if (err) {
                         memset(tbl->entry, 0, sizeof(tbl->entry));

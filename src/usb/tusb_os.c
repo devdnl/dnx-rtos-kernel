@@ -161,10 +161,15 @@ void osal_spin_deinit(osal_spinlock_t *ctx)
 //==============================================================================
 void osal_spin_lock(osal_spinlock_t *ctx, bool in_isr)
 {
-        UNUSED_ARG1(ctx);
-
         if (!in_isr) {
                 sys_critical_section_begin();
+        } else {
+#if (configNUMBER_OF_CORES > 1)
+                /* the thread can be executed by the other core */
+                *ctx = taskENTER_CRITICAL_FROM_ISR();
+#else
+                UNUSED_ARG1(ctx);
+#endif
         }
 }
 
@@ -178,10 +183,14 @@ void osal_spin_lock(osal_spinlock_t *ctx, bool in_isr)
 //==============================================================================
 void osal_spin_unlock(osal_spinlock_t *ctx, bool in_isr)
 {
-        UNUSED_ARG1(ctx);
-
         if (!in_isr) {
                 sys_critical_section_end();
+        } else {
+#if (configNUMBER_OF_CORES > 1)
+                taskEXIT_CRITICAL_FROM_ISR(*ctx);
+#else
+                UNUSED_ARG1(ctx);
+#endif
         }
 }
 

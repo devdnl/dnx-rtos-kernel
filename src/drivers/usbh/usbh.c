@@ -668,6 +668,14 @@ static int configure_str(const char *str)
         cfg.vbus_pin_idx = vbus_pin;
         cfg.vbus_active_low = sys_opt_get_bool(str, "vbus_low", false);
 
+        int reset_port = sys_opt_get_int(str, "phy_rst_port", -1);
+        int reset_pin = sys_opt_get_int(str, "phy_rst_pin", -1);
+
+        cfg.phy_reset_used = (reset_port >= 0) && (reset_pin >= 0);
+        cfg.phy_reset_port_idx = reset_port;
+        cfg.phy_reset_pin_idx = reset_pin;
+        cfg.phy_reset_active_low = sys_opt_get_bool(str, "phy_rst_low", false);
+
         return configure(&cfg);
 }
 

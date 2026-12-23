@@ -5,10 +5,12 @@ ifeq ($(__ENABLE_USBD__), _YES_)
    USB_DEVICE := $(filter $(TARGET), stm32f1 stm32f4 stm32f7 stm32h7 posix)
 endif
 
-# stm32f4: library of STMicroelectronics is used (drivers/usbh/stm32f4)
 ifeq ($(__ENABLE_USBH__), _YES_)
-   USB_HOST := $(filter $(TARGET), stm32h7 posix)
+   USB_HOST := $(filter $(TARGET), stm32f1 stm32f4 stm32f7 stm32h7 rpcm0 posix)
 endif
+
+# STM32: OTG peripherals (dwc2), STM32F102/F103: USB FS (fsdev, only device)
+USB_STM32 := $(filter $(TARGET), stm32f1 stm32f4 stm32f7 stm32h7)
 
 ifneq ($(USB_DEVICE)$(USB_HOST),)
    HDRLOC_NOARCH += usb
@@ -18,9 +20,16 @@ ifneq ($(USB_DEVICE)$(USB_HOST),)
    CSRC_NOARCH   += usb/tinyusb/common/tusb_fifo.c
 
    # OTG peripherals (STM32F1: F105/F107 dwc2, F102/F103 fsdev, selected in sources by CPU family)
-   ifneq ($(TARGET), posix)
+   ifneq ($(USB_STM32),)
       CSRC_ARCH += usb/stm32fx/usb_otg.c
       CSRC_ARCH += usb/tinyusb/portable/synopsys/dwc2/dwc2_common.c
+   endif
+
+   # Pico SDK is not used: functions needed by the stack are in directory compat
+   ifeq ($(TARGET), rpcm0)
+      HDRLOC_ARCH += usb/rpcm0/compat
+      CSRC_ARCH   += usb/rpcm0/usb_rp2040.c
+      CSRC_ARCH   += usb/tinyusb/portable/raspberrypi/rp2040/rp2040_usb.c
    endif
 
    ifeq ($(TARGET), stm32f1)
@@ -34,7 +43,7 @@ ifneq ($(USB_DEVICE),)
    CSRC_NOARCH += usb/tinyusb/class/hid/hid_device.c
    CSRC_NOARCH += usb/tinyusb/class/msc/msc_device.c
 
-   ifneq ($(TARGET), posix)
+   ifneq ($(USB_STM32),)
       CSRC_ARCH += usb/tinyusb/portable/synopsys/dwc2/dcd_dwc2.c
    endif
 
@@ -49,7 +58,11 @@ ifneq ($(USB_HOST),)
    CSRC_NOARCH += usb/tinyusb/host/hub.c
    CSRC_NOARCH += usb/tinyusb/class/msc/msc_host.c
 
-   ifneq ($(TARGET), posix)
+   ifneq ($(USB_STM32),)
       CSRC_ARCH += usb/tinyusb/portable/synopsys/dwc2/hcd_dwc2.c
+   endif
+
+   ifeq ($(TARGET), rpcm0)
+      CSRC_ARCH += usb/tinyusb/portable/raspberrypi/rp2040/hcd_rp2040.c
    endif
 endif

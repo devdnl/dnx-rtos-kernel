@@ -1298,10 +1298,8 @@
 		["__USBD_MSC_LUNS__"]="2";
 	};
 	["config/arch/stm32f4/usbh_flags.h"]={
-		["__USBH_DEBUG_MSG__"]="_NO_";
-		["__USBH_ENABLE_DMA_TRANSFER__"]="_YES_";
-		["__USBH_IRQ_PRIORITY__"]="__CPU_DEFAULT_IRQ_PRIORITY__";
-		["__USBH_PHY_RESET_PIN__"]="NONE";
+		["__USBH_HIGH_SPEED__"]="_YES_";
+		["__USBH_MSC_DISKS__"]="4";
 	};
 	["config/arch/stm32f4/wdg_flags.h"]={
 		["__WDG_CLK_DIVIDER__"]="256";

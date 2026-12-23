@@ -7,7 +7,7 @@ Brief   USB Host driver
 
         MIT License
 
-        Copyright (C) 2019  <daniel.zorychta@gmail.com>
+        Copyright (C) 2026  <daniel.zorychta@gmail.com>
 
         Permission is hereby granted, free of charge, to any person obtaining
         a copy of this software and associated documentation files (the
@@ -45,29 +45,19 @@ this:SetTitle("Home > Microcontroller > USBH", "The USBH module configuration.")
 ++*/
 
 /*--
-this:AddWidget("Editline", false, "PHY reset pin")
---*/
-#define __USBH_PHY_RESET_PIN__ NONE
-
-/*--
-this:AddWidget("Combobox", "Debug messages")
-this:AddItem("No", "_NO_")
+this:AddWidget("Combobox", "High speed")
 this:AddItem("Yes", "_YES_")
---*/
-#define __USBH_DEBUG_MSG__ _NO_
-
-/*--
-this:AddWidget("Combobox", "Enable DMA transfers")
 this:AddItem("No", "_NO_")
-this:AddItem("Yes", "_YES_")
+this:SetToolTip("OTG HS works at high speed with ULPI PHY.\n"..
+                "When disabled OTG HS uses full speed PHY of the microcontroller.")
 --*/
-#define __USBH_ENABLE_DMA_TRANSFER__ _NO_
+#define __USBH_HIGH_SPEED__ _YES_
 
 /*--
-this:AddWidget("Combobox", "IRQ priority")
-uC.AddPriorityItems(this, false)
+this:AddWidget("Spinbox", 1, 4, "Number of disks (MSC)")
+this:SetToolTip("Logical units of mass storage: pendrive has 1, card reader has 1 for each slot.")
 --*/
-#define __USBH_IRQ_PRIORITY__ __CPU_DEFAULT_IRQ_PRIORITY__
+#define __USBH_MSC_DISKS__ 1
 
 #endif /* _USBH_FLAGS_H_ */
 /*==============================================================================

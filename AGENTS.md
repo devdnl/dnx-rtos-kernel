@@ -76,8 +76,10 @@ edit the version in source files.
   the TinyUSB master branch, not modified, only used files, updated by
   `tinyusb_update.sh`, revision in `tinyusb/LICENSE.spdx`), `tusb_config.h`,
   OS abstraction `tusb_os.c`, `stm32fx/usb_otg.c` (OTG peripherals of STM32:
-  clocks, ULPI PHY, interrupts passed to the driver which uses the port).
-  `usbh/stm32f4` still uses the library of STMicroelectronics (SLA0044).
+  clocks, ULPI PHY, interrupts passed to the driver which uses the port),
+  `rpcm0/usb_rp2040.c` (RP2040, only USBH: clock, timer, interrupt handled by
+  core 0) and `rpcm0/compat/` (functions of Pico SDK needed by the TinyUSB
+  port, the SDK is not used).
 - `src/mm/` — heap, memory manager, shared memory.
 - `src/lib/`, `src/include/lib/` — kernel-internal libraries (printf family,
   llist, crc32, stropt, …). These are not the user-space libc.
@@ -387,9 +389,11 @@ both the C preprocessor and make**:
     the operation is in place (`EIO`); GCM by hardware only for IV of 12
     bytes and whole blocks, CTR hardware counter is 32-bit (DDI splits).
     Program `cryptotest` of the workspace (known answers, `-b` speed).
-  - `part` reads GPT (CRC checked, backup GPT when primary is damaged, GPT
-    header checked also when protective MBR is damaged) or
-    MBR (`IOCTL_STORAGE__READ_PARTITION_TABLE`). Disk instance (minor 0,
+  - `part` reads GPT (CRC checked, backup GPT when primary is damaged and the
+    protective MBR is valid, primary GPT header checked also when protective
+    MBR is damaged) or MBR (`IOCTL_STORAGE__READ_PARTITION_TABLE`). Device
+    without partition table (also FAT/exFAT/NTFS boot sector): partition 1 is
+    the whole device; MBR without partitions, damaged GPT: no partitions. Disk instance (minor 0,
     config `nodes`) creates partition instances with nodes `<nodes>[p]<n>`
     (minors 1..15) and `<nodes>-<name>` (named GPT partitions, minors 17..31)
     by `drv_instance_init()`, removes nodes of deleted partitions (not opened

@@ -34,14 +34,15 @@
 #include "gpio/gpio_ddi.h"
 #include "portable/synopsys/dwc2/dwc2_type.h"
 
-#if (__CPU_ARCH__ == stm32h7)
-#include "stm32h7/stm32h7xx.h"
+#if !defined(TUP_USBIP_DWC2)
+#error "USBH: the microcontroller does not have USB host (STM32F1: only F105 and F107)"
 #endif
 
 /*==============================================================================
   Local macros
 ==============================================================================*/
-#define VBUS_OFF_MS 300 /* supply of the device is switched off, also at restart of the port */
+#define VBUS_OFF_MS  300 /* supply of the device is switched off, also at restart of the port */
+#define PHY_RESET_MS 10  /* reset of ULPI PHY and start of its clock */
 /* bits of port register cleared by writing 1 (HPRT_ENABLE: port is disabled) */
 #define PORT_FLAGS (HPRT_CONN_DETECT | HPRT_ENABLE | HPRT_ENABLE_CHANGE | HPRT_OVER_CURRENT_CHANGE)
 
@@ -52,6 +53,7 @@
 /*==============================================================================
   Local function prototypes
 ==============================================================================*/
+static void set_pin(u8_t port_idx, u8_t pin_idx, bool level);
 static void set_vbus_pin(bool on);
 #if defined(USB_OTG_HS_PERIPH_BASE)
 static void set_port_power(dwc2_regs_t *dwc2, bool on);
@@ -87,6 +89,14 @@ int _USBH_LLD__init(const USBH_config_t *cfg, u8_t *rhport)
         active_port = (cfg->port == USBH_PORT__HS) ? USB_OTG_PORT__HS : USB_OTG_PORT__FS;
 
         const bool hs_phy = TUH_OPT_HIGH_SPEED && (cfg->port == USBH_PORT__HS);
+
+        if (hs_phy && cfg->phy_reset_used) {
+                /* also at restart of the port, clock of the PHY is checked below */
+                set_pin(cfg->phy_reset_port_idx, cfg->phy_reset_pin_idx, !cfg->phy_reset_active_low);
+                sys_sleep_ms(PHY_RESET_MS);
+                set_pin(cfg->phy_reset_port_idx, cfg->phy_reset_pin_idx, cfg->phy_reset_active_low);
+                sys_sleep_ms(PHY_RESET_MS);
+        }
 
         int err = _USB_OTG__init(active_port, USB_OTG_ROLE__HOST, hs_phy, rhport);
         if (!err) {
@@ -148,11 +158,25 @@ void _USBH_LLD__power_on(void)
 static void set_vbus_pin(bool on)
 {
         if (config.vbus_used) {
-                if (on != config.vbus_active_low) {
-                        _GPIO_DDI_set_pin(config.vbus_port_idx, config.vbus_pin_idx);
-                } else {
-                        _GPIO_DDI_clear_pin(config.vbus_port_idx, config.vbus_pin_idx);
-                }
+                set_pin(config.vbus_port_idx, config.vbus_pin_idx, on != config.vbus_active_low);
+        }
+}
+
+//==============================================================================
+/**
+ * @brief  Function sets level of GPIO pin.
+ *
+ * @param  port_idx     port index
+ * @param  pin_idx      pin index
+ * @param  level        level
+ */
+//==============================================================================
+static void set_pin(u8_t port_idx, u8_t pin_idx, bool level)
+{
+        if (level) {
+                _GPIO_DDI_set_pin(port_idx, pin_idx);
+        } else {
+                _GPIO_DDI_clear_pin(port_idx, pin_idx);
         }
 }
 

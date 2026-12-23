@@ -54,9 +54,16 @@ Mode is selected by configuration (first matching):
 
 Partitions selected by number or name not found in the partition table have
 size 0 (read and write: ENXIO). Partition table uses 512-byte sectors, GPT primary header is checked by
-CRC, damaged primary GPT is replaced by the backup GPT (last sector of device),
-GPT is also used when the protective MBR is damaged (no signature or no
-partitions) and the GPT header is valid.
+CRC, damaged primary GPT is replaced by the backup GPT (last sector of device,
+only with the protective MBR), GPT is also used when the protective MBR is
+damaged (no signature or no partitions) and the primary GPT header is valid.
+
+\subsection drv-part-ddesc-notable Device without partition table
+When the device has neither MBR nor GPT (e.g. USB disk with file system on the
+whole device, empty disk) then partition 1 is the whole device (max. 2 TiB), so
+the same node can be used for disks with and without the partition table. Boot
+sector of FAT, exFAT and NTFS is recognized (it has the same signature as MBR).
+MBR without partitions and damaged GPT are partition tables without partitions.
 
 \subsection drv-part-ddesc-medium Change of medium
 The device is opened by the first open of the instance and closed by the last
@@ -225,7 +232,8 @@ extern "C" {
  *          the major number connected to the same device and nodes of disk instance.
  *  @param  none
  *  @return On success 0 is returned, otherwise -1 and @ref errno is set
- *          (EMEDIUMTYPE: no partition table, partitions are removed).
+ *          (EMEDIUMTYPE: damaged GPT, partitions are removed). No partition
+ *          table: partition 1 is the whole device.
  *
  *  @b Example
  *  @code

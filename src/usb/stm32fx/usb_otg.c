@@ -85,8 +85,7 @@ unsigned long _USB__get_core_clock(void)
 #define HAVE_FS 0
 #endif
 
-/* OTG HS of STM32F4 is used by the USB host driver (ST library, not TinyUSB) */
-#if defined(USB_OTG_HS_PERIPH_BASE) && !((__CPU_ARCH__ == stm32f4) && (__ENABLE_USBH__))
+#if defined(USB_OTG_HS_PERIPH_BASE)
 #define HAVE_HS 1
 #else
 #define HAVE_HS 0
@@ -144,7 +143,9 @@ unsigned long _USB__get_core_clock(void)
   Local function prototypes
 ==============================================================================*/
 static int enable_usb_power(void);
+#if HAVE_FS
 static int check_usb_clock(void);
+#endif
 #if HAVE_HS
 static int check_ulpi_phy(void);
 #endif
@@ -167,7 +168,7 @@ static volatile USB_OTG_role_t port_role[2];
 
 //==============================================================================
 /**
- * @brief  Function checks if the port exists (and is not used by other library).
+ * @brief  Function checks if the port exists.
  *
  * @param  port         port
  *
@@ -336,6 +337,7 @@ static int enable_usb_power(void)
         return ESUCC;
 }
 
+#if HAVE_FS
 //==============================================================================
 /**
  * @brief  Function checks clock of OTG FS (STM32F105/F107: 48 MHz from PLL VCO,
@@ -366,6 +368,7 @@ static int check_usb_clock(void)
 
         return ESUCC;
 }
+#endif
 
 #if HAVE_HS
 //==============================================================================

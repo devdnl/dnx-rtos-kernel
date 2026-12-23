@@ -39,7 +39,7 @@
 		["__ENABLE_UART__"]="_YES_";
 		["__ENABLE_URANDOM__"]="_YES_";
 		["__ENABLE_USBD__"]="_NO_";
-		["__ENABLE_USBH__"]="_NO_";
+		["__ENABLE_USBH__"]="_YES_";
 		["__ENABLE_W5500__"]="_YES_";
 		["__ENABLE_WDG__"]="_NO_";
 		["__ENABLE_ZERO__"]="_YES_";
@@ -337,6 +337,9 @@
 		["__UART_MAJOR1_TX_BUFFER_LEN__"]="128";
 		["__UART_UART0_IRQ_PRIORITY__"]="__CPU_DEFAULT_IRQ_PRIORITY__";
 		["__UART_UART1_IRQ_PRIORITY__"]="__CPU_DEFAULT_IRQ_PRIORITY__";
+	};
+	["config/arch/rpcm0/usbh_flags.h"]={
+		["__USBH_MSC_DISKS__"]="2";
 	};
 	["config/filesystems/eefs_flags.h"]={
 		["__EEFS_CACHE_SIZE__"]="8";

@@ -55,6 +55,10 @@ extern "C" {
 #define CFG_TUSB_MCU OPT_MCU_STM32F7
 #elif (__CPU_ARCH__ == stm32h7)
 #define CFG_TUSB_MCU OPT_MCU_STM32H7
+#elif (__CPU_ARCH__ == rpcm0)
+#define CFG_TUSB_MCU OPT_MCU_RP2040
+/* functions are not moved to RAM */
+#define __not_in_flash(group)
 #elif (__CPU_ARCH__ == posix)
 #define CFG_TUSB_MCU         OPT_MCU_NONE
 #define TUP_DCD_ENDPOINT_MAX 16
@@ -100,11 +104,11 @@ extern unsigned long _USB__get_core_clock(void);
 #define CFG_TUD_MSC 0
 #endif
 
-/* USB host: STM32F4 uses library of STMicroelectronics (drivers/usbh/stm32f4) */
-#if (__ENABLE_USBH__) && (__CPU_ARCH__ != stm32f4)
+/* USB host */
+#if (__ENABLE_USBH__)
 #define CFG_TUH_ENABLED 1
 
-#if (__USBH_HIGH_SPEED__)
+#if defined(__USBH_HIGH_SPEED__) && (__USBH_HIGH_SPEED__)
 #define CFG_TUH_MAX_SPEED OPT_MODE_HIGH_SPEED
 #else
 #define CFG_TUH_MAX_SPEED OPT_MODE_FULL_SPEED

@@ -1,0 +1,90 @@
+/*=========================================================================*//**
+@file    pico.h
+
+@author  Daniel Zorychta
+
+@brief   Part of Pico SDK interface used by TinyUSB port of RP2040.
+
+@note    Copyright (C) 2026 Daniel Zorychta <daniel.zorychta@gmail.com>
+
+         This program is free software; you can redistribute it and/or modify
+         it under the terms of the GNU General Public License version 2 as
+         published by the Free Software Foundation.
+
+         The dnx RTOS is distributed in the hope that it will be useful,
+         but WITHOUT ANY WARRANTY; without even the implied warranty of
+         MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+         GNU General Public License for more details.
+
+         Programs using the kernel by system calls are not covered by the license,
+         drivers and file systems of drvset partition: exception, see the license
+         file: doc/license.txt.
+
+
+*//*==========================================================================*/
+
+#ifndef _USB_COMPAT_PICO_H_
+#define _USB_COMPAT_PICO_H_
+
+/*==============================================================================
+  Include files
+==============================================================================*/
+#include <stdint.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <string.h>
+#include "hardware/address_mapped.h"
+#include "hardware/regs/addressmap.h"
+#include "hardware/regs/sysinfo.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/*==============================================================================
+  Exported macros
+==============================================================================*/
+#define PICO_RP2040 1
+
+/* checks of debug build of Pico SDK */
+#undef assert
+#define assert(x) ((void)sizeof(x))
+
+#define panic(...) _USB_RP2040__panic(__FILE__, __LINE__)
+
+/*==============================================================================
+  Exported object types
+==============================================================================*/
+typedef unsigned int uint;
+
+/*==============================================================================
+  Exported functions
+==============================================================================*/
+extern void _USB_RP2040__panic(const char *file, int line);
+
+/*==============================================================================
+  Exported inline functions
+==============================================================================*/
+/* revision of the microcontroller: 1 (B0, B1), 2 (B2) */
+static inline uint8_t rp2040_chip_version(void)
+{
+        const uint32_t id = *(io_ro_32 *)(SYSINFO_BASE + SYSINFO_CHIP_ID_OFFSET);
+        return (id & SYSINFO_CHIP_ID_REVISION_BITS) >> SYSINFO_CHIP_ID_REVISION_LSB;
+}
+
+/* loop: at least 3 cycles */
+static inline void busy_wait_at_least_cycles(uint32_t cycles)
+{
+        for (volatile uint32_t i = 0; i < (cycles + 2) / 3; i++) {
+        }
+}
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* _USB_COMPAT_PICO_H_ */
+
+/*==============================================================================
+  End of file
+==============================================================================*/

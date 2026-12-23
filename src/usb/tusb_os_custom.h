@@ -57,7 +57,7 @@ extern "C" {
 /* objects are allocated by the kernel, static definitions are not used */
 typedef uint8_t osal_semaphore_def_t;
 typedef uint8_t osal_mutex_def_t;
-typedef uint8_t osal_spinlock_t;
+typedef uint32_t osal_spinlock_t; /* saved state of interrupts */
 
 typedef struct {
         uint16_t depth;

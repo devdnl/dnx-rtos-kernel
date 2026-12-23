@@ -32,12 +32,10 @@ Supported devices: disks (mass storage: pendrives, card readers) connected
 directly to the port (USB hubs are not supported).
 
 \section drv-usbh-sup-arch Supported architectures
-\li stm32h7 (OTG FS, OTG HS)
+\li stm32f1 (only STM32F105, STM32F107: OTG FS)
+\li stm32f4, stm32f7, stm32h7 (OTG FS, OTG HS)
+\li rpcm0 (RP2040, port `fs`)
 \li posix (simulator, USB/IP protocol, option --usbip-attach)
-\li stm32f4 (OTG HS with ULPI PHY, library of STMicroelectronics): the only
-    device is minor 0 (disk), without configuration string, status and
-    detection of changed disk; description below is not valid for this
-    architecture
 
 \section drv-usbh-ddesc Details
 \subsection drv-usbh-ddesc-num Meaning of major and minor numbers
@@ -80,13 +78,15 @@ configured by GPIO and CLK drivers. Full speed PHY (also of OTG HS peripheral)
 requires 48 MHz clock. Pins of USB:
 \li port `fs`: PA11 (DM), PA12 (DP),
 \li port `hs`, high speed enabled in driver configuration: ULPI PHY (e.g.
-    USB3320),
+    USB3320); STM32F723, F730, F733: PHY of the microcontroller,
 \li port `hs`, high speed disabled in driver configuration: PB14 (DM), PB15
-    (DP), full speed PHY of the microcontroller.
+    (DP), full speed PHY of the microcontroller,
+\li RP2040: dedicated pins of USB.
 
 The host supplies the device (VBUS). Switch controlled by ULPI PHY (output
 CPEN) does not need configuration, switch controlled by GPIO is selected by
-keys `vbus_port` and `vbus_pin`.
+keys `vbus_port` and `vbus_pin`. ULPI PHY can be reset by GPIO (keys
+`phy_rst_port` and `phy_rst_pin`) at start and restart of the port.
 
 A port can be used by one driver: the host or the device (USBD). The host and
 the device can work at the same time on different ports.
@@ -97,12 +97,15 @@ a list of `key=value` pairs separated by commas, values are described in @ref
 IOCTL_DEVICE__CONFIGURE_STR. All keys are set by each configuration (not given:
 value of column Omitted).
 
-| Key         | Value  | Omitted  | Description |
-|-------------|--------|----------|-------------|
-| `port`      | text   | fs       | Peripheral: `fs` (OTG FS), `hs` (OTG HS) |
-| `vbus_port` | number | not used | GPIO port index of VBUS switch, used with vbus_pin |
-| `vbus_pin`  | number | not used | GPIO pin index of VBUS switch |
-| `vbus_low`  | bool   | 0        | VBUS switch is enabled by low level |
+| Key            | Value  | Omitted  | Description |
+|----------------|--------|----------|-------------|
+| `port`         | text   | fs       | Peripheral: `fs` (OTG FS), `hs` (OTG HS) |
+| `vbus_port`    | number | not used | GPIO port index of VBUS switch, used with vbus_pin |
+| `vbus_pin`     | number | not used | GPIO pin index of VBUS switch |
+| `vbus_low`     | bool   | 0        | VBUS switch is enabled by low level |
+| `phy_rst_port` | number | not used | GPIO port index of ULPI PHY reset (STM32), used with phy_rst_pin |
+| `phy_rst_pin`  | number | not used | GPIO pin index of ULPI PHY reset |
+| `phy_rst_low`  | bool   | 0        | ULPI PHY is reset by low level |
 
 @code
 modprobe -i USBH 0 0 /dev/usbh -c port=hs
@@ -240,11 +243,15 @@ typedef enum {
  * Configuration of USB host.
  */
 typedef struct {
-        USBH_port_t port;     /*!< USB peripheral.*/
-        bool vbus_used;       /*!< VBUS switch controlled by GPIO.*/
-        bool vbus_active_low; /*!< VBUS switch is enabled by low level.*/
-        u8_t vbus_port_idx;   /*!< Port index of VBUS switch pin.*/
-        u8_t vbus_pin_idx;    /*!< Pin index of VBUS switch pin.*/
+        USBH_port_t port;          /*!< USB peripheral.*/
+        bool vbus_used;            /*!< VBUS switch controlled by GPIO.*/
+        bool vbus_active_low;      /*!< VBUS switch is enabled by low level.*/
+        u8_t vbus_port_idx;        /*!< Port index of VBUS switch pin.*/
+        u8_t vbus_pin_idx;         /*!< Pin index of VBUS switch pin.*/
+        bool phy_reset_used;       /*!< Reset of ULPI PHY controlled by GPIO (STM32).*/
+        bool phy_reset_active_low; /*!< PHY is reset by low level.*/
+        u8_t phy_reset_port_idx;   /*!< Port index of PHY reset pin.*/
+        u8_t phy_reset_pin_idx;    /*!< Pin index of PHY reset pin.*/
 } USBH_config_t;
 
 /**
