@@ -94,8 +94,8 @@ USB:
 Number of functions is limited by endpoints of the peripheral: a serial port
 uses 2 endpoint numbers, HID interface and mass storage (all disks) use 1. Available are: 7 (STM32F102,
 F103), 3 (OTG FS of STM32F105, F107 and stm32f4), 5 (OTG FS of stm32f7, OTG HS
-of stm32f4), 8 (OTG HS of stm32f7, stm32h7). OTG HS of stm32f4 cannot be used
-when the USBH driver is enabled. USB of STM32F102/F103 cannot be used with CAN1
+of stm32f4), 8 (OTG HS of stm32f7, stm32h7). A port used by the
+USBH driver cannot be used (EADDRINUSE). USB of STM32F102/F103 cannot be used with CAN1
 (shared memory), OTG FS of STM32F105/F107 has own memory.
 
 Functions not enabled in the kernel configuration (serial ports, HID interfaces,
