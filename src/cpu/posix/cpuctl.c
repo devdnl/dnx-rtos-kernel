@@ -37,12 +37,6 @@
 /*==============================================================================
   Local symbolic constants/macros
 ==============================================================================*/
-/*
- * NOTE: Size of boot stack must be the same as POSIX_BOOT_STACK_SIZE - 512
- *       (kernel Makefile). The boot stack is not used by the simulator,
- *       this memory is registered by kworker as additional heap region.
- */
-#define BOOT_STACK_SIZE (64 * 1024)
 
 /*==============================================================================
   Local types, enums definitions
@@ -63,9 +57,6 @@ static _mm_region_t ram;
 const char *_cpuctl_preferred_APP_RAM[] = {__CPU_PREFFERED_APP_RAM__, NULL};
 const char *_cpuctl_preferred_FS_RAM[] = {__CPU_PREFFERED_FS_RAM__, NULL};
 const char *_cpuctl_fast_mem[] = {__CPU_PREFFERED_FAST_RAM__, NULL};
-
-/* memory used as linker symbols: __ram_start, __stack_start */
-u8_t _posix_boot_stack[BOOT_STACK_SIZE] __attribute__((aligned(64)));
 
 /*==============================================================================
   Function definitions

@@ -19,11 +19,17 @@ stacks sizes
  * Handler mode (core exceptions / interrupts) can use only main stack.
  * Thread mode can use main stack (default) or process stack - selected in
  * CONTROL special register
+ *
+ * Main stack is used by main() until the scheduler is started, then only by
+ * interrupts (threads use process stack). The size covers both.
+ * Core 1 has own stack (start of the scheduler and interrupts of this core).
  */
-__main_stack_size    = 8192;
+__main_stack_size    = 1536;
+__core1_stack_size   = 1024;
 __process_stack_size = 0;
 
 PROVIDE(__main_stack_size    = __main_stack_size);
+PROVIDE(__core1_stack_size   = __core1_stack_size);
 PROVIDE(__process_stack_size = __process_stack_size);
 
 /*==============================================================================
@@ -169,6 +175,12 @@ SECTIONS
       . = ALIGN(8);
       __stack_start = .;
       PROVIDE(__stack_start = __stack_start);
+
+      . = ALIGN(8);
+      __core1_stack_start = .;
+      PROVIDE(__core1_stack_start = __core1_stack_start);
+
+      . += __core1_stack_size;
 
       . = ALIGN(8);
       __main_stack_start = .;

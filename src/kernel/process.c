@@ -4903,8 +4903,8 @@ static bool is_program_entry_known(const _program_entry_t *entry)
 /**
  * @brief  Function calculates stack size of program thread: stack size requested
  *         by the program is changed by values of the program entry (appset
- *         configuration), then stack used by kernel (syscalls) is added. Stack of
- *         interrupts is added by _task_create().
+ *         configuration), then stack used by kernel (syscalls) is added. Space
+ *         for the thread context is added by _task_create().
  *
  * @param  entry        program entry
  * @param  stack_size   stack size requested by program [B]
@@ -4922,7 +4922,7 @@ static size_t get_stack_size(const _program_entry_t *entry, size_t stack_size)
         }
 
         // stack depth of task is kept in 16-bit field
-        i64_t depth_max = UINT16_MAX - (__OS_IRQ_STACK_DEPTH__) - (__OS_IO_STACK_DEPTH__);
+        i64_t depth_max = UINT16_MAX - _CPUCTL_CONTEXT_STACK_DEPTH - (__OS_IO_STACK_DEPTH__);
         depth = max(depth, (i64_t)(__OS_TASK_MIN_STACK_DEPTH__));
         depth = min(depth, depth_max);
 

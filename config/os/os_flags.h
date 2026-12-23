@@ -59,12 +59,6 @@ this:SetToolTip("This value determines the size of stack that is used by the fil
 #define __OS_IO_STACK_DEPTH__ 240
 
 /*--
-this:AddWidget("Spinbox", 16, 8192, "Size of interrupt stack [levels]")
-this:SetToolTip("This value determines the size of stack that is used by interrupts. The value is a part of entire stack size.")
---*/
-#define __OS_IRQ_STACK_DEPTH__ 16
-
-/*--
 this:AddWidget("Spinbox", 10, 1000, "Context switch frequency [Hz]")
 this:SetToolTip("Context switch frequency has influence to system response for events.\n"..
                 "If your system should response faster for events set this value to higher ones.\n"..

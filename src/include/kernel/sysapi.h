@@ -201,8 +201,8 @@ extern "C" {
 
 /**
  * standard stack sizes of threads [B] (thread attributes, the same values as STACK_SIZE_* of libc):
- * stack used by the thread code only, stack of interrupts (__OS_IRQ_STACK_DEPTH__) and kernel
- * (__OS_IO_STACK_DEPTH__) is added by the kernel
+ * stack used by the thread code only, space for the thread context (_CPUCTL_CONTEXT_STACK_DEPTH)
+ * and stack of the kernel (__OS_IO_STACK_DEPTH__) are added by the kernel
  */
 #define _STACK_SIZE_256           256
 #define _STACK_SIZE_512           512

@@ -53,12 +53,6 @@
 /* Kworker loop period if not woken up */
 #define KWORKER_PERIOD_MS 1000
 
-/* Stack size declared by linker script */
-#define STACK_SIZE ((size_t)&__stack_size - 512)
-
-/* Stack start declared by linker script */
-#define STACK_START ((void *)&__stack_start)
-
 /*==============================================================================
   Local object types
 ==============================================================================*/
@@ -70,7 +64,6 @@
 /*==============================================================================
   Local objects
 ==============================================================================*/
-static _mm_region_t stack_region;
 static ksem_t *wake_sem;
 
 static const _process_attr_t kworker_attr = {
@@ -97,11 +90,6 @@ _process_t *_kworker_proc;
 /*==============================================================================
   External objects
 ==============================================================================*/
-/** pointer to stack size value */
-extern void *__stack_size;
-
-/** pointer to stack start */
-extern void *__stack_start;
 
 /*==============================================================================
   Function definitions
@@ -164,8 +152,6 @@ void _kworker_wake(void)
 int _kworker_process(int argc, char *argv[])
 {
         UNUSED_ARG2(argc, argv);
-
-        _mm_register_region(&stack_region, STACK_START, STACK_SIZE, _CPUCTL_STACK_REGION_FLAGS, __CPU_INIT_STACK_RAM_NAME__);
 
         _task_get_process_container(_THIS_TASK, &_kworker_proc, NULL);
         _task_set_priority(_THIS_TASK, _PRIORITY_HIGHEST);

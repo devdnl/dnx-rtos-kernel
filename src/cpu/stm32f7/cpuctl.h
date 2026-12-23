@@ -49,11 +49,14 @@ extern "C" {
 #define xPortSysTickHandler SysTick_Handler
 #define vPortSVCHandler     SVC_Handler
 
-/* names of memory regions used by kernel */
-#define _CPUCTL_STACK_REGION_FLAGS _MM_FLAG__DMA | _MM_FLAG__CACHE
-
 /* CACHE macros */
 #define _CPUCTL_CACHE_ALIGN 32
+
+/* Space [levels] added to the stack of each thread for its context saved when the thread is
+ * interrupted: 26 levels of exception frame with FPU, 9 of r4-r11 and lr, 16 of s16-s31, 1 of
+ * alignment; the rest is a reserve (the 4 lowest levels of stack are checked by FreeRTOS). Interrupt
+ * handlers use the main stack. */
+#define _CPUCTL_CONTEXT_STACK_DEPTH 64
 
 /* Number of cores */
 #define _CPUCTL_CORE_NUM 1

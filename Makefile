@@ -528,17 +528,13 @@ endif
 ####################################################################################################
 POSIX_LD_SYMBOLS = -Wl,--defsym=__text_start=__executable_start \
                    -Wl,--defsym=__text_end=etext \
-                   -Wl,--defsym=__ram_start=_posix_boot_stack \
-                   -Wl,--defsym=__stack_start=_posix_boot_stack \
-                   -Wl,--defsym=__stack_size=$(POSIX_BOOT_STACK_SIZE) \
+                   -Wl,--defsym=__ram_start=_end \
+                   -Wl,--defsym=__stack_end=_end \
                    -Wl,--defsym=_appset_data_init_start=0 \
                    -Wl,--defsym=_appset_data_start=0 \
                    -Wl,--defsym=_appset_data_size=0 \
                    -Wl,--defsym=_appset_bss_start=0 \
                    -Wl,--defsym=_appset_bss_size=0
-
-# must be the same as size of _posix_boot_stack (cpu/posix/cpuctl.c) + 512
-POSIX_BOOT_STACK_SIZE = 0x10200
 
 .PHONY : link-sim
 link-sim :

@@ -347,7 +347,7 @@ typedef struct {
  * The type represent thread attributes that configures thread settings.
  */
 typedef struct {
-        size_t stack_size;  //!< stack size [B] (_STACK_SIZE_*), stack of interrupts and kernel is added
+        size_t stack_size;  //!< stack size [B] (_STACK_SIZE_*), space for context and kernel is added
         i16_t priority;     //!< thread priority
         bool detached;      //!< independent thread (without join possibility)
 } _thread_attr_t;

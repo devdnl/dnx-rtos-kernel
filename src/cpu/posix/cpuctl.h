@@ -44,9 +44,6 @@ extern "C" {
 #define _CPUCTL_VENDOR_NAME   "dnx RTOS"
 #define _CPUCTL_BYTE_ORDER    _BYTE_ORDER_LITTLE_ENDIAN
 
-/* names of memory regions used by kernel */
-#define _CPUCTL_STACK_REGION_FLAGS _MM_FLAG__DMA
-
 /* cache mangement functions */
 #define _cpuctl_clean_dcache()
 #define _cpuctl_invalidate_icache()
@@ -60,6 +57,12 @@ extern "C" {
  * (32 bytes) is emulated, so buffer alignment paths (block layer, file systems,
  * sysconf(_SC_LEVEL1_DCACHE_LINESIZE)) are tested as on hardware with cache */
 #define _CPUCTL_CACHE_ALIGN 32
+
+/* Space [levels] added to the stack of each thread for its context saved when the thread is
+ * interrupted: the same value as on CPUs with FPU, contexts of the simulator are on stacks of the
+ * host; the rest is a reserve (the 4 lowest levels of stack are checked by FreeRTOS). Interrupt
+ * handlers use the main stack. */
+#define _CPUCTL_CONTEXT_STACK_DEPTH 64
 
 /* Number of cores */
 #define _CPUCTL_CORE_NUM 1

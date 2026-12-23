@@ -599,11 +599,20 @@ repositories, so the interface between them must stay consistent:
   (the same values as `STACK_SIZE_*` of the workspace libc). The kernel adds
   its parts in one place each: `_task_create()` (`_task_stack_depth()`,
   `kwrapper.c`) converts bytes to levels (at least
-  `__OS_TASK_MIN_STACK_DEPTH__`) and adds `__OS_IRQ_STACK_DEPTH__` for every
+  `__OS_TASK_MIN_STACK_DEPTH__`) and adds `_CPUCTL_CONTEXT_STACK_DEPTH` for every
   task; `get_stack_size()` (`process.c`) adds `__OS_IO_STACK_DEPTH__` for
   threads of processes (programs, kworker: drivers and network). Process and
   thread statistics report whole stacks in bytes (`u32_t`). lwIP thread stack
   sizes (`__NETWORK_*_THREAD_STACKSIZE__`) are bytes too.
+- **Main stack (MSP)**: `__main_stack_size` in `src/cpu/<arch>/ld/common.ld`
+  (1536 B) is used by `main()` until the scheduler is started and then only by
+  interrupts (threads use PSP); it is never given to the heap. On `rpcm0` core
+  0 uses this stack and core 1 has its own (`__core1_stack_size`, 1024 B).
+- **Context of threads**: `_CPUCTL_CONTEXT_STACK_DEPTH` (`src/cpu/<arch>/cpuctl.h`)
+  is the space for the context of the interrupted thread, saved on the stack of
+  the thread (exception frame and registers saved by PendSV). It depends only
+  on the CPU core and the FreeRTOS port, so it is not a configuration flag:
+  24 levels without FPU, 32 on `rpcm0` (hardware divider), 64 with FPU.
 - **Thread and process lifetime**: a finished thread that is not detached
   stays a zombie (thread ID reserved) until `thread_join` releases it, kernel
   (kworker) threads are always detached. `process_kill` does not remove the

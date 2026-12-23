@@ -191,7 +191,6 @@
 		["__CPU_DTCM_NAME__"]="\"DTCM\"";
 		["__CPU_FAMILY__"]="_STM32H7XX_";
 		["__CPU_ICACHE_ENABLE__"]="_YES_";
-		["__CPU_INIT_STACK_RAM_NAME__"]="\"SRAM\"";
 		["__CPU_IRQ_RTOS_APICALL_PRIORITY_VAL__"]="12";
 		["__CPU_IRQ_RTOS_KERNEL_PRIORITY_VAL__"]="15";
 		["__CPU_NAME__"]="STM32H753ZIxx";
@@ -1556,7 +1555,6 @@
 		["__OS_HOSTNAME__"]="\"dnxboard\"";
 		["__OS_INIT_PROG__"]="\"initd\"";
 		["__OS_IO_STACK_DEPTH__"]="240";
-		["__OS_IRQ_STACK_DEPTH__"]="16";
 		["__OS_MONITOR_CPU_LOAD__"]="_YES_";
 		["__OS_MONITOR_NETWORK_MEMORY_USAGE_LIMIT__"]="0";
 		["__OS_PIPE_LENGTH__"]="8";

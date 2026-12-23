@@ -726,7 +726,7 @@ this:AddItem("8 KiB", "_STACK_SIZE_8K")
 this:AddItem("16 KiB", "_STACK_SIZE_16K")
 this:AddItem("32 KiB", "_STACK_SIZE_32K")
 this:SetToolTip("TCPIP_THREAD_STACKSIZE: The stack size used by the main tcpip thread. "..
-                "Stack size in bytes (stack of interrupts and kernel is added), passed to "..
+                "Stack size in bytes (space for context and kernel is added), passed to "..
                 "sys_thread_new() when the thread is created.")
 --*/
 #define __NETWORK_TCPIP_THREAD_STACKSIZE__ _STACK_SIZE_1K
@@ -758,7 +758,7 @@ this:AddItem("8 KiB", "_STACK_SIZE_8K")
 this:AddItem("16 KiB", "_STACK_SIZE_16K")
 this:AddItem("32 KiB", "_STACK_SIZE_32K")
 this:SetToolTip("SLIPIF_THREAD_STACKSIZE: The stack size used by the main tcpip thread. "..
-                "Stack size in bytes (stack of interrupts and kernel is added), passed to "..
+                "Stack size in bytes (space for context and kernel is added), passed to "..
                 "sys_thread_new() when the thread is created.")
 --*/
 #define __NETWORK_SLIPIF_THREAD_STACKSIZE__ _STACK_SIZE_1K
@@ -783,7 +783,7 @@ this:AddItem("8 KiB", "_STACK_SIZE_8K")
 this:AddItem("16 KiB", "_STACK_SIZE_16K")
 this:AddItem("32 KiB", "_STACK_SIZE_32K")
 this:SetToolTip("DEFAULT_THREAD_STACKSIZE: The stack size used by the main tcpip thread. "..
-                "Stack size in bytes (stack of interrupts and kernel is added), passed to "..
+                "Stack size in bytes (space for context and kernel is added), passed to "..
                 "sys_thread_new() when the thread is created.")
 --*/
 #define __NETWORK_DEFAULT_THREAD_STACKSIZE__ _STACK_SIZE_1K

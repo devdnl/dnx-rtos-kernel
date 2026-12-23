@@ -114,7 +114,7 @@ typedef struct {
         u16_t CPU_load[_CPUCTL_CORE_NUM]; //!< CPU load
         u16_t syscalls_per_sec;           //!< syscalls/s
         u16_t syscalls_ctr;               //!< syscall counter
-        u16_t stack_depth;                //!< stack depth [levels] (with stack of interrupts and kernel)
+        u16_t stack_depth;                //!< stack depth [levels] (with space for context and kernel)
         bool kernelspace;                 //!< execution in kernel space
         tid_t id;                         //!< thread id
         u8_t curr_syscall;                //!< current syscall

@@ -237,8 +237,7 @@ static const sdmmc_info_t SDMMC[] = {
 /*
  * SDMMC1 supported memories
  */
-static const char *SDMMC1_RAM[] = {__CPU_AXISRAM_NAME__, __CPU_INIT_STACK_RAM_NAME__, "SDRAM", "SRAM", "PSRAM", "NOR",
-        NULL};
+static const char *SDMMC1_RAM[] = {__CPU_AXISRAM_NAME__, "SDRAM", "SRAM", "PSRAM", "NOR", NULL};
 #endif
 
 static const u32_t CLOCK_EDGE[] = {

@@ -238,7 +238,7 @@ task_t *_kernel_get_idle_task_handle(void)
 //==============================================================================
 /**
  * @brief  Function calculates stack depth of task: stack size used by task code
- *         (at least minimal task stack) and stack used by interrupts.
+ *         (at least minimal task stack) and space for the context of the task.
  *
  * @param  stack_size   stack size [B] used by task code
  *
@@ -249,7 +249,7 @@ size_t _task_stack_depth(size_t stack_size)
 {
         size_t depth = (stack_size + sizeof(StackType_t) - 1) / sizeof(StackType_t);
 
-        return max(depth, (size_t)(__OS_TASK_MIN_STACK_DEPTH__)) + (__OS_IRQ_STACK_DEPTH__);
+        return max(depth, (size_t)(__OS_TASK_MIN_STACK_DEPTH__)) + _CPUCTL_CONTEXT_STACK_DEPTH;
 }
 
 //==============================================================================
@@ -261,7 +261,7 @@ size_t _task_stack_depth(size_t stack_size)
  *
  * @param[in ] func             task code
  * @param[in ] name             task name
- * @param[in ] stack_size       stack size [B] used by task code, stack of interrupts is added
+ * @param[in ] stack_size       stack size [B] used by task code, space for the context is added
  * @param[in ] argv             argument pointer (can be NULL)
  * @param[out] task             task handle (can be NULL)
  *

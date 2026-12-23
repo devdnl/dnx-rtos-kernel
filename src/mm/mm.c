@@ -43,9 +43,9 @@
   Local macros
 ==============================================================================*/
 /**
- * Stack start declared by linker script
+ * End of main stack (end of static memory) declared by linker script
  */
-#define STACK_START ((void *)&__stack_start)
+#define STACK_END ((void *)&__stack_end)
 
 /**
  * RAM start declared by linker script
@@ -95,8 +95,8 @@ static i32_t module_memory_usage[_MODULES_MAX];
 /*==============================================================================
   External objects
 ==============================================================================*/
-/** pointer to stack start */
-extern void *__stack_start;
+/** pointer to stack end */
+extern void *__stack_end;
 
 /** basic RAM start */
 extern void *__ram_start;
@@ -354,7 +354,7 @@ int _mm_get_mem_usage_details(_mm_mem_usage_t *mem_usage)
                 mem_usage->used_memory = _mm_get_mem_usage();
                 mem_usage->memory_size = _mm_get_mem_size();
                 mem_usage->free_memory = _mm_get_mem_free();
-                mem_usage->static_memory_usage = STACK_START - RAM_START;
+                mem_usage->static_memory_usage = STACK_END - RAM_START;
                 mem_usage->kernel_memory_usage = memory_usage[_MM_KRN];
                 mem_usage->filesystems_memory_usage = memory_usage[_MM_FS];
                 mem_usage->network_memory_usage = memory_usage[_MM_NET];
@@ -440,7 +440,7 @@ size_t _mm_get_mem_free(void)
 //==============================================================================
 size_t _mm_get_mem_usage(void)
 {
-        size_t memusage = STACK_START - RAM_START;
+        size_t memusage = STACK_END - RAM_START;
 
         for (_mm_region_t *r = regions; r; r = r->next) {
                 if (r->flags & _MM_FLAG__NOHEAP) {
@@ -462,7 +462,7 @@ size_t _mm_get_mem_usage(void)
 //==============================================================================
 size_t _mm_get_mem_size(void)
 {
-        size_t ramsize = STACK_START - RAM_START;
+        size_t ramsize = STACK_END - RAM_START;
 
         for (_mm_region_t *r = regions; r; r = r->next) {
                 ramsize += r->size;

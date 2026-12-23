@@ -140,6 +140,10 @@ static uint32_t ulStoppedTimerCompensation = 0;
 
 /*-----------------------------------------------------------*/
 
+/* Main stack of core 1, declared by linker script. */
+extern uint32_t __core1_stack_start;
+extern uint32_t __core1_stack_size;
+
 #define INVALID_PRIMARY_CORE_NUM 0xffu
 /* The primary core number (the own which has the SysTick handler) */
 static uint8_t ucPrimaryCoreNum = INVALID_PRIMARY_CORE_NUM;
@@ -289,13 +293,13 @@ BaseType_t xPortStartScheduler(void)
         ucPrimaryCoreNum = configTICK_CORE;
         configASSERT(get_core_num() == 0); /* we must be started on core 0 */
 
-        StaticTask_t *IdleTaskTCBBuffer;
-        StackType_t  *IdleTaskStackBuffer;
-        uint32_t      IdleTaskStackSize;
-        vApplicationGetPassiveIdleTaskMemory(&IdleTaskTCBBuffer, &IdleTaskStackBuffer, &IdleTaskStackSize, 0);
-
-        multicore_launch_core1_with_stack(prvDisableInterruptsAndPortStartSchedulerOnCore,
-                IdleTaskStackBuffer, IdleTaskStackSize);
+        /*
+         * Core 1 needs own main stack: it is used by the start of the scheduler
+         * and by all interrupts of this core. The stack of the idle task cannot
+         * be used, because it already contains the first context of this task.
+         */
+        multicore_launch_core1_with_stack(prvDisableInterruptsAndPortStartSchedulerOnCore, &__core1_stack_start,
+                (size_t)&__core1_stack_size);
 
         xPortStartSchedulerOnCore();
 
