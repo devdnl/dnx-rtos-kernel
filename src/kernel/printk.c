@@ -27,6 +27,7 @@
   Include files
 ==============================================================================*/
 #include <stddef.h>
+#include <string.h>
 #include "kernel/kwrapper.h"
 #include "kernel/printk.h"
 #include "config.h"
@@ -41,12 +42,18 @@
 /*==============================================================================
   Local macros
 ==============================================================================*/
-#define SOH 0x01
-#define increment_index(_idx)                 \
-        if (++_idx >= sizeof(printk_log.buf)) \
-        _idx = 0
-#define size_of_timestamp_type sizeof(u64_t)
-#define size_of_msg_len_type   sizeof(u16_t)
+/** size of record header (timestamp and message length) */
+#define RECORD_HEADER_SIZE (sizeof(u64_t) + sizeof(u16_t))
+
+/** size of log buffer used from system start, not smaller than two longest records */
+#define LOG_SIZE max(__OS_SYSTEM_LOG_SIZE__, 2 * (__OS_SYSTEM_MSG_COLS__ + RECORD_HEADER_SIZE))
+
+/** size of log buffer in the selected memory region */
+#define LOG_REGION_SIZE max(__OS_SYSTEM_LOG_REGION_SIZE__, LOG_SIZE)
+
+/** log buffer and its size; constants when memory region is not selected */
+#define LOG_BUF      (_PRINTK_LOG_IN_REGION ? printk_buf.dynamic : printk_buf.fixed)
+#define LOG_BUF_SIZE (_PRINTK_LOG_IN_REGION ? printk_buf.size : LOG_SIZE)
 
 /*==============================================================================
   Local object types
@@ -54,12 +61,24 @@
 typedef struct {
         u64_t last_timestamp_os;
         u64_t last_timestamp;
+        u64_t read_timestamp; //!< timestamp of the last read message
+        size_t read_pos;      //!< position of record after the last read message
+        bool read_valid;      //!< read_timestamp and read_pos are valid
+        size_t tail;          //!< position of the oldest record
+        size_t used;          //!< number of used bytes
         char line[__OS_SYSTEM_MSG_COLS__];
-        char buf[max(__OS_SYSTEM_LOG_SIZE__, 2 * __OS_SYSTEM_MSG_COLS__)];
-        size_t head;
-        size_t tail;
-        bool non_empty;
 } printk_log_t;
+
+/*
+ * Log buffer: static, or allocated from heap when the log is moved to the memory
+ * region selected by configuration.
+ */
+typedef struct {
+        char *dynamic;
+        size_t size;
+        bool moved;
+        char fixed[_PRINTK_LOG_IN_REGION ? 1 : LOG_SIZE];
+} printk_buf_t;
 
 /*==============================================================================
   Local function prototypes
@@ -69,6 +88,7 @@ typedef struct {
   Local objects
 ==============================================================================*/
 static printk_log_t printk_log;
+static printk_buf_t printk_buf;
 
 /*==============================================================================
   Exported objects
@@ -84,59 +104,141 @@ static printk_log_t printk_log;
 
 //==============================================================================
 /**
- * @brief  Initialize printk subsystem.
+ * @brief  Return position in circular buffer moved forward.
  *
- * @return On success 0 is returned.
+ * @param  pos          position
+ * @param  n            number of bytes (not bigger than buffer size)
+ *
+ * @return New position.
  */
 //==============================================================================
-int _printk_init(void)
+static size_t move_pos(size_t pos, size_t n)
 {
-        return 0;
+        pos += n;
+        return (pos >= LOG_BUF_SIZE) ? (pos - LOG_BUF_SIZE) : pos;
 }
 
 //==============================================================================
 /**
- * @brief  Put character into circular buffer.
+ * @brief  Write data to circular buffer.
  *
- * @param  c            character
+ * @param  pos          position
+ * @param  src          source
+ * @param  n            number of bytes
+ *
+ * @return Position after written data.
  */
 //==============================================================================
-static void put_char(char c)
+static size_t write_buf(size_t pos, const void *src, size_t n)
 {
-        if (printk_log.non_empty && (printk_log.tail == printk_log.head)) {
-                for (size_t i = 0; i < (size_of_timestamp_type + size_of_msg_len_type); i++) {
-                        printk_log.buf[printk_log.tail] = '\0';
-                        increment_index(printk_log.tail);
-                }
+        size_t part = min(n, LOG_BUF_SIZE - pos);
+        memcpy(&LOG_BUF[pos], src, part);
+        memcpy(&LOG_BUF[0], cast(const char *, src) + part, n - part);
+        return move_pos(pos, n);
+}
 
-                while (printk_log.buf[printk_log.tail] != SOH) {
-                        printk_log.buf[printk_log.tail] = '\0';
-                        increment_index(printk_log.tail);
-                }
+//==============================================================================
+/**
+ * @brief  Read data from circular buffer.
+ *
+ * @param  pos          position
+ * @param  dst          destination
+ * @param  n            number of bytes
+ *
+ * @return Position after read data.
+ */
+//==============================================================================
+static size_t read_buf(size_t pos, void *dst, size_t n)
+{
+        size_t part = min(n, LOG_BUF_SIZE - pos);
+        memcpy(dst, &LOG_BUF[pos], part);
+        memcpy(cast(char *, dst) + part, &LOG_BUF[0], n - part);
+        return move_pos(pos, n);
+}
+
+//==============================================================================
+/**
+ * @brief  Remove the oldest record.
+ */
+//==============================================================================
+static void remove_oldest_record(void)
+{
+        u16_t len;
+        read_buf(move_pos(printk_log.tail, sizeof(u64_t)), &len, sizeof(len));
+
+        if (printk_log.read_pos == printk_log.tail) {
+                printk_log.read_valid = false;
         }
 
-        printk_log.buf[printk_log.head] = c;
-        increment_index(printk_log.head);
-
-        printk_log.non_empty = true;
+        printk_log.tail = move_pos(printk_log.tail, RECORD_HEADER_SIZE + len);
+        printk_log.used -= RECORD_HEADER_SIZE + len;
 }
 
 //==============================================================================
 /**
- * @brief  Get character from circular buffer.
- *
- * @param  idx          pointer to character index
- *
- * @return Character.
+ * @brief  Allocate log buffer used from system start. Function is called when
+ *         the first memory region is registered. Function does nothing when the
+ *         buffer is static or already exists.
  */
 //==============================================================================
-static char get_char(size_t *idx)
+void _printk_alloc_buffer(void)
 {
-        size_t i = *idx;
-        char c = printk_log.buf[i];
-        increment_index(i);
-        *idx = i;
-        return c;
+        if (_PRINTK_LOG_IN_REGION and not printk_buf.dynamic) {
+                void *buf = NULL;
+                if (_kmalloc(_MM_KRN, LOG_SIZE, 0, NULL, 0, 0, &buf) == ESUCC) {
+                        printk_buf.size = LOG_SIZE;
+                        printk_buf.dynamic = buf;
+                }
+        }
+}
+
+//==============================================================================
+/**
+ * @brief  Move log to the memory region selected by configuration. Function is
+ *         called when memory region is registered. Buffer used so far is
+ *         released. When there is no free memory in the region then the log
+ *         stays in the current buffer (next region of the same name is tried).
+ *
+ * @param  name         name of registered region
+ */
+//==============================================================================
+void _printk_move_to_region(const char *name)
+{
+        if (not _PRINTK_LOG_IN_REGION or printk_buf.moved or not isstreq(name, __OS_SYSTEM_LOG_REGION__)) {
+                return;
+        }
+
+        const char *region[] = {name, NULL};
+        void *buf = NULL;
+        int err = _kmalloc(_MM_KRN, LOG_REGION_SIZE, 0, region, 0, 0, &buf);
+        if (err) {
+                _printk("System log not moved to %s (%d)", name, err);
+                return;
+        }
+
+        void *old_buf;
+
+        _kernel_scheduler_lock();
+        {
+                /* new buffer is not smaller than the current one */
+                if (printk_log.used > 0) {
+                        read_buf(printk_log.tail, buf, printk_log.used);
+                }
+
+                old_buf = printk_buf.dynamic;
+                printk_buf.dynamic = buf;
+                printk_buf.size = LOG_REGION_SIZE;
+                printk_buf.moved = true;
+                printk_log.tail = 0;
+                printk_log.read_valid = false;
+        }
+        _kernel_scheduler_unlock();
+
+        if (old_buf) {
+                _kfree(_MM_KRN, &old_buf);
+        }
+
+        _printk("System log moved to %s (%u bytes)", name, cast(uint, LOG_REGION_SIZE));
 }
 
 //==============================================================================
@@ -170,7 +272,7 @@ void _vprintk(const char *format, va_list args)
         }
 
         _kernel_scheduler_lock();
-        {
+        if (LOG_BUF) {
                 int len = _vscnprintf(printk_log.line, sizeof(printk_log.line), format, args);
 
                 if ((len >= 1) and (printk_log.line[len - 1] == '\n')) {
@@ -187,27 +289,18 @@ void _vprintk(const char *format, va_list args)
                         printk_log.last_timestamp = now_us;
                 }
 
-                // start of message
-                put_char(SOH);
+                const u16_t msg_len = len;
+                const size_t record_size = RECORD_HEADER_SIZE + msg_len;
 
-                // timestamp
-                put_char((now_us >> 0) & 0xFF);
-                put_char((now_us >> 8) & 0xFF);
-                put_char((now_us >> 16) & 0xFF);
-                put_char((now_us >> 24) & 0xFF);
-                put_char((now_us >> 32) & 0xFF);
-                put_char((now_us >> 40) & 0xFF);
-                put_char((now_us >> 48) & 0xFF);
-                put_char((now_us >> 56) & 0xFF);
-
-                // message size
-                put_char((len >> 0) & 0xFF);
-                put_char((len >> 8) & 0xFF);
-
-                // message
-                for (int i = 0; i < len; i++) {
-                        put_char(printk_log.line[i]);
+                while ((LOG_BUF_SIZE - printk_log.used) < record_size) {
+                        remove_oldest_record();
                 }
+
+                size_t pos = move_pos(printk_log.tail, printk_log.used);
+                pos = write_buf(pos, &now_us, sizeof(now_us));
+                pos = write_buf(pos, &msg_len, sizeof(msg_len));
+                write_buf(pos, printk_log.line, msg_len);
+                printk_log.used += record_size;
         }
         _kernel_scheduler_unlock();
 }
@@ -236,50 +329,42 @@ size_t _printk_read(char *str, size_t len, const struct timeval *from_time, stru
         {
                 u64_t from_us = (from_time->tv_sec * 1000000ULL) + from_time->tv_usec;
 
-                size_t tail = printk_log.tail;
+                size_t pos = printk_log.tail;
+                size_t left = printk_log.used;
 
-                do {
-                        char c = get_char(&tail);
-                        if (c == SOH) {
-                                u64_t timestamp = 0;
-                                timestamp |= cast(u64_t, cast(u8_t, get_char(&tail))) << 0;
-                                timestamp |= cast(u64_t, cast(u8_t, get_char(&tail))) << 8;
-                                timestamp |= cast(u64_t, cast(u8_t, get_char(&tail))) << 16;
-                                timestamp |= cast(u64_t, cast(u8_t, get_char(&tail))) << 24;
-                                timestamp |= cast(u64_t, cast(u8_t, get_char(&tail))) << 32;
-                                timestamp |= cast(u64_t, cast(u8_t, get_char(&tail))) << 40;
-                                timestamp |= cast(u64_t, cast(u8_t, get_char(&tail))) << 48;
-                                timestamp |= cast(u64_t, cast(u8_t, get_char(&tail))) << 56;
+                if (from_us >= printk_log.last_timestamp) {
+                        left = 0; // nothing new
 
-                                u16_t msg_len = 0;
-                                msg_len |= cast(u8_t, get_char(&tail)) << 0;
-                                msg_len |= cast(u8_t, get_char(&tail)) << 8;
+                } else if (printk_log.read_valid and (from_us == printk_log.read_timestamp)) {
+                        // continue after the last read message, older records are not searched
+                        size_t skip = printk_log.read_pos + ((printk_log.read_pos < pos) ? LOG_BUF_SIZE : 0) - pos;
+                        pos = printk_log.read_pos;
+                        left -= skip;
+                }
 
-                                if (timestamp > from_us) {
-                                        msg_time->tv_sec = timestamp / 1000000ULL;
-                                        msg_time->tv_usec = timestamp % 1000000ULL;
+                while (left > 0) {
+                        u64_t timestamp;
+                        u16_t msg_len;
+                        pos = read_buf(pos, &timestamp, sizeof(timestamp));
+                        pos = read_buf(pos, &msg_len, sizeof(msg_len));
 
-                                        len = min(len - 1, msg_len);
+                        if (timestamp > from_us) {
+                                msg_time->tv_sec = timestamp / 1000000ULL;
+                                msg_time->tv_usec = timestamp % 1000000ULL;
 
-                                        while (((c = get_char(&tail)) != '\0') && (len > 0)) {
-                                                *str++ = c;
-                                                len--;
-                                                n++;
-                                        }
-                                        *str = '\0';
-                                        break;
+                                n = min(len - 1, msg_len);
+                                read_buf(pos, str, n);
+                                str[n] = '\0';
 
-                                } else {
-                                        tail += msg_len;
-                                        tail %= sizeof(printk_log.buf);
-                                }
-
-                        } else {
-                                n = 0;
+                                printk_log.read_timestamp = timestamp;
+                                printk_log.read_pos = move_pos(pos, msg_len);
+                                printk_log.read_valid = true;
                                 break;
                         }
 
-                } while (tail != printk_log.tail);
+                        pos = move_pos(pos, msg_len);
+                        left -= RECORD_HEADER_SIZE + msg_len;
+                }
         }
         _kernel_scheduler_unlock();
 
@@ -296,7 +381,6 @@ void _printk_clear(void)
         _kernel_scheduler_lock();
         {
                 memset(&printk_log, 0, sizeof(printk_log));
-                printk_log.non_empty = false;
         }
         _kernel_scheduler_unlock();
 }

@@ -323,6 +323,13 @@ both the C preprocessor and make**:
   systems. In interrupts, use the `*_from_ISR` variants.
 - Mark unused arguments with `UNUSED_ARG1/2/…`. Kernel log messages go through
   `printk`.
+- System log buffer (`printk.c`): static (`__OS_SYSTEM_LOG_SIZE__`) or, when
+  `__OS_SYSTEM_LOG_REGION__` is not empty, allocated from the heap at
+  registration of the first memory region and moved to the selected region
+  (`__OS_SYSTEM_LOG_REGION_SIZE__`) when it is registered; the first buffer is
+  then released. Messages printed before the first region is registered are
+  lost in this mode, so `main()` calls `_cpuctl_init()` before the first
+  `printk`.
 - Drivers implement the `API_MOD_*` interface from `drivers/driver.h`:
   `API_MOD_INIT`, `RELEASE`, `OPEN`, `CLOSE`, `WRITE`, `READ`, `IOCTL`,
   `FLUSH`, `STAT`.

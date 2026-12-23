@@ -276,6 +276,24 @@ this:SetToolTip("This option determine how many bytes are reserved for log buffe
 #define __OS_SYSTEM_LOG_SIZE__ 2048
 
 /*--
+this:AddWidget("Editline", true, "System log memory region")
+this:SetToolTip("Name of heap memory region of the system log, e.g. SDRAM, SRAM4, CCM.\n"..
+                "Empty: the log is stored in a static buffer (System log size).\n"..
+                "Not empty: the log starts in a buffer allocated from the heap (System log size)\n"..
+                "and is moved to the region when it is registered (e.g. by the EMI driver), then\n"..
+                "the first buffer is released. The first buffer should store all messages\n"..
+                "printed before the region is registered.")
+--*/
+#define __OS_SYSTEM_LOG_REGION__ ""
+
+/*--
+this:AddWidget("Spinbox", 1, 16777216, "System log size in memory region [bytes]")
+this:SetToolTip("Size of log buffer in the selected memory region (not smaller than System log size).\n"..
+                "Option is active when system log memory region is selected.")
+--*/
+#define __OS_SYSTEM_LOG_REGION_SIZE__ 65536
+
+/*--
 this:AddWidget("Spinbox", 10, 600, "Cache synchronization interval [s]")
 this:SetToolTip("This option determine period of cache synchronization with storage.")
 --*/

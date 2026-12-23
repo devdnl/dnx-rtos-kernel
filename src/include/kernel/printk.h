@@ -43,6 +43,8 @@ extern "C" {
 /*==============================================================================
   Exported macros
 ==============================================================================*/
+/** log is moved to the memory region selected by configuration (region name is not empty) */
+#define _PRINTK_LOG_IN_REGION (sizeof(__OS_SYSTEM_LOG_REGION__) > 1)
 
 /*==============================================================================
   Exported object types
@@ -56,13 +58,15 @@ extern "C" {
   Exported functions
 ==============================================================================*/
 #if (__OS_SYSTEM_MSG_ENABLE__ > 0)
-int _printk_init(void);
+void _printk_alloc_buffer(void);
+void _printk_move_to_region(const char *);
 size_t _printk_read(char *, size_t, const struct timeval *, struct timeval *);
 void _printk_clear(void);
 void _printk(const char *, ...);
 void _vprintk(const char *, va_list);
 #else
-#define _printk_init()
+#define _printk_alloc_buffer()
+#define _printk_move_to_region(name)
 #define _printk(...)
 #define _printk_read(str, len, timestamp_ms)
 #define _printk_clear()

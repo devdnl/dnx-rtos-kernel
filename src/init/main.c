@@ -77,13 +77,14 @@
 int main(void)
 {
         _mm_init();
-        _printk_init();
+
+        /* registers memory regions, the first one can be needed by the system log */
+        _cpuctl_init();
 
         printk("Welcome to dnx RTOS %s!", dnx_RTOS_version);
         printk("Running on platform %s", dnx_RTOS_platform_name);
         printk("CPU cores: %u\n", _CPUCTL_CORE_NUM);
 
-        _cpuctl_init();
         _kernel_panic_init();
 #if __OS_ENABLE_SHARED_MEMORY__ > 0
         _shm_init();

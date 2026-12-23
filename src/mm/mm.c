@@ -38,6 +38,7 @@
 #include "kernel/kwrapper.h"
 #include "kernel/sysfunc.h"
 #include "kernel/kpanic.h"
+#include "kernel/printk.h"
 
 /*==============================================================================
   Local macros
@@ -186,7 +187,9 @@ int _mm_register_region(_mm_region_t *region, void *start, size_t size, u32_t fl
 
         finish:
                 if (!err) {
+                        _printk_alloc_buffer();
                         printk(REGISTERED_REGION_STR, name, start, start + size - 1);
+                        _printk_move_to_region(name);
                 } else {
                         printk(REGISTRATION_ERROR_STR, name, err, start, start + size - 1);
                 }
