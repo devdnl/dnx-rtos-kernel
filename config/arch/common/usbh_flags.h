@@ -45,6 +45,20 @@ this:SetTitle("Home > Microcontroller > USBH", "The USBH module configuration.")
 ++*/
 
 /*--
+if uC.ARCH ~= "stm32f1" and uC.ARCH ~= "rpcm0" then
+    this:AddWidget("Combobox", "High speed")
+    this:AddItem("Yes", "_YES_")
+    this:AddItem("No", "_NO_")
+    this:SetToolTip("OTG HS works at high speed with ULPI PHY (or built-in high speed PHY: STM32F723, F730, F733).\n"..
+                    "When disabled OTG HS uses full speed PHY of the microcontroller.")
+else
+    this:AddWidget("Value")
+    this:SetFlagValue("__USBH_HIGH_SPEED__", "_NO_")
+end
+--*/
+#define __USBH_HIGH_SPEED__ _YES_
+
+/*--
 this:AddWidget("Spinbox", 1, 4, "Number of disks (MSC)")
 this:SetToolTip("Logical units of mass storage: pendrive has 1, card reader has 1 for each slot.")
 --*/
@@ -58,17 +72,19 @@ this:SetToolTip("CDC-ACM, FTDI, CP210x, CH340/CH341, PL2303.\n"..
 #define __USBH_SERIAL_PORTS__ 0
 
 /*--
-this:AddWidget("Spinbox", 64, 32768, "Receive buffer of serial port")
+this:AddWidget("Spinbox", 0, 32768, "Receive buffer of serial port")
 this:SetToolTip("Buffer should be a power of 2, "..
-                "at least 64 bytes.")
+                "at least 512 bytes at high speed, 64 bytes at full speed.\n"..
+                "0: size selected for the microcontroller (STM32F1, RP2040: 256, other: 1024).")
 --*/
-#define __USBH_SERIAL_RX_BUF_SIZE__ 256
+#define __USBH_SERIAL_RX_BUF_SIZE__ 0
 
 /*--
-this:AddWidget("Spinbox", 64, 32768, "Transmit buffer of serial port")
-this:SetToolTip("Buffer should be a power of 2.")
+this:AddWidget("Spinbox", 0, 32768, "Transmit buffer of serial port")
+this:SetToolTip("Buffer should be a power of 2.\n"..
+                "0: size selected for the microcontroller (STM32F1, RP2040: 256, other: 1024).")
 --*/
-#define __USBH_SERIAL_TX_BUF_SIZE__ 256
+#define __USBH_SERIAL_TX_BUF_SIZE__ 0
 
 /*--
 this:AddWidget("Spinbox", 0, 8, "Number of HID interfaces (keyboards, mice, gamepads)")

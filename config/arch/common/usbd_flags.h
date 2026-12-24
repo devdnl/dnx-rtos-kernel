@@ -46,19 +46,33 @@ this:SetTitle("Home > Microcontroller > USBD", "The USBD module configuration.")
 ++*/
 
 /*--
+if uC.ARCH ~= "stm32f1" and uC.ARCH ~= "rpcm0" then
+    this:AddWidget("Combobox", "High speed")
+    this:AddItem("Yes", "_YES_")
+    this:AddItem("No", "_NO_")
+    this:SetToolTip("OTG HS works at high speed with ULPI PHY (or built-in high speed PHY: STM32F723, F730, F733).\n"..
+                    "When disabled OTG HS uses full speed PHY of the microcontroller.")
+else
+    this:AddWidget("Value")
+    this:SetFlagValue("__USBD_HIGH_SPEED__", "_NO_")
+end
+--*/
+#define __USBD_HIGH_SPEED__ _YES_
+
+/*--
 this:AddWidget("Spinbox", 0, 4, "Number of virtual serial ports (CDC)")
 --*/
 #define __USBD_CDC_PORTS__ 1
 
 /*--
 this:AddWidget("Spinbox", 64, 32768, "Receive buffer of serial port")
-this:SetToolTip("Buffer should be a power of 2.")
+this:SetToolTip("Buffer should be a power of 2, at least 512 bytes at high speed.")
 --*/
 #define __USBD_CDC_RX_BUF_SIZE__ 1024
 
 /*--
 this:AddWidget("Spinbox", 64, 32768, "Transmit buffer of serial port")
-this:SetToolTip("Buffer should be a power of 2.")
+this:SetToolTip("Buffer should be a power of 2, at least 512 bytes at high speed.")
 --*/
 #define __USBD_CDC_TX_BUF_SIZE__ 1024
 
@@ -72,14 +86,15 @@ this:AddWidget("Spinbox", 0, 4, "Number of disks (MSC)")
 this:SetToolTip("Mass storage: block devices of the system (e.g. partition of SD card)\n"..
                 "available for the host as disks (logical units of one interface).")
 --*/
-#define __USBD_MSC_LUNS__ 0
+#define __USBD_MSC_LUNS__ 1
 
 /*--
-this:AddWidget("Spinbox", 512, 32768, "Buffer of mass storage")
+this:AddWidget("Spinbox", 0, 32768, "Buffer of mass storage")
 this:SetToolTip("Data of one read or write of block device, multiple of 512 bytes.\n"..
-                "Bigger buffer gives faster transfer.")
+                "Bigger buffer gives faster transfer.\n"..
+                "0: size selected for the microcontroller (STM32F1: 512, STM32F4: 16384, STM32F7/H7: 32768).")
 --*/
-#define __USBD_MSC_BUF_SIZE__ 512
+#define __USBD_MSC_BUF_SIZE__ 0
 
 #endif /* _USBD_FLAGS_H_ */
 /*==============================================================================

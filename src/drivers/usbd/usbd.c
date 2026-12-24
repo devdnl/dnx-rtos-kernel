@@ -65,7 +65,7 @@ _Static_assert(HID_ITFS <= USBD_HID_MAX, "USBD: too many HID interfaces");
 _Static_assert(CDC_PORTS < USBD_MINOR__HID(0), "USBD: too many CDC ports");
 _Static_assert(MSC_LUNS <= USBD_MSC_MAX, "USBD: too many disks");
 #if MSC_LUNS > 0
-_Static_assert((__USBD_MSC_BUF_SIZE__ % USBD_MSC_BLOCK_SIZE) == 0,
+_Static_assert((CFG_TUD_MSC_EP_BUFSIZE % USBD_MSC_BLOCK_SIZE) == 0,
         "USBD: buffer of mass storage is not multiple of block");
 #endif
 
@@ -673,9 +673,9 @@ static int device_create(void)
         if (!err) {
                 /* buffer of USB stack is static: not DMA capable for block devices, data would be copied
                  * by the kernel in small parts (slow I/O of SD card) */
-                if (sys_malloc2(__USBD_MSC_BUF_SIZE__, _CPUCTL_CACHE_ALIGN, NULL, _MM_FLAG__DMA, _MM_FLAG__DMA,
+                if (sys_malloc2(CFG_TUD_MSC_EP_BUFSIZE, _CPUCTL_CACHE_ALIGN, NULL, _MM_FLAG__DMA, _MM_FLAG__DMA,
                             cast(void **, &usb->msc_buf)) != ESUCC) {
-                        err = sys_malloc2(__USBD_MSC_BUF_SIZE__, _CPUCTL_CACHE_ALIGN, NULL, 0, 0,
+                        err = sys_malloc2(CFG_TUD_MSC_EP_BUFSIZE, _CPUCTL_CACHE_ALIGN, NULL, 0, 0,
                                 cast(void **, &usb->msc_buf));
                 }
         }
@@ -1740,7 +1740,7 @@ static int32_t msc_io(u8_t lun, uint32_t lba, uint32_t offset, void *buffer, uin
 
         } else {
                 size_t count = 0;
-                u8_t *io = (size <= __USBD_MSC_BUF_SIZE__) ? usb->msc_buf : buffer;
+                u8_t *io = (size <= CFG_TUD_MSC_EP_BUFSIZE) ? usb->msc_buf : buffer;
                 int err = sys_fseek(disk->file, pos, VFS_SEEK_SET);
 
                 if (!err && write) {

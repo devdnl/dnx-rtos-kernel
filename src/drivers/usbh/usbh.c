@@ -32,6 +32,7 @@
 #include "usbh_lld.h"
 #include "usbh_hid.h"
 #include "tusb.h"
+#include "class/cdc/cdc.h"
 #include "host/hcd.h"
 #include "host/usbh_pvt.h"
 

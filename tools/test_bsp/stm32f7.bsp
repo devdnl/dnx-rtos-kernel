@@ -45,6 +45,102 @@
 		["__ENABLE_WDG__"]="_YES_";
 		["__ENABLE_ZERO__"]="_YES_";
 	};
+	["config/arch/common/can_flags.h"]={
+		["__CAN_CFG_DEBUG_FREEZE__"]="_YES_";
+		["__CAN_CFG_RX_FIFO_SIZE__"]="16";
+	};
+	["config/arch/common/emi_flags.h"]={
+		["__EMI_SDRAM_1_ENABLE__"]="0";
+		["__EMI_SDRAM_1_MWID__"]="1";
+		["__EMI_SDRAM_1_NB__"]="1";
+		["__EMI_SDRAM_1_NC__"]="0";
+		["__EMI_SDRAM_1_NR__"]="1";
+		["__EMI_SDRAM_1_REGIONS__"]="\"HEAP=SDRAM:0xC0000000:8388608\"";
+		["__EMI_SDRAM_1_TRCD_NS__"]="18";
+		["__EMI_SDRAM_2_ENABLE__"]="1";
+		["__EMI_SDRAM_2_MWID__"]="2";
+		["__EMI_SDRAM_2_NB__"]="1";
+		["__EMI_SDRAM_2_NC__"]="1";
+		["__EMI_SDRAM_2_NR__"]="1";
+		["__EMI_SDRAM_2_REGIONS__"]="\"HEAP=SDRAM:0xD0000000:8388608\"";
+		["__EMI_SDRAM_2_TRCD_NS__"]="18";
+		["__EMI_SDRAM_CAS__"]="3";
+		["__EMI_SDRAM_FREQ_MHZ__"]="108";
+		["__EMI_SDRAM_NRFS__"]="8";
+		["__EMI_SDRAM_RBURST__"]="1";
+		["__EMI_SDRAM_REFRESH_RATE_MS__"]="64";
+		["__EMI_SDRAM_RPIPE__"]="0";
+		["__EMI_SDRAM_SDCLK__"]="2";
+		["__EMI_SDRAM_TEST_ENABLE__"]="_YES_";
+		["__EMI_SDRAM_TMRD__"]="2";
+		["__EMI_SDRAM_TRAS_NS__"]="42";
+		["__EMI_SDRAM_TRC_NS__"]="60";
+		["__EMI_SDRAM_TRP_NS__"]="18";
+		["__EMI_SDRAM_TWR_MIN_CLK__"]="2";
+		["__EMI_SDRAM_TWR_NS__"]="12";
+		["__EMI_SDRAM_TXSR_NS__"]="70";
+	};
+	["config/arch/common/eth_flags.h"]={
+		["__ETH_DEVICE__"]="LAN8742A";
+		["__ETH_PHY_ADDRESS__"]="0";
+		["__ETH_PHY_AUTONEGOTIATION__"]="ETH_AUTONEGOTIATION_ENABLE";
+		["__ETH_PHY_CONFIG_DELAY__"]="500";
+		["__ETH_PHY_DUPLEX_STATUS_BM__"]="0x0010";
+		["__ETH_PHY_RESET_DELAY__"]="250";
+		["__ETH_PHY_SPEED_STATUS_BM__"]="0x0004";
+		["__ETH_PHY_SR__"]="31";
+		["__ETH_RXBUFNB__"]="10";
+		["__ETH_TXBUFNB__"]="10";
+	};
+	["config/arch/common/irq_flags.h"]={
+		["__IRQ_EXTI0_PORT__"]="(0 << 0)";
+		["__IRQ_EXTI10_PORT__"]="(0 << 8)";
+		["__IRQ_EXTI11_PORT__"]="(0 << 12)";
+		["__IRQ_EXTI12_PORT__"]="(0 << 0)";
+		["__IRQ_EXTI13_PORT__"]="(0 << 4)";
+		["__IRQ_EXTI14_PORT__"]="(0 << 8)";
+		["__IRQ_EXTI15_PORT__"]="(0 << 12)";
+		["__IRQ_EXTI1_PORT__"]="(0 << 4)";
+		["__IRQ_EXTI2_PORT__"]="(0 << 8)";
+		["__IRQ_EXTI3_PORT__"]="(0 << 12)";
+		["__IRQ_EXTI4_PORT__"]="(0 << 0)";
+		["__IRQ_EXTI5_PORT__"]="(0 << 4)";
+		["__IRQ_EXTI6_PORT__"]="(0 << 8)";
+		["__IRQ_EXTI7_PORT__"]="(0 << 12)";
+		["__IRQ_EXTI8_PORT__"]="(0 << 0)";
+		["__IRQ_EXTI9_PORT__"]="(0 << 4)";
+		["__IRQ_LINE_0_MODE__"]="_IRQ_MODE_DISABLED";
+		["__IRQ_LINE_10_MODE__"]="_IRQ_MODE_DISABLED";
+		["__IRQ_LINE_11_MODE__"]="_IRQ_MODE_DISABLED";
+		["__IRQ_LINE_12_MODE__"]="_IRQ_MODE_DISABLED";
+		["__IRQ_LINE_13_MODE__"]="_IRQ_MODE_DISABLED";
+		["__IRQ_LINE_14_MODE__"]="_IRQ_MODE_DISABLED";
+		["__IRQ_LINE_15_MODE__"]="_IRQ_MODE_DISABLED";
+		["__IRQ_LINE_1_MODE__"]="_IRQ_MODE_DISABLED";
+		["__IRQ_LINE_2_MODE__"]="_IRQ_MODE_DISABLED";
+		["__IRQ_LINE_3_MODE__"]="_IRQ_MODE_DISABLED";
+		["__IRQ_LINE_4_MODE__"]="_IRQ_MODE_DISABLED";
+		["__IRQ_LINE_5_MODE__"]="_IRQ_MODE_DISABLED";
+		["__IRQ_LINE_6_MODE__"]="_IRQ_MODE_DISABLED";
+		["__IRQ_LINE_7_MODE__"]="_IRQ_MODE_DISABLED";
+		["__IRQ_LINE_8_MODE__"]="_IRQ_MODE_DISABLED";
+		["__IRQ_LINE_9_MODE__"]="_IRQ_MODE_DISABLED";
+	};
+	["config/arch/common/usbd_flags.h"]={
+		["__USBD_CDC_PORTS__"]="2";
+		["__USBD_CDC_RX_BUF_SIZE__"]="1024";
+		["__USBD_CDC_TX_BUF_SIZE__"]="1024";
+		["__USBD_HID_INTERFACES__"]="2";
+		["__USBD_HIGH_SPEED__"]="_YES_";
+		["__USBD_MSC_BUF_SIZE__"]="4096";
+		["__USBD_MSC_LUNS__"]="2";
+	};
+	["config/arch/common/usbh_flags.h"]={
+		["__USBH_HID_INTERFACES__"]="3";
+		["__USBH_HIGH_SPEED__"]="_YES_";
+		["__USBH_MSC_DISKS__"]="4";
+		["__USBH_SERIAL_PORTS__"]="2";
+	};
 	["config/arch/noarch/tty_flags.h"]={
 		["__TTY_LINE_BUF_SIZE__"]="80";
 		["__TTY_NUMBER_OF_TERM__"]="2";
@@ -68,10 +164,6 @@
 		["__AFM_PVDL__"]="(0 << SYSCFG_CBR_PVDL_Pos)";
 		["__AFM_SWP_FB__"]="(0 << SYSCFG_MEMRMP_SWP_FB_Pos)";
 		["__AFM_SWP_FMC__"]="(0 << SYSCFG_MEMRMP_SWP_FMC_Pos)";
-	};
-	["config/arch/stm32f7/can_flags.h"]={
-		["__CAN_CFG_DEBUG_FREEZE__"]="_YES_";
-		["__CAN_CFG_RX_FIFO_SIZE__"]="16";
 	};
 	["config/arch/stm32f7/clk_flags.h"]={
 		["__CLK_AHB_PRE__"]="LL_RCC_SYSCLK_DIV_1";
@@ -159,49 +251,6 @@
 		["__CUSTOM_LD_SCRIPT_FILE__"]="\"./config/custom_script.ld\"";
 		["__CUSTOM_LD_SCRIPT__"]="_NO_";
 		["__LD_SCRIPT__"]="STM32F76xxIxx";
-	};
-	["config/arch/stm32f7/emi_flags.h"]={
-		["__EMI_SDRAM_1_ENABLE__"]="0";
-		["__EMI_SDRAM_1_MWID__"]="1";
-		["__EMI_SDRAM_1_NB__"]="1";
-		["__EMI_SDRAM_1_NC__"]="0";
-		["__EMI_SDRAM_1_NR__"]="1";
-		["__EMI_SDRAM_1_REGIONS__"]="\"HEAP=SDRAM:0xC0000000:8388608\"";
-		["__EMI_SDRAM_1_TRCD_NS__"]="18";
-		["__EMI_SDRAM_2_ENABLE__"]="1";
-		["__EMI_SDRAM_2_MWID__"]="2";
-		["__EMI_SDRAM_2_NB__"]="1";
-		["__EMI_SDRAM_2_NC__"]="1";
-		["__EMI_SDRAM_2_NR__"]="1";
-		["__EMI_SDRAM_2_REGIONS__"]="\"HEAP=SDRAM:0xD0000000:8388608\"";
-		["__EMI_SDRAM_2_TRCD_NS__"]="18";
-		["__EMI_SDRAM_CAS__"]="3";
-		["__EMI_SDRAM_FREQ_MHZ__"]="108";
-		["__EMI_SDRAM_NRFS__"]="8";
-		["__EMI_SDRAM_RBURST__"]="1";
-		["__EMI_SDRAM_REFRESH_RATE_MS__"]="64";
-		["__EMI_SDRAM_RPIPE__"]="0";
-		["__EMI_SDRAM_SDCLK__"]="2";
-		["__EMI_SDRAM_TEST_ENABLE__"]="_YES_";
-		["__EMI_SDRAM_TMRD__"]="2";
-		["__EMI_SDRAM_TRAS_NS__"]="42";
-		["__EMI_SDRAM_TRC_NS__"]="60";
-		["__EMI_SDRAM_TRP_NS__"]="18";
-		["__EMI_SDRAM_TWR_MIN_CLK__"]="2";
-		["__EMI_SDRAM_TWR_NS__"]="12";
-		["__EMI_SDRAM_TXSR_NS__"]="70";
-	};
-	["config/arch/stm32f7/eth_flags.h"]={
-		["__ETH_DEVICE__"]="LAN8742A";
-		["__ETH_PHY_ADDRESS__"]="0";
-		["__ETH_PHY_AUTONEGOTIATION__"]="ETH_AUTONEGOTIATION_ENABLE";
-		["__ETH_PHY_CONFIG_DELAY__"]="500";
-		["__ETH_PHY_DUPLEX_STATUS_BM__"]="0x0010";
-		["__ETH_PHY_RESET_DELAY__"]="250";
-		["__ETH_PHY_SPEED_STATUS_BM__"]="0x0004";
-		["__ETH_PHY_SR__"]="31";
-		["__ETH_RXBUFNB__"]="10";
-		["__ETH_TXBUFNB__"]="10";
 	};
 	["config/arch/stm32f7/gpio_flags.h"]={
 		["__GPIO_PA_PIN_0_AF__"]="0";
@@ -1119,40 +1168,6 @@
 		["__I2C4_SCL_FREQ__"]="100000";
 		["__I2C4_SCL_RISE_TIME_ns__"]="100";
 	};
-	["config/arch/stm32f7/irq_flags.h"]={
-		["__IRQ_EXTI0_PORT__"]="(0 << 0)";
-		["__IRQ_EXTI10_PORT__"]="(0 << 8)";
-		["__IRQ_EXTI11_PORT__"]="(0 << 12)";
-		["__IRQ_EXTI12_PORT__"]="(0 << 0)";
-		["__IRQ_EXTI13_PORT__"]="(0 << 4)";
-		["__IRQ_EXTI14_PORT__"]="(0 << 8)";
-		["__IRQ_EXTI15_PORT__"]="(0 << 12)";
-		["__IRQ_EXTI1_PORT__"]="(0 << 4)";
-		["__IRQ_EXTI2_PORT__"]="(0 << 8)";
-		["__IRQ_EXTI3_PORT__"]="(0 << 12)";
-		["__IRQ_EXTI4_PORT__"]="(0 << 0)";
-		["__IRQ_EXTI5_PORT__"]="(0 << 4)";
-		["__IRQ_EXTI6_PORT__"]="(0 << 8)";
-		["__IRQ_EXTI7_PORT__"]="(0 << 12)";
-		["__IRQ_EXTI8_PORT__"]="(0 << 0)";
-		["__IRQ_EXTI9_PORT__"]="(0 << 4)";
-		["__IRQ_LINE_0_MODE__"]="_IRQ_MODE_DISABLED";
-		["__IRQ_LINE_10_MODE__"]="_IRQ_MODE_DISABLED";
-		["__IRQ_LINE_11_MODE__"]="_IRQ_MODE_DISABLED";
-		["__IRQ_LINE_12_MODE__"]="_IRQ_MODE_DISABLED";
-		["__IRQ_LINE_13_MODE__"]="_IRQ_MODE_DISABLED";
-		["__IRQ_LINE_14_MODE__"]="_IRQ_MODE_DISABLED";
-		["__IRQ_LINE_15_MODE__"]="_IRQ_MODE_DISABLED";
-		["__IRQ_LINE_1_MODE__"]="_IRQ_MODE_DISABLED";
-		["__IRQ_LINE_2_MODE__"]="_IRQ_MODE_DISABLED";
-		["__IRQ_LINE_3_MODE__"]="_IRQ_MODE_DISABLED";
-		["__IRQ_LINE_4_MODE__"]="_IRQ_MODE_DISABLED";
-		["__IRQ_LINE_5_MODE__"]="_IRQ_MODE_DISABLED";
-		["__IRQ_LINE_6_MODE__"]="_IRQ_MODE_DISABLED";
-		["__IRQ_LINE_7_MODE__"]="_IRQ_MODE_DISABLED";
-		["__IRQ_LINE_8_MODE__"]="_IRQ_MODE_DISABLED";
-		["__IRQ_LINE_9_MODE__"]="_IRQ_MODE_DISABLED";
-	};
 	["config/arch/stm32f7/ltdc_flags.h"]={
 		["__LTDC_DEPOLARITY__"]="LTDC_DEPOLARITY_AL";
 		["__LTDC_HBP__"]="13";
@@ -1236,21 +1251,6 @@
 		["__UART_UART8_DMA_BUF_LEN__"]="64";
 		["__UART_UART8_DMA_MODE__"]="_NO_";
 		["__UART_UART8_IRQ_PRIORITY__"]="__CPU_DEFAULT_IRQ_PRIORITY__";
-	};
-	["config/arch/stm32f7/usbd_flags.h"]={
-		["__USBD_CDC_PORTS__"]="2";
-		["__USBD_CDC_RX_BUF_SIZE__"]="1024";
-		["__USBD_CDC_TX_BUF_SIZE__"]="1024";
-		["__USBD_HID_INTERFACES__"]="2";
-		["__USBD_HIGH_SPEED__"]="_YES_";
-		["__USBD_MSC_BUF_SIZE__"]="4096";
-		["__USBD_MSC_LUNS__"]="2";
-	};
-	["config/arch/stm32f7/usbh_flags.h"]={
-		["__USBH_HIGH_SPEED__"]="_YES_";
-		["__USBH_HID_INTERFACES__"]="3";
-		["__USBH_MSC_DISKS__"]="4";
-		["__USBH_SERIAL_PORTS__"]="2";
 	};
 	["config/arch/stm32f7/wdg_flags.h"]={
 		["__WDG_CLK_DIVIDER__"]="256";

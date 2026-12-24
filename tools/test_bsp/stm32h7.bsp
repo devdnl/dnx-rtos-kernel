@@ -45,6 +45,76 @@
 		["__ENABLE_WDG__"]="_NO_";
 		["__ENABLE_ZERO__"]="_YES_";
 	};
+	["config/arch/common/can_flags.h"]={
+		["__CAN_CFG_DEBUG_FREEZE__"]="_YES_";
+		["__CAN_CFG_RX_FIFO_SIZE__"]="16";
+	};
+	["config/arch/common/emi_flags.h"]={
+		["__EMI_SDRAM_1_ENABLE__"]="0";
+		["__EMI_SDRAM_1_MWID__"]="1";
+		["__EMI_SDRAM_1_NB__"]="1";
+		["__EMI_SDRAM_1_NC__"]="0";
+		["__EMI_SDRAM_1_NR__"]="1";
+		["__EMI_SDRAM_1_REGIONS__"]="\"HEAP=SDRAM:0xC0000000:8388608\"";
+		["__EMI_SDRAM_1_TRCD_NS__"]="18";
+		["__EMI_SDRAM_2_ENABLE__"]="1";
+		["__EMI_SDRAM_2_MWID__"]="2";
+		["__EMI_SDRAM_2_NB__"]="1";
+		["__EMI_SDRAM_2_NC__"]="1";
+		["__EMI_SDRAM_2_NR__"]="1";
+		["__EMI_SDRAM_2_REGIONS__"]="\"HEAP=SDRAM:0xD0000000:8388608\"";
+		["__EMI_SDRAM_2_TRCD_NS__"]="18";
+		["__EMI_SDRAM_CAS__"]="3";
+		["__EMI_SDRAM_FREQ_MHZ__"]="100";
+		["__EMI_SDRAM_NRFS__"]="8";
+		["__EMI_SDRAM_RBURST__"]="1";
+		["__EMI_SDRAM_REFRESH_RATE_MS__"]="64";
+		["__EMI_SDRAM_RPIPE__"]="0";
+		["__EMI_SDRAM_SDCLK__"]="2";
+		["__EMI_SDRAM_TEST_ENABLE__"]="_YES_";
+		["__EMI_SDRAM_TMRD__"]="2";
+		["__EMI_SDRAM_TRAS_NS__"]="42";
+		["__EMI_SDRAM_TRC_NS__"]="60";
+		["__EMI_SDRAM_TRP_NS__"]="18";
+		["__EMI_SDRAM_TWR_MIN_CLK__"]="2";
+		["__EMI_SDRAM_TWR_NS__"]="12";
+		["__EMI_SDRAM_TXSR_NS__"]="70";
+	};
+	["config/arch/common/eth_flags.h"]={
+		["__ETH_DEVICE__"]="LAN8742A";
+		["__ETH_PHY_ADDRESS__"]="0";
+		["__ETH_PHY_AUTONEGOTIATION__"]="ETH_AUTONEGOTIATION_ENABLE";
+		["__ETH_PHY_CONFIG_DELAY__"]="500";
+		["__ETH_PHY_DUPLEX_STATUS_BM__"]="0x0010";
+		["__ETH_PHY_RESET_DELAY__"]="250";
+		["__ETH_PHY_SPEED_STATUS_BM__"]="0x0004";
+		["__ETH_PHY_SR__"]="31";
+		["__ETH_RXBUFNB__"]="10";
+		["__ETH_TXBUFNB__"]="8";
+	};
+	["config/arch/common/qspi_flags.h"]={
+		["__QSPI_CFG_IRQ_PRIORITY__"]="__CPU_DEFAULT_IRQ_PRIORITY__";
+		["__QSPI_CFG_MMM_TIMEOUT_CYCLES__"]="128";
+		["__QSPI_CFG_MMM_TIMOUT_COUNTER__"]="QSPI_TIMEOUT_COUNTER_DISABLE";
+		["__QSPI_CFG_MODE__"]="_QSPI_MODE_DMA";
+		["__QSPI_CFG_POLLING_INTERVAL_CLKS__"]="128";
+		["__QSPI_CFG_TIMEOUT__"]="500";
+	};
+	["config/arch/common/usbd_flags.h"]={
+		["__USBD_CDC_PORTS__"]="2";
+		["__USBD_CDC_RX_BUF_SIZE__"]="1024";
+		["__USBD_CDC_TX_BUF_SIZE__"]="1024";
+		["__USBD_HID_INTERFACES__"]="2";
+		["__USBD_HIGH_SPEED__"]="_YES_";
+		["__USBD_MSC_BUF_SIZE__"]="8192";
+		["__USBD_MSC_LUNS__"]="2";
+	};
+	["config/arch/common/usbh_flags.h"]={
+		["__USBH_HID_INTERFACES__"]="3";
+		["__USBH_HIGH_SPEED__"]="_YES_";
+		["__USBH_MSC_DISKS__"]="4";
+		["__USBH_SERIAL_PORTS__"]="2";
+	};
 	["config/arch/noarch/tty_flags.h"]={
 		["__TTY_LINE_BUF_SIZE__"]="80";
 		["__TTY_NUMBER_OF_TERM__"]="2";
@@ -99,10 +169,6 @@
 		["__AFM_SRAM2L__"]="(0 << SYSCFG_CFGR_SRAM2L_Pos)";
 		["__AFM_SRAM3L__"]="(0 << SYSCFG_CFGR_SRAM3L_Pos)";
 		["__AFM_SRAM4L__"]="(0 << SYSCFG_CFGR_SRAM4L_Pos)";
-	};
-	["config/arch/stm32h7/can_flags.h"]={
-		["__CAN_CFG_DEBUG_FREEZE__"]="_YES_";
-		["__CAN_CFG_RX_FIFO_SIZE__"]="16";
 	};
 	["config/arch/stm32h7/clk_flags.h"]={
 		["__CLK_AHB_DIV__"]="LL_RCC_AHB_DIV_2";
@@ -210,49 +276,6 @@
 		["__CUSTOM_LD_SCRIPT_FILE__"]="\"./config/custom_script.ld\"";
 		["__CUSTOM_LD_SCRIPT__"]="_NO_";
 		["__LD_SCRIPT__"]="STM32H753xIxx";
-	};
-	["config/arch/stm32h7/emi_flags.h"]={
-		["__EMI_SDRAM_1_ENABLE__"]="0";
-		["__EMI_SDRAM_1_MWID__"]="1";
-		["__EMI_SDRAM_1_NB__"]="1";
-		["__EMI_SDRAM_1_NC__"]="0";
-		["__EMI_SDRAM_1_NR__"]="1";
-		["__EMI_SDRAM_1_REGIONS__"]="\"HEAP=SDRAM:0xC0000000:8388608\"";
-		["__EMI_SDRAM_1_TRCD_NS__"]="18";
-		["__EMI_SDRAM_2_ENABLE__"]="1";
-		["__EMI_SDRAM_2_MWID__"]="2";
-		["__EMI_SDRAM_2_NB__"]="1";
-		["__EMI_SDRAM_2_NC__"]="1";
-		["__EMI_SDRAM_2_NR__"]="1";
-		["__EMI_SDRAM_2_REGIONS__"]="\"HEAP=SDRAM:0xD0000000:8388608\"";
-		["__EMI_SDRAM_2_TRCD_NS__"]="18";
-		["__EMI_SDRAM_CAS__"]="3";
-		["__EMI_SDRAM_FREQ_MHZ__"]="100";
-		["__EMI_SDRAM_NRFS__"]="8";
-		["__EMI_SDRAM_RBURST__"]="1";
-		["__EMI_SDRAM_REFRESH_RATE_MS__"]="64";
-		["__EMI_SDRAM_RPIPE__"]="0";
-		["__EMI_SDRAM_SDCLK__"]="2";
-		["__EMI_SDRAM_TEST_ENABLE__"]="_YES_";
-		["__EMI_SDRAM_TMRD__"]="2";
-		["__EMI_SDRAM_TRAS_NS__"]="42";
-		["__EMI_SDRAM_TRC_NS__"]="60";
-		["__EMI_SDRAM_TRP_NS__"]="18";
-		["__EMI_SDRAM_TWR_MIN_CLK__"]="2";
-		["__EMI_SDRAM_TWR_NS__"]="12";
-		["__EMI_SDRAM_TXSR_NS__"]="70";
-	};
-	["config/arch/stm32h7/eth_flags.h"]={
-		["__ETH_DEVICE__"]="LAN8742A";
-		["__ETH_PHY_ADDRESS__"]="0";
-		["__ETH_PHY_AUTONEGOTIATION__"]="ETH_AUTONEGOTIATION_ENABLE";
-		["__ETH_PHY_CONFIG_DELAY__"]="500";
-		["__ETH_PHY_DUPLEX_STATUS_BM__"]="0x0010";
-		["__ETH_PHY_RESET_DELAY__"]="250";
-		["__ETH_PHY_SPEED_STATUS_BM__"]="0x0004";
-		["__ETH_PHY_SR__"]="31";
-		["__ETH_RXBUFNB__"]="10";
-		["__ETH_TXBUFNB__"]="8";
 	};
 	["config/arch/stm32h7/gpio_flags.h"]={
 		["__GPIO_PA_PIN_0_AF__"]="0";
@@ -1192,14 +1215,6 @@
 		["__LTDC_VSYNC__"]="10";
 		["__LTDC_WIDTH__"]="480";
 	};
-	["config/arch/stm32h7/qspi_flags.h"]={
-		["__QSPI_CFG_IRQ_PRIORITY__"]="__CPU_DEFAULT_IRQ_PRIORITY__";
-		["__QSPI_CFG_MMM_TIMEOUT_CYCLES__"]="128";
-		["__QSPI_CFG_MMM_TIMOUT_COUNTER__"]="QSPI_TIMEOUT_COUNTER_DISABLE";
-		["__QSPI_CFG_MODE__"]="_QSPI_MODE_DMA";
-		["__QSPI_CFG_POLLING_INTERVAL_CLKS__"]="128";
-		["__QSPI_CFG_TIMEOUT__"]="500";
-	};
 	["config/arch/stm32h7/sdmmc_flags.h"]={
 		["__SDMMC_CFG_SDMMC1_IRQ_PRIORITY__"]="__CPU_DEFAULT_IRQ_PRIORITY__";
 		["__SDMMC_CFG_SDMMC1_MODE__"]="_SDMMC_MODE_DMA";
@@ -1275,21 +1290,6 @@
 		["__UART_UART9_DMA_BUF_LEN__"]="64";
 		["__UART_UART9_DMA_MODE__"]="_NO_";
 		["__UART_UART9_IRQ_PRIORITY__"]="__CPU_DEFAULT_IRQ_PRIORITY__";
-	};
-	["config/arch/stm32h7/usbd_flags.h"]={
-		["__USBD_CDC_PORTS__"]="2";
-		["__USBD_CDC_RX_BUF_SIZE__"]="1024";
-		["__USBD_CDC_TX_BUF_SIZE__"]="1024";
-		["__USBD_HID_INTERFACES__"]="2";
-		["__USBD_HIGH_SPEED__"]="_YES_";
-		["__USBD_MSC_BUF_SIZE__"]="8192";
-		["__USBD_MSC_LUNS__"]="2";
-	};
-	["config/arch/stm32h7/usbh_flags.h"]={
-		["__USBH_HIGH_SPEED__"]="_YES_";
-		["__USBH_HID_INTERFACES__"]="3";
-		["__USBH_MSC_DISKS__"]="4";
-		["__USBH_SERIAL_PORTS__"]="2";
 	};
 	["config/custom_linker_script.h"]={
 		["__ARCH__"]="stm32f1";

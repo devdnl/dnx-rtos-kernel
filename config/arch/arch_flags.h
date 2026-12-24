@@ -643,57 +643,42 @@ include $(CONFIG_DIR)/arch/$(__CPU_ARCH__)/cpu_flags.h
 #define ARCH_noarch
 #include "noarch/tty_flags.h"
 
+#// drivers with the same options on all architectures which support them
+#include "common/can_flags.h"
+#include "common/emi_flags.h"
+#include "common/eth_flags.h"
+#include "common/irq_flags.h"
+#include "common/qspi_flags.h"
+#include "common/usbd_flags.h"
+#include "common/usbh_flags.h"
+
 #if (__CPU_ARCH__ == stm32f1)
-#include "stm32f1/adc_flags.h"
-#include "stm32f1/can_flags.h"
 #include "stm32f1/cpu_flags.h"
-#include "stm32f1/rtc_flags.h"
-#include "stm32f1/crc_flags.h"
 #include "stm32f1/gpio_flags.h"
 #include "stm32f1/afm_flags.h"
-#include "stm32f1/eth_flags.h"
 #include "stm32f1/clk_flags.h"
 #include "stm32f1/spi_flags.h"
 #include "stm32f1/wdg_flags.h"
 #include "stm32f1/uart_flags.h"
-#include "stm32f1/irq_flags.h"
 #include "stm32f1/i2c_flags.h"
-#include "stm32f1/nvm_flags.h"
-#include "stm32f1/pwm_flags.h"
-#include "stm32f1/usbd_flags.h"
-#include "stm32f1/usbh_flags.h"
 #elif (__CPU_ARCH__ == stm32f3)
 #include "stm32f3/cpu_flags.h"
 #include "stm32f3/gpio_flags.h"
 #include "stm32f3/uart_flags.h"
 #include "stm32f3/clk_flags.h"
-#include "stm32f3/can_flags.h"
 #include "stm32f3/i2c_flags.h"
-#include "stm32f3/irq_flags.h"
-#include "stm32f3/pwm_flags.h"
 #elif (__CPU_ARCH__ == stm32f4)
-#include "stm32f4/can_flags.h"
 #include "stm32f4/cpu_flags.h"
 #include "stm32f4/gpio_flags.h"
-#include "stm32f4/rtc_flags.h"
-#include "stm32f4/crc_flags.h"
-#include "stm32f4/irq_flags.h"
 #include "stm32f4/uart_flags.h"
 #include "stm32f4/clk_flags.h"
-#include "stm32f4/emi_flags.h"
 #include "stm32f4/i2c_flags.h"
 #include "stm32f4/afm_flags.h"
-#include "stm32f4/eth_flags.h"
 #include "stm32f4/dci_flags.h"
 #include "stm32f4/spi_flags.h"
 #include "stm32f4/wdg_flags.h"
 #include "stm32f4/sdmmc_flags.h"
-#include "stm32f4/nvm_flags.h"
-#include "stm32f4/pwm_flags.h"
 #include "stm32f4/snd_flags.h"
-#include "stm32f4/usbh_flags.h"
-#include "stm32f4/qspi_flags.h"
-#include "stm32f4/usbd_flags.h"
 #elif (__CPU_ARCH__ == stm32f7)
 #include "stm32f7/cpu_flags.h"
 #include "stm32f7/gpio_flags.h"
@@ -701,57 +686,33 @@ include $(CONFIG_DIR)/arch/$(__CPU_ARCH__)/cpu_flags.h
 #include "stm32f7/wdg_flags.h"
 #include "stm32f7/afm_flags.h"
 #include "stm32f7/clk_flags.h"
-#include "stm32f7/can_flags.h"
 #include "stm32f7/i2c_flags.h"
-#include "stm32f7/rtc_flags.h"
 #include "stm32f7/spi_flags.h"
 #include "stm32f7/ltdc_flags.h"
-#include "stm32f7/irq_flags.h"
-#include "stm32f7/pwm_flags.h"
-#include "stm32f7/eth_flags.h"
 #include "stm32f7/sdmmc_flags.h"
-#include "stm32f7/nvm_flags.h"
 #include "stm32f7/timenc_flags.h"
-#include "stm32f7/emi_flags.h"
-#include "stm32f7/usbd_flags.h"
-#include "stm32f7/usbh_flags.h"
 #elif (__CPU_ARCH__ == stm32h7)
 #include "stm32h7/cpu_flags.h"
 #include "stm32h7/gpio_flags.h"
 #include "stm32h7/uart_flags.h"
 #include "stm32h7/clk_flags.h"
-#include "stm32h7/eth_flags.h"
-#include "stm32h7/rtc_flags.h"
 #include "stm32h7/afm_flags.h"
-#include "stm32h7/emi_flags.h"
 #include "stm32h7/i2c_flags.h"
 #include "stm32h7/spi_flags.h"
 #include "stm32h7/ltdc_flags.h"
 #include "stm32h7/sdmmc_flags.h"
-#include "stm32h7/can_flags.h"
-#include "stm32h7/nvm_flags.h"
-#include "stm32h7/qspi_flags.h"
-#include "stm32h7/irq_flags.h"
-#include "stm32h7/usbd_flags.h"
-#include "stm32h7/usbh_flags.h"
 #elif (__CPU_ARCH__ == rpcm0)
 #include "rpcm0/cpu_flags.h"
 #include "rpcm0/clk_flags.h"
 #include "rpcm0/gpio_flags.h"
 #include "rpcm0/uart_flags.h"
-#include "rpcm0/usbh_flags.h"
 #elif (__CPU_ARCH__ == posix)
 #include "posix/cpu_flags.h"
 #include "posix/gpio_flags.h"
 #include "posix/uart_flags.h"
-#include "posix/eth_flags.h"
-#include "posix/i2c_flags.h"
-#include "posix/spi_flags.h"
 #include "posix/ltdc_flags.h"
 #include "posix/dci_flags.h"
 #include "posix/wdg_flags.h"
-#include "posix/usbd_flags.h"
-#include "posix/usbh_flags.h"
 #endif
 
 #/*--
@@ -761,7 +722,7 @@ include $(CONFIG_DIR)/arch/$(__CPU_ARCH__)/cpu_flags.h
 #// MODULE LIST BEGIN
 #/*--
 # if this:PeripheralExist("ADC") then
-#     this:PutWidgets("ADC", "arch/"..uC.ARCH.."/adc_flags.h")
+#     this:PutWidgets("ADC")
 #     this:SetToolTip("ADC Driver.")
 # else
 #     this:AddWidget("Value")
@@ -790,7 +751,7 @@ __ENABLE_AFM__=_NO_
 
 #/*--
 # if this:PeripheralExist("CAN") then
-#     this:PutWidgets("CAN", "arch/"..uC.ARCH.."/can_flags.h")
+#     this:PutWidgets("CAN", "arch/common/can_flags.h")
 #     this:SetToolTip("CAN driver.")
 # else
 #     this:AddWidget("Value")
@@ -896,7 +857,7 @@ __ENABLE_ENC28J60__=_NO_
 
 #/*--
 # if this:PeripheralExist("EMI") then
-#     this:PutWidgets("EMI", "arch/"..uC.ARCH.."/emi_flags.h")
+#     this:PutWidgets("EMI", "arch/common/emi_flags.h")
 #     this:SetToolTip("External Memory Interface.")
 # else
 #     this:AddWidget("Value")
@@ -910,7 +871,7 @@ __ENABLE_EMI__=_NO_
 
 #/*--
 # if this:PeripheralExist("ETH") then
-#     this:PutWidgets("ETH", "arch/"..uC.ARCH.."/eth_flags.h")
+#     this:PutWidgets("ETH", uC.ARCH ~= "posix" and "arch/common/eth_flags.h" or nil)
 #     this:SetToolTip("Ethernet driver.")
 # else
 #     this:AddWidget("Value")
@@ -961,7 +922,7 @@ __ENABLE_HOSTDISK__=_NO_
 
 #/*--
 # if this:PeripheralExist("I2C") then
-#     this:PutWidgets("I2C", "arch/"..uC.ARCH.."/i2c_flags.h")
+#     this:PutWidgets("I2C", uC.ARCH ~= "posix" and "arch/"..uC.ARCH.."/i2c_flags.h" or nil)
 #     this:SetToolTip("I2C driver.")
 # else
 #     this:AddWidget("Value")
@@ -984,7 +945,7 @@ __ENABLE_I2CEE__=_NO_
 
 #/*--
 # if this:PeripheralExist("IRQ") then
-#     this:PutWidgets("IRQ", "arch/"..uC.ARCH.."/irq_flags.h")
+#     this:PutWidgets("IRQ", "arch/common/irq_flags.h")
 #     this:SetToolTip("External IRQ driver.")
 # else
 #     this:AddWidget("Value")
@@ -1053,7 +1014,7 @@ __ENABLE_NVM__=_NO_
 
 #/*--
 # if this:PeripheralExist("QSPI") then
-#     this:PutWidgets("QSPI", "arch/"..uC.ARCH.."/qspi_flags.h")
+#     this:PutWidgets("QSPI", "arch/common/qspi_flags.h")
 #     this:SetToolTip("Quad SPI driver.")
 # else
 #     this:AddWidget("Value")
@@ -1122,7 +1083,7 @@ __ENABLE_RTC__=_NO_
 
 #/*--
 # if this:PeripheralExist("SDMMC") then
-#     this:PutWidgets("SDMMC", "arch/"..uC.ARCH.."/sdmmc_flags.h")
+#     this:PutWidgets("SDMMC", uC.ARCH ~= "posix" and "arch/"..uC.ARCH.."/sdmmc_flags.h" or nil)
 #     this:SetToolTip("SD/MMC driver.")
 # else
 #     this:AddWidget("Value")
@@ -1161,7 +1122,7 @@ __ENABLE_SND__=_NO_
 
 #/*--
 # if this:PeripheralExist("SPI") then
-#     this:PutWidgets("SPI", "arch/"..uC.ARCH.."/spi_flags.h")
+#     this:PutWidgets("SPI", uC.ARCH ~= "posix" and "arch/"..uC.ARCH.."/spi_flags.h" or nil)
 #     this:SetToolTip("SPI driver.")
 # else
 #     this:AddWidget("Value")
@@ -1230,7 +1191,7 @@ __ENABLE_URANDOM__=_NO_
 
 #/*--
 # if this:PeripheralExist("USBD") then
-#     this:PutWidgets("USBD", "arch/"..uC.ARCH.."/usbd_flags.h")
+#     this:PutWidgets("USBD", "arch/common/usbd_flags.h")
 #     this:SetToolTip("USB Device driver.")
 # else
 #     this:AddWidget("Value")
@@ -1244,7 +1205,7 @@ __ENABLE_USBD__=_NO_
 
 #/*--
 # if this:PeripheralExist("USBH") then
-#     this:PutWidgets("USBH", "arch/"..uC.ARCH.."/usbh_flags.h")
+#     this:PutWidgets("USBH", "arch/common/usbh_flags.h")
 #     this:SetToolTip("USB Host driver.")
 # else
 #     this:AddWidget("Value")

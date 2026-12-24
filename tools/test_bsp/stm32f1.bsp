@@ -45,6 +45,71 @@
 		["__ENABLE_WDG__"]="_YES_";
 		["__ENABLE_ZERO__"]="_YES_";
 	};
+	["config/arch/common/can_flags.h"]={
+		["__CAN_CFG_DEBUG_FREEZE__"]="_YES_";
+		["__CAN_CFG_RX_FIFO_SIZE__"]="16";
+	};
+	["config/arch/common/eth_flags.h"]={
+		["__ETH_DEVICE__"]="DP83848";
+		["__ETH_PHY_ADDRESS__"]="1";
+		["__ETH_PHY_AUTONEGOTIATION__"]="ETH_AUTONEGOTIATION_DISABLE";
+		["__ETH_PHY_CONFIG_DELAY__"]="500";
+		["__ETH_PHY_DUPLEX_STATUS_BM__"]="0x0004";
+		["__ETH_PHY_RESET_DELAY__"]="250";
+		["__ETH_PHY_SPEED_STATUS_BM__"]="0x0002";
+		["__ETH_PHY_SR__"]="16";
+		["__ETH_RXBUFNB__"]="3";
+		["__ETH_TXBUFNB__"]="2";
+	};
+	["config/arch/common/irq_flags.h"]={
+		["__IRQ_EXTI0_PORT__"]="(0 << 0)";
+		["__IRQ_EXTI10_PORT__"]="(0 << 8)";
+		["__IRQ_EXTI11_PORT__"]="(0 << 12)";
+		["__IRQ_EXTI12_PORT__"]="(0 << 0)";
+		["__IRQ_EXTI13_PORT__"]="(0 << 4)";
+		["__IRQ_EXTI14_PORT__"]="(0 << 8)";
+		["__IRQ_EXTI15_PORT__"]="(0 << 12)";
+		["__IRQ_EXTI1_PORT__"]="(0 << 4)";
+		["__IRQ_EXTI2_PORT__"]="(0 << 8)";
+		["__IRQ_EXTI3_PORT__"]="(0 << 12)";
+		["__IRQ_EXTI4_PORT__"]="(0 << 0)";
+		["__IRQ_EXTI5_PORT__"]="(0 << 4)";
+		["__IRQ_EXTI6_PORT__"]="(0 << 8)";
+		["__IRQ_EXTI7_PORT__"]="(0 << 12)";
+		["__IRQ_EXTI8_PORT__"]="(0 << 0)";
+		["__IRQ_EXTI9_PORT__"]="(0 << 4)";
+		["__IRQ_LINE_0_MODE__"]="_IRQ_MODE_DISABLED";
+		["__IRQ_LINE_10_MODE__"]="_IRQ_MODE_DISABLED";
+		["__IRQ_LINE_11_MODE__"]="_IRQ_MODE_DISABLED";
+		["__IRQ_LINE_12_MODE__"]="_IRQ_MODE_DISABLED";
+		["__IRQ_LINE_13_MODE__"]="_IRQ_MODE_DISABLED";
+		["__IRQ_LINE_14_MODE__"]="_IRQ_MODE_DISABLED";
+		["__IRQ_LINE_15_MODE__"]="_IRQ_MODE_DISABLED";
+		["__IRQ_LINE_1_MODE__"]="_IRQ_MODE_DISABLED";
+		["__IRQ_LINE_2_MODE__"]="_IRQ_MODE_DISABLED";
+		["__IRQ_LINE_3_MODE__"]="_IRQ_MODE_DISABLED";
+		["__IRQ_LINE_4_MODE__"]="_IRQ_MODE_DISABLED";
+		["__IRQ_LINE_5_MODE__"]="_IRQ_MODE_DISABLED";
+		["__IRQ_LINE_6_MODE__"]="_IRQ_MODE_DISABLED";
+		["__IRQ_LINE_7_MODE__"]="_IRQ_MODE_DISABLED";
+		["__IRQ_LINE_8_MODE__"]="_IRQ_MODE_DISABLED";
+		["__IRQ_LINE_9_MODE__"]="_IRQ_MODE_DISABLED";
+	};
+	["config/arch/common/usbd_flags.h"]={
+		["__USBD_CDC_PORTS__"]="2";
+		["__USBD_CDC_RX_BUF_SIZE__"]="1024";
+		["__USBD_CDC_TX_BUF_SIZE__"]="1024";
+		["__USBD_HID_INTERFACES__"]="2";
+		["__USBD_HIGH_SPEED__"]="_NO_";
+		["__USBD_MSC_BUF_SIZE__"]="4096";
+		["__USBD_MSC_LUNS__"]="1";
+	};
+	["config/arch/common/usbh_flags.h"]={
+		["__USBH_HID_INTERFACES__"]="3";
+		["__USBH_HIGH_SPEED__"]="_NO_";
+		["__USBH_MSC_DISKS__"]="2";
+		["__USBH_SERIAL_PORTS__"]="2";
+	};
 	["config/arch/noarch/tty_flags.h"]={
 		["__TTY_LINE_BUF_SIZE__"]="80";
 		["__TTY_NUMBER_OF_TERM__"]="2";
@@ -93,10 +158,6 @@
 		["__AFM_REMAP_USART2__"]="0";
 		["__AFM_REMAP_USART3__"]="0";
 	};
-	["config/arch/stm32f1/can_flags.h"]={
-		["__CAN_CFG_DEBUG_FREEZE__"]="_YES_";
-		["__CAN_CFG_RX_FIFO_SIZE__"]="16";
-	};
 	["config/arch/stm32f1/clk_flags.h"]={
 		["__CLK_ADC_PRE__"]="RCC_PCLK2_Div6";
 		["__CLK_AHB_PRE__"]="RCC_SYSCLK_Div1";
@@ -142,18 +203,6 @@
 		["__CPU_VTOR_TAB_POSITION__"]="0x00000";
 		["__CUSTOM_LD_SCRIPT_FILE__"]="\"../tools/test_bsp/stm32f1xx.ld\"";
 		["__CUSTOM_LD_SCRIPT__"]="_YES_";
-	};
-	["config/arch/stm32f1/eth_flags.h"]={
-		["__ETH_DEVICE__"]="DP83848";
-		["__ETH_PHY_ADDRESS__"]="1";
-		["__ETH_PHY_AUTONEGOTIATION__"]="ETH_AUTONEGOTIATION_DISABLE";
-		["__ETH_PHY_CONFIG_DELAY__"]="500";
-		["__ETH_PHY_DUPLEX_STATUS_BM__"]="0x0004";
-		["__ETH_PHY_RESET_DELAY__"]="250";
-		["__ETH_PHY_SPEED_STATUS_BM__"]="0x0002";
-		["__ETH_PHY_SR__"]="16";
-		["__ETH_RXBUFNB__"]="3";
-		["__ETH_TXBUFNB__"]="2";
 	};
 	["config/arch/stm32f1/gpio_flags.h"]={
 		["__GPIO_PA_PIN_0_MODE__"]="_GPIO_ANALOG";
@@ -549,40 +598,6 @@
 		["__I2C2_SCL_FREQ__"]="100000";
 		["__I2C2_USE_DMA__"]="_YES_";
 	};
-	["config/arch/stm32f1/irq_flags.h"]={
-		["__IRQ_EXTI0_PORT__"]="(0 << 0)";
-		["__IRQ_EXTI10_PORT__"]="(0 << 8)";
-		["__IRQ_EXTI11_PORT__"]="(0 << 12)";
-		["__IRQ_EXTI12_PORT__"]="(0 << 0)";
-		["__IRQ_EXTI13_PORT__"]="(0 << 4)";
-		["__IRQ_EXTI14_PORT__"]="(0 << 8)";
-		["__IRQ_EXTI15_PORT__"]="(0 << 12)";
-		["__IRQ_EXTI1_PORT__"]="(0 << 4)";
-		["__IRQ_EXTI2_PORT__"]="(0 << 8)";
-		["__IRQ_EXTI3_PORT__"]="(0 << 12)";
-		["__IRQ_EXTI4_PORT__"]="(0 << 0)";
-		["__IRQ_EXTI5_PORT__"]="(0 << 4)";
-		["__IRQ_EXTI6_PORT__"]="(0 << 8)";
-		["__IRQ_EXTI7_PORT__"]="(0 << 12)";
-		["__IRQ_EXTI8_PORT__"]="(0 << 0)";
-		["__IRQ_EXTI9_PORT__"]="(0 << 4)";
-		["__IRQ_LINE_0_MODE__"]="_IRQ_MODE_DISABLED";
-		["__IRQ_LINE_10_MODE__"]="_IRQ_MODE_DISABLED";
-		["__IRQ_LINE_11_MODE__"]="_IRQ_MODE_DISABLED";
-		["__IRQ_LINE_12_MODE__"]="_IRQ_MODE_DISABLED";
-		["__IRQ_LINE_13_MODE__"]="_IRQ_MODE_DISABLED";
-		["__IRQ_LINE_14_MODE__"]="_IRQ_MODE_DISABLED";
-		["__IRQ_LINE_15_MODE__"]="_IRQ_MODE_DISABLED";
-		["__IRQ_LINE_1_MODE__"]="_IRQ_MODE_DISABLED";
-		["__IRQ_LINE_2_MODE__"]="_IRQ_MODE_DISABLED";
-		["__IRQ_LINE_3_MODE__"]="_IRQ_MODE_DISABLED";
-		["__IRQ_LINE_4_MODE__"]="_IRQ_MODE_DISABLED";
-		["__IRQ_LINE_5_MODE__"]="_IRQ_MODE_DISABLED";
-		["__IRQ_LINE_6_MODE__"]="_IRQ_MODE_DISABLED";
-		["__IRQ_LINE_7_MODE__"]="_IRQ_MODE_DISABLED";
-		["__IRQ_LINE_8_MODE__"]="_IRQ_MODE_DISABLED";
-		["__IRQ_LINE_9_MODE__"]="_IRQ_MODE_DISABLED";
-	};
 	["config/arch/stm32f1/spi_flags.h"]={
 		["__SPI_DEFAULT_CLK_DIV__"]="SPI_CLK_DIV__4";
 		["__SPI_DEFAULT_MODE__"]="SPI_MODE__0";
@@ -622,19 +637,6 @@
 		["__UART_UART5_DMA_BUF_LEN__"]="64";
 		["__UART_UART5_DMA_MODE__"]="_NO_";
 		["__UART_UART5_IRQ_PRIORITY__"]="__CPU_DEFAULT_IRQ_PRIORITY__";
-	};
-	["config/arch/stm32f1/usbd_flags.h"]={
-		["__USBD_CDC_PORTS__"]="2";
-		["__USBD_CDC_RX_BUF_SIZE__"]="1024";
-		["__USBD_CDC_TX_BUF_SIZE__"]="1024";
-		["__USBD_HID_INTERFACES__"]="2";
-		["__USBD_MSC_BUF_SIZE__"]="4096";
-		["__USBD_MSC_LUNS__"]="1";
-	};
-	["config/arch/stm32f1/usbh_flags.h"]={
-		["__USBH_HID_INTERFACES__"]="3";
-		["__USBH_MSC_DISKS__"]="2";
-		["__USBH_SERIAL_PORTS__"]="2";
 	};
 	["config/arch/stm32f1/wdg_flags.h"]={
 		["__WDG_CLK_DIVIDER__"]="256";

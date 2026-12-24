@@ -153,7 +153,7 @@ function Optimize(tab, arch)
         local arch_dir = f:match("arch/.*/.*")
 
         if arch_dir ~= nil then
-            if arch_dir:match("noarch") then
+            if arch_dir:match("arch/noarch/") or arch_dir:match("arch/common/") then
                 -- leave as is
             elseif arch_dir:match(arch) == nil then
                 --print("Removing "..f.."...")

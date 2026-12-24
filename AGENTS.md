@@ -158,7 +158,7 @@ end. Use it to check changes in shared
 code across architectures. The configtool (`tools/configtool.sh`) needs `lua`
 with `lfs` and the `dialog` command (the import fails without them).
 
-Each test BSP contains only the files of its own architecture (plus `noarch`)
+Each test BSP contains only the files of its own architecture (plus `common` and `noarch`)
 and enables every driver available for its CPU (peripheral list `uC.PERIPH`
 in `config/arch/arch_flags.h` and all `noarch` drivers except `HOSTDISK`),
 all file systems and network stacks, and UART1 in DMA mode. When flags are
@@ -186,8 +186,12 @@ both the C preprocessor and make**:
 - Layout:
   - `config/arch/arch_flags.h` holds module enables (`__ENABLE_<DRV>__`) between
     `MODULE LIST` markers.
-  - `config/arch/<arch>/<drv>_flags.h` and `config/arch/noarch/` hold driver
-    options.
+  - Driver options: `config/arch/noarch/` (drivers without
+    architecture-specific code), `config/arch/common/` (drivers with
+    architecture-specific code and the same options on many architectures,
+    e.g. `usbh`), `config/arch/<arch>/` (options of the architecture, e.g.
+    `gpio`). An option not available on some architectures is hidden by
+    `uC.ARCH` in the file of `common`. A driver without options has no file.
   - `config/filesystems/`, `config/network/`, `config/os/` and
     `config/project/` hold the remaining settings.
 - Linker memory regions are defined in `custom_linker_script.h` and

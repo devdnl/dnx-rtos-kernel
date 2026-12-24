@@ -69,6 +69,13 @@ extern "C" {
 #define SystemCoreClock _USB__get_core_clock()
 extern unsigned long _USB__get_core_clock(void);
 
+/* microcontrollers without high speed USB */
+#if (__CPU_ARCH__ == stm32f1) || (__CPU_ARCH__ == rpcm0)
+#define USB_HAVE_HIGH_SPEED 0
+#else
+#define USB_HAVE_HIGH_SPEED 1
+#endif
+
 /* USB device */
 #if (__ENABLE_USBD__)
 #define CFG_TUD_ENABLED 1
@@ -79,7 +86,7 @@ extern unsigned long _USB__get_core_clock(void);
 #define CFG_TUD_ENDPOINT0_SIZE 64
 #define CFG_TUD_TASK_QUEUE_SZ  16
 
-#if defined(__USBD_HIGH_SPEED__) && (__USBD_HIGH_SPEED__)
+#if USB_HAVE_HIGH_SPEED && (__USBD_HIGH_SPEED__)
 #define CFG_TUD_MAX_SPEED OPT_MODE_HIGH_SPEED
 #else
 #define CFG_TUD_MAX_SPEED OPT_MODE_FULL_SPEED
@@ -98,8 +105,18 @@ extern unsigned long _USB__get_core_clock(void);
 #define CFG_TUD_HID_EP_BUFSIZE 64
 
 #if (__USBD_MSC_LUNS__ > 0)
-#define CFG_TUD_MSC            1
+#define CFG_TUD_MSC 1
+
+#if (__USBD_MSC_BUF_SIZE__ > 0)
 #define CFG_TUD_MSC_EP_BUFSIZE __USBD_MSC_BUF_SIZE__
+#elif (__CPU_ARCH__ == stm32f1)
+#define CFG_TUD_MSC_EP_BUFSIZE 512
+#elif (__CPU_ARCH__ == stm32f7) || (__CPU_ARCH__ == stm32h7)
+#define CFG_TUD_MSC_EP_BUFSIZE 32768
+#else
+#define CFG_TUD_MSC_EP_BUFSIZE 16384
+#endif
+
 #else
 #define CFG_TUD_MSC 0
 #endif
@@ -108,7 +125,7 @@ extern unsigned long _USB__get_core_clock(void);
 #if (__ENABLE_USBH__)
 #define CFG_TUH_ENABLED 1
 
-#if defined(__USBH_HIGH_SPEED__) && (__USBH_HIGH_SPEED__)
+#if USB_HAVE_HIGH_SPEED && (__USBH_HIGH_SPEED__)
 #define CFG_TUH_MAX_SPEED OPT_MODE_HIGH_SPEED
 #else
 #define CFG_TUH_MAX_SPEED OPT_MODE_FULL_SPEED
@@ -126,25 +143,28 @@ extern unsigned long _USB__get_core_clock(void);
 #define CFG_TUH_MSC                 1
 #define CFG_TUH_MSC_MAXLUN          __USBH_MSC_DISKS__
 
-#ifdef __USBH_SERIAL_PORTS__
-#define CFG_TUH_CDC __USBH_SERIAL_PORTS__
-#else
-#define CFG_TUH_CDC 0
-#endif
+#define CFG_TUH_CDC                 __USBH_SERIAL_PORTS__
+#define CFG_TUH_HID                 __USBH_HID_INTERFACES__
 
 #if CFG_TUH_CDC > 0
+#define CFG_TUH_CDC_FTDI   1
+#define CFG_TUH_CDC_CP210X 1
+#define CFG_TUH_CDC_CH34X  1
+#define CFG_TUH_CDC_PL2303 1
+
+#define USBH_SERIAL_BUF_SIZE (USB_HAVE_HIGH_SPEED ? 1024 : 256)
+
+#if (__USBH_SERIAL_RX_BUF_SIZE__ > 0)
 #define CFG_TUH_CDC_RX_BUFSIZE __USBH_SERIAL_RX_BUF_SIZE__
-#define CFG_TUH_CDC_TX_BUFSIZE __USBH_SERIAL_TX_BUF_SIZE__
-#define CFG_TUH_CDC_FTDI       1
-#define CFG_TUH_CDC_CP210X     1
-#define CFG_TUH_CDC_CH34X      1
-#define CFG_TUH_CDC_PL2303     1
+#else
+#define CFG_TUH_CDC_RX_BUFSIZE USBH_SERIAL_BUF_SIZE
 #endif
 
-#ifdef __USBH_HID_INTERFACES__
-#define CFG_TUH_HID __USBH_HID_INTERFACES__
+#if (__USBH_SERIAL_TX_BUF_SIZE__ > 0)
+#define CFG_TUH_CDC_TX_BUFSIZE __USBH_SERIAL_TX_BUF_SIZE__
 #else
-#define CFG_TUH_HID 0
+#define CFG_TUH_CDC_TX_BUFSIZE USBH_SERIAL_BUF_SIZE
+#endif
 #endif
 #else
 #define CFG_TUH_ENABLED 0
