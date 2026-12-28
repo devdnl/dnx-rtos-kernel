@@ -138,13 +138,28 @@ extern unsigned long _USB__get_core_clock(void);
 
 #define CFG_TUH_TASK_QUEUE_SZ       16
 #define CFG_TUH_ENUMERATION_BUFSIZE 512
-#define CFG_TUH_DEVICE_MAX          1 /* without hubs */
-#define CFG_TUH_HUB                 0
+#define CFG_TUH_HUB                 __USBH_HUBS__
 #define CFG_TUH_MSC                 1
 #define CFG_TUH_MSC_MAXLUN          __USBH_MSC_DISKS__
 
 #define CFG_TUH_CDC                 __USBH_SERIAL_PORTS__
 #define CFG_TUH_HID                 __USBH_HID_INTERFACES__
+
+#if CFG_TUH_HUB > 0
+#define CFG_TUH_DEVICE_MAX __USBH_DEVICES__ /* without hubs */
+#else
+#define CFG_TUH_DEVICE_MAX 1
+#endif
+
+/* tries of configuration: supply of device connected to a hub is not switched off by the next one,
+   some devices start longer than the first tries take */
+#define CFG_TUH_ENUM_ATTEMPT_MAX 5
+
+/* open endpoints of all devices (with control one: hub 2, disk 3, serial port 4, keyboard with mouse or
+   gamepad up to 5) and of the device without address */
+#if CFG_TUH_HUB > 0
+#define CFG_TUH_DWC2_ENDPOINT_MAX (1 + (2 * CFG_TUH_HUB) + (5 * CFG_TUH_DEVICE_MAX))
+#endif
 
 #if CFG_TUH_CDC > 0
 #define CFG_TUH_CDC_FTDI   1

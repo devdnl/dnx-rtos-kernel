@@ -105,8 +105,11 @@
 		["__USBD_MSC_LUNS__"]="1";
 	};
 	["config/arch/common/usbh_flags.h"]={
+		["__USBH_DEVICES__"]="4";
+		["__USBH_DISK_ID__"]="_YES_";
 		["__USBH_HID_INTERFACES__"]="3";
 		["__USBH_HIGH_SPEED__"]="_NO_";
+		["__USBH_HUBS__"]="1";
 		["__USBH_MSC_DISKS__"]="2";
 		["__USBH_SERIAL_PORTS__"]="2";
 	};

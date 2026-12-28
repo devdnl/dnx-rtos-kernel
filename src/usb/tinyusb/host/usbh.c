@@ -2357,6 +2357,17 @@ static void process_enumeration(tuh_xfer_t *xfer) {
     return;
   }
 
+  // dnx RTOS: some devices (wireless gamepad receivers) answer the first request after a reset with random data: ask
+  // again, then after the next reset, as Linux does (hub_port_init(): GET_MAXPACKET0_TRIES)
+  if (ENUM_SET_ADDR == (xfer->user_data & 0xFFu) && XFER_RESULT_SUCCESS == xfer->result) {
+    const tusb_desc_device_t *desc_device = (const tusb_desc_device_t *) _usbh_epbuf.ctrl;
+    if (!(xfer->actual_len >= 8 && desc_device->bDescriptorType == TUSB_DESC_DEVICE &&
+          desc_device->bMaxPacketSize0 >= 8)) {
+      TU_LOG_USBH("Invalid Device descriptor\r\n");
+      xfer->result = XFER_RESULT_FAILED;
+    }
+  }
+
   if (XFER_RESULT_FAILED == xfer->result || XFER_RESULT_TIMEOUT == xfer->result) {
     if (!enum_xfer_retry(xfer) && !enum_retry()) {
       enum_failed();

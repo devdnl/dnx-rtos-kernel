@@ -28,7 +28,7 @@ Brief   USB Host driver
 \section drv-usbh-desc Description
 Driver handles USB host. Enumeration and USB classes are handled by the kernel
 (TinyUSB stack, directory src/usb), programs use ordinary device files.
-Supported devices (connected directly to the port, USB hubs are not supported):
+Supported devices (connected directly to the port or to USB hubs):
 \li disks (mass storage: pendrives, card readers),
 \li serial ports: CDC-ACM (e.g. other board with dnx RTOS, ST-Link), adapters
     FTDI, CP210x, CH340/CH341, PL2303,
@@ -54,14 +54,15 @@ function:
 |-----------|----------|
 | 0         | USB host: configuration and state of the port |
 | 1..       | Serial ports, @ref USBH_MINOR__SERIAL (0..) |
-| 17        | Keyboard (all keyboards of the device), @ref USBH_MINOR__KEYBOARD |
-| 18        | Mouse (all mice of the device), @ref USBH_MINOR__MOUSE |
+| 17        | Keyboard (all connected keyboards), @ref USBH_MINOR__KEYBOARD |
+| 18        | Mouse (all connected mice), @ref USBH_MINOR__MOUSE |
 | 19..      | Gamepads, @ref USBH_MINOR__GAMEPAD (0..3) |
 | 33..      | Disks (logical units of mass storage), @ref USBH_MINOR__MSC (0..) |
 
 A pendrive is disk 0, slots of a card reader are disks 0, 1, ... An adapter with
 one serial port is port 0. Disks are block devices, other ones are character
-devices.
+devices. Each next device gets the first free numbers, see @ref
+drv-usbh-ddesc-hub.
 
 \subsubsection drv-usbh-ddesc-numres Numeration restrictions
 Device 0 must be initialized first and released last. Number of disks, serial
@@ -94,7 +95,8 @@ Device 0 is configured by @ref IOCTL_USBH__CONFIGURE request or by
 configuration string. Each configuration switches off and on the port. Serial
 ports and the keyboard have own configuration (@ref
 IOCTL_USBH__SET_SERIAL_CONFIG, @ref IOCTL_USBH__SET_KEYBOARD_CONFIG or
-configuration string), it is used also for devices connected later. Disks, the
+configuration string), it is used also for devices connected later. A disk can be
+assigned to one device (@ref IOCTL_USBH__SET_DISK_CONFIG or configuration string). The
 mouse and gamepads are not configured.
 
 Pins of USB (alternate functions), VBUS switch (output) and clock are
@@ -153,12 +155,47 @@ Keyboard, not given keys keep current values:
 | `repeat_delay` | number          | 500     | Text mode: time after which pressed key is repeated [ms], 0: not repeated |
 | `repeat_ms`    | number          | 40      | Text mode: period of repeated key [ms] |
 
+Disk (only with `__USBH_DISK_ID__` enabled), all keys are set by each configuration:
+
+| Key  | Value | Omitted    | Description |
+|------|-------|------------|-------------|
+| `id` | text  | any device | Device which uses the disk: `vid:pid` or `vid:pid:serial`, numbers are hexadecimal |
+
 @code
 modprobe -i USBH 0 0 /dev/usbh -c port=hs
 modprobe -i USBH 0 33 /dev/usbdisk0
+modprobe -i USBH 0 34 /dev/backup -c id=0951:1666:E0D55EA5
 modprobe -i USBH 0 1 /dev/ttyUSB0 -c baud=9600,parity=even
 modprobe -c /dev/usbkbd keymap=pl
 @endcode
+
+\subsection drv-usbh-ddesc-hub Hubs
+Hubs are enabled by configuration of the driver: number of hubs
+(`__USBH_HUBS__`, 0: code is not added) and number of devices connected at the
+same time (`__USBH_DEVICES__`, without hubs). A hub with more than 4 ports has
+usually 2 hubs inside. Number of disks, serial ports and HID interfaces is
+common for all devices.
+
+Disks, serial ports and gamepads get the first free number in order of
+connection, so numbers of devices connected at start of the system can be
+different each time. The number of a disk can be constant (configuration flag
+`__USBH_DISK_ID__`, also without hubs): a disk with the key `id` is used only by the
+given device (in any port), other devices use other disks:
+@code
+driver_init("USBH", 0, USBH_MINOR__MSC(0), "/dev/usbdisk0", NULL);
+driver_init("USBH", 0, USBH_MINOR__MSC(1), "/dev/backup", "id=0951:1666:E0D55EA5");
+@endcode
+Values of the key are written to the kernel log when the device is connected.
+Without serial number each device of this model is accepted (cheap pendrives do
+not have the number or all of them have the same one). A connected disk which is not
+in use is moved to the number with its identifier.
+
+Connected devices are listed by @ref IOCTL_USBH__GET_DEVICE_STATUS request. @ref
+IOCTL_USBH__GET_STATUS request returns the device used by the opened device file.
+
+Commands of all disks are executed one after another. Restart of the port after an
+error disconnects all devices of the hub for a while, disks in use keep their
+numbers.
 
 \subsection drv-usbh-ddesc-serial Serial ports
 Port configuration is sent to the adapter when it is connected and when it is
@@ -327,7 +364,8 @@ extern "C" {
 #define IOCTL_USBH__CONFIGURE_STR IOCTL_DEVICE__CONFIGURE_STR
 
 /**
- *  @brief  State of the port and connected device (all devices of the driver).
+ *  @brief  State of the port and connected device which is used by this device of
+ *          the driver (e.g. pendrive of the disk), device 0: the first connected one.
  *  @param  [RD] @ref USBH_status_t * state
  *  @return On success 0 is returned, otherwise -1 and errno is set.
  */
@@ -370,6 +408,36 @@ extern "C" {
  *  @return On success 0 is returned, otherwise -1 and errno is set.
  */
 #define IOCTL_USBH__GET_GAMEPAD_STATE _IOR(USBH, 0x09, USBH_gamepad_state_t *)
+
+/**
+ *  @brief  State of connected device selected by number.
+ *  @param  [RD,WR] @ref USBH_device_status_t * number of device, state
+ *  @return On success 0 is returned (also when the device is not connected),
+ *          otherwise -1 and errno is set (EINVAL: number above the limit).
+ *  @code
+        USBH_device_status_t dev;
+        for (dev.device = 0; ioctl(fd, IOCTL_USBH__GET_DEVICE_STATUS, &dev) == 0; dev.device++) {
+                if (dev.status.connected) {
+                        printf("%s %s\n", dev.status.manufacturer, dev.status.product);
+                }
+        }
+ *  @endcode
+ */
+#define IOCTL_USBH__GET_DEVICE_STATUS _IOWR(USBH, 0x0A, USBH_device_status_t *)
+
+/**
+ *  @brief  Select device which uses the disk (only with __USBH_DISK_ID__ enabled).
+ *  @param  [WR] @ref USBH_disk_config_t * configuration
+ *  @return On success 0 is returned, otherwise -1 and errno is set.
+ */
+#define IOCTL_USBH__SET_DISK_CONFIG _IOW(USBH, 0x0B, const USBH_disk_config_t *)
+
+/**
+ *  @brief  Read configuration of disk (only with __USBH_DISK_ID__ enabled).
+ *  @param  [RD] @ref USBH_disk_config_t * configuration
+ *  @return On success 0 is returned, otherwise -1 and errno is set.
+ */
+#define IOCTL_USBH__GET_DISK_CONFIG _IOR(USBH, 0x0C, USBH_disk_config_t *)
 
 /** Minor number of USB host. */
 #define USBH_MINOR__HOST 0
@@ -476,7 +544,7 @@ typedef enum {
  * State of the port and connected device.
  */
 typedef struct {
-        u32_t connections;                  /*!< Number of connected devices from configuration of the port.*/
+        u32_t connections;                  /*!< Number of connections of devices from configuration of the port.*/
         u32_t recoveries;                   /*!< Number of restarts of the port caused by errors.*/
         u16_t vid;                          /*!< Vendor ID.*/
         u16_t pid;                          /*!< Product ID.*/
@@ -486,11 +554,32 @@ typedef struct {
         bool keyboard;                      /*!< Device has a keyboard.*/
         bool mouse;                         /*!< Device has a mouse.*/
         u8_t gamepads;                      /*!< Number of gamepads.*/
+        u8_t hub_port;                      /*!< Port of hub (1..), 0: connected directly.*/
+        u16_t disk_numbers;                 /*!< Disks of the device (bit n: @ref USBH_MINOR__MSC (n)).*/
+        u16_t serial_numbers;               /*!< Serial ports of the device (bit n: @ref USBH_MINOR__SERIAL (n)).*/
         bool connected;                     /*!< Device is connected and configured (other fields are valid).*/
         char manufacturer[USBH_STRING_LEN]; /*!< Manufacturer name (can be empty).*/
         char product[USBH_STRING_LEN];      /*!< Product name (can be empty).*/
         char serial[USBH_STRING_LEN];       /*!< Serial number (can be empty).*/
 } USBH_status_t;
+
+/**
+ * State of selected device.
+ */
+typedef struct {
+        u8_t device;          /*!< [WR] Number of device (0..).*/
+        USBH_status_t status; /*!< [RD] State.*/
+} USBH_device_status_t;
+
+/**
+ * Configuration of disk.
+ */
+typedef struct {
+        bool id_used;                 /*!< false: any device, other fields are not used.*/
+        u16_t vid;                    /*!< Vendor ID.*/
+        u16_t pid;                    /*!< Product ID.*/
+        char serial[USBH_STRING_LEN]; /*!< Serial number as in @ref USBH_status_t, empty: any.*/
+} USBH_disk_config_t;
 
 /**
  * Parity of serial port.

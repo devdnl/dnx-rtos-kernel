@@ -59,10 +59,32 @@ end
 #define __USBH_HIGH_SPEED__ _YES_
 
 /*--
-this:AddWidget("Spinbox", 1, 4, "Number of disks (MSC)")
-this:SetToolTip("Logical units of mass storage: pendrive has 1, card reader has 1 for each slot.")
+this:AddWidget("Spinbox", 0, 4, "Number of hubs")
+this:SetToolTip("Hub with more than 4 ports has usually 2 hubs inside.\n"..
+                "0: code of hubs is not added, one device is connected directly to the port.")
+--*/
+#define __USBH_HUBS__ 0
+
+/*--
+this:AddWidget("Spinbox", 1, 8, "Number of devices with hubs")
+this:SetToolTip("Devices connected at the same time (without hubs). Not used when number of hubs is 0.")
+--*/
+#define __USBH_DEVICES__ 4
+
+/*--
+this:AddWidget("Spinbox", 1, 8, "Number of disks (MSC)")
+this:SetToolTip("Logical units of all devices: pendrive has 1, card reader has 1 for each slot.")
 --*/
 #define __USBH_MSC_DISKS__ 1
+
+/*--
+this:AddWidget("Combobox", "Disks selected by identifier")
+this:AddItem("Yes", "_YES_")
+this:AddItem("No", "_NO_")
+this:SetToolTip("A disk can be reserved for one device: vendor, product and serial number\n"..
+                "(configuration string of the disk: id=0951:1666:E0D55EA5).")
+--*/
+#define __USBH_DISK_ID__ _NO_
 
 /*--
 this:AddWidget("Spinbox", 0, 4, "Number of serial ports")

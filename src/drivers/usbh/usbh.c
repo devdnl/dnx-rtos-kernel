@@ -3,8 +3,8 @@
 
 @author  Daniel Zorychta
 
-@brief   USB host driver (TinyUSB stack): port, disks (mass storage), serial
-         ports, keyboards, mice and gamepads.
+@brief   USB host driver (TinyUSB stack): port, hubs, disks (mass storage),
+         serial ports, keyboards, mice and gamepads.
 
 @note    Copyright (C) 2026 Daniel Zorychta <daniel.zorychta@gmail.com>
 
@@ -35,14 +35,19 @@
 #include "class/cdc/cdc.h"
 #include "host/hcd.h"
 #include "host/usbh_pvt.h"
+#include "host/hub.h"
 
 /*==============================================================================
   Local macros
 ==============================================================================*/
+#define DEVICES      (CFG_TUH_DEVICE_MAX)
+#define HUBS         (CFG_TUH_HUB)
 #define DISKS        (__USBH_MSC_DISKS__)
+#define DISK_ID      (__USBH_DISK_ID__)
 #define SERIAL_PORTS (CFG_TUH_CDC)
 #define HID_ITFS     (CFG_TUH_HID)
 #define GAMEPADS     (min(HID_ITFS, USBH_GAMEPAD_MAX))
+#define XBOX_PADS    (min(GAMEPADS, DEVICES))
 
 #define MUTEX_TIMEOUT      _WAIT_FOREVER_MS
 #define THREAD_STOP_MS     10000
@@ -50,7 +55,8 @@
 #define PORT_OFF_MS        500 /* restart of the port: device without supply */
 #define PORT_TRIES         3   /* device which cannot be configured */
 #define CONFIGURE_MS       20000
-#define CONNECTION_MS      5000 /* enumeration after restart of the port */
+#define CONNECTION_MS      ((HUBS > 0) ? 15000 : 5000) /* enumeration after restart of the port */
+#define REMOVAL_MS         1000                        /* hub reports disconnection later than transfers fail */
 #define INITIALIZE_MS      3000 /* enumeration of device connected a moment ago */
 #define POLL_MS            10
 #define READY_TIMEOUT_MS   5000 /* start of the disk */
@@ -71,6 +77,10 @@
 #define CONTROL_TIMEOUT_MS 5000 /* configuration of serial port */
 #define CONTROL_RETRY_MS   10
 #define CONTROL_TRIES      5
+#define STRING_TRIES       50   /* full queue of control requests */
+#define PORT_SCAN_MS       5000 /* from connection of the last device to check of hub ports */
+#define HUB_PORT_BITS      4    /* one level of @ref device_t.location */
+#define HUB_PORT_MASK      ((1 << HUB_PORT_BITS) - 1)
 #define TEXT_FIFO_SIZE     128 /* power of 2, multiple of event size */
 #define MOUSE_FIFO_SIZE    8   /* power of 2 */
 #define PAD_FIFO_SIZE      8   /* power of 2 */
@@ -107,10 +117,33 @@ typedef struct {
         enum disk_state state;
         u32_t blocks;
         u32_t block_size;
-        u32_t connection; /* number of connection (1..) */
-        u32_t identity;   /* identity of device */
+        u32_t connection; /* number of connection (1..) of the disk in use */
+        u32_t identity;   /* identity of device in use */
+        u16_t location;   /* hub port of device in use */
         u16_t files;      /* open files */
+        volatile u8_t addr;      /* address of connected device, 0: not connected */
+        u8_t lun;                /* logical unit of the device */
+        volatile bool recovered; /* the same disk is accepted after restart of the port */
+#if DISK_ID
+        USBH_disk_config_t cfg;
+#endif
 } disk_t;
+
+/* connected device (not a hub), index: address - 1 */
+typedef struct {
+        volatile bool configured; /* configured by USB stack, names are read */
+        volatile bool ready;      /* status is valid */
+        bool string_active;       /* name is being received */
+        u8_t string;              /* received name */
+        u8_t string_tries;
+        u8_t hid_found;    /* HID interfaces, also not supported by configuration */
+        u8_t serial_found; /* CDC-ACM ports */
+        u16_t location;    /* ports of hubs, the last one in the lowest bits, 0: connected directly */
+        u32_t connection;  /* number of connection (1..) */
+        u32_t identity;
+        u16_t desc_string[USBH_STRING_LEN + 1];
+        USBH_status_t status;
+} device_t;
 
 /* serial port, adapter is configured by USB thread */
 typedef struct {
@@ -195,21 +228,20 @@ typedef struct {
         u8_t rhport;
         u8_t users; /* initialized disks */
 
-        /* connected device, written by the thread */
+        /* connected devices, written by the thread */
         volatile bool detected; /* device in the port (events of USB stack) */
-        volatile bool ready;    /* device is configured, status is valid */
-        volatile bool removed;
-        u8_t addr;
-        u8_t string; /* received string */
-        u32_t identity;
-        volatile u32_t recovered; /* number of connection before restart of the port (0: none) */
-        USBH_status_t status;
-        u16_t desc_string[USBH_STRING_LEN + 1];
+        volatile bool lost;     /* device was disconnected from the port: nothing is recovered */
+        clock_t trestart;       /* the last restart of the port */
+        u32_t connections;
+        u32_t recoveries;
+        device_t device[DEVICES];
 
         /* command executed by the thread */
         struct {
                 ksem_t *done;
                 volatile u32_t number;
+                volatile u32_t removed; /* number of command of removed device, 0: none */
+                u8_t addr;              /* address of device */
                 volatile bool active;
                 int err;
                 bool passed;
@@ -217,10 +249,20 @@ typedef struct {
 
         disk_t disk[DISKS];
 
-        u8_t hid_found;    /* HID interfaces of connected device, also not supported by configuration */
-        u8_t serial_found; /* CDC-ACM ports of connected device */
-
         volatile bool control_active; /* control request of serial port or keyboard is executed */
+        u8_t control_addr;            /* address of device */
+
+#if HUBS > 0
+        /* check of hub ports: device which was not configured is reported */
+        struct {
+                volatile clock_t tattach; /* the last connection */
+                volatile bool request;
+                volatile bool active; /* status of port is read */
+                u8_t hub;             /* number of hub (0..) */
+                u8_t port;
+                u8_t status[4];
+        } scan;
+#endif
 
 #if SERIAL_PORTS > 0
         serial_t serial[SERIAL_PORTS];
@@ -231,7 +273,7 @@ typedef struct {
         keyboard_t keyboard;
         mouse_t mouse;
         gamepad_t gamepad[GAMEPADS];
-        xbox_t xbox;
+        xbox_t xbox[XBOX_PADS];
 #endif
 } usb_t;
 
@@ -253,22 +295,49 @@ static void stop(void);
 static int port_start(void);
 static void port_stop(void);
 static int usb_thread(void *arg);
-static void get_next_string(void);
+static bool is_configuration_stuck(void);
+static bool disable_stuck_device(void);
+#if HUBS > 0
+static void port_disabled(tuh_xfer_t *xfer);
+static void scan_ports(void);
+static void port_status(tuh_xfer_t *xfer);
+#endif
+static void recover_disks(void);
+static device_t *get_device(u8_t addr);
+static const device_t *find_device(const usbdev_t *hdl);
+static int get_device_status(u8_t number, USBH_status_t *status);
+static void copy_status(const device_t *dev, USBH_status_t *status);
+static u16_t get_location(u8_t addr);
+static void print_location(u16_t location, char *str, size_t size);
+static void print_functions(const USBH_status_t *status, char *str, size_t size);
+static void get_next_string(device_t *dev);
 static void string_received(tuh_xfer_t *xfer);
-static bool wait_for_device(u32_t timeout);
+static void device_ready(device_t *dev);
+static bool wait_for_disk(u8_t disk, u32_t timeout);
+static bool is_disk_removed(u8_t disk);
 static void restart_port(void);
+static u32_t command_begin(u8_t addr);
 static void command_finish(u32_t number, int err, bool passed);
 static bool command_complete(uint8_t addr, const tuh_msc_complete_data_t *data);
 static void reset_complete(uint8_t addr, bool success, uintptr_t arg);
 static int command_wait_done(u32_t timeout);
 static int command_wait(u32_t timeout);
-static int scsi_transfer(u8_t lun, const u8_t *cdb, size_t cdb_len, bool in, void *buf, u32_t len, u32_t timeout,
+static int scsi_transfer(u8_t disk_num, const u8_t *cdb, size_t cdb_len, bool in, void *buf, u32_t len, u32_t timeout,
         bool *passed);
-static int scsi_command(u8_t lun, const u8_t *cdb, size_t cdb_len, bool in, void *buf, u32_t len, u32_t timeout);
-static int msc_reset(void);
-static int disk_identify(u8_t lun);
-static int disk_prepare(u8_t lun);
-static int disk_transfer(u8_t lun, bool write, u8_t *buf, size_t count, u64_t pos, size_t *done);
+static int scsi_command(u8_t disk_num, const u8_t *cdb, size_t cdb_len, bool in, void *buf, u32_t len, u32_t timeout);
+static int msc_reset(u8_t disk_num);
+#if DISK_ID
+static int disk_configure(u8_t disk_num, const USBH_disk_config_t *cfg, u16_t own_files);
+static int disk_configure_str(u8_t disk_num, const char *str, u16_t own_files);
+static bool parse_hex(const char **str, u16_t *val);
+#endif
+static bool disk_is_selected(const disk_t *disk);
+static bool disk_accepts(const disk_t *disk, const device_t *dev);
+static u8_t disk_connect_all(const device_t *dev);
+static bool disk_connect(const device_t *dev, u8_t lun);
+static int disk_identify(u8_t disk_num);
+static int disk_prepare(u8_t disk_num);
+static int disk_transfer(u8_t disk_num, bool write, u8_t *buf, size_t count, u64_t pos, size_t *done);
 static bool is_disk(const usbdev_t *hdl);
 static u8_t disk_number(const usbdev_t *hdl);
 static bool is_serial(const usbdev_t *hdl);
@@ -326,7 +395,8 @@ static bool xbox_deinit(void);
 static uint16_t xbox_open(uint8_t rhport, uint8_t dev_addr, const tusb_desc_interface_t *desc, uint16_t max_len);
 static bool xbox_set_config(uint8_t dev_addr, uint8_t itf_num);
 static void xbox_start(tuh_xfer_t *xfer);
-static void xbox_receive(void);
+static xbox_t *xbox_get(u8_t addr);
+static void xbox_receive(xbox_t *xbox);
 static bool xbox_xfer(uint8_t dev_addr, uint8_t ep_addr, xfer_result_t result, uint32_t len);
 static void xbox_close(uint8_t dev_addr);
 #endif
@@ -372,7 +442,7 @@ static const usbh_class_driver_t CLASS_DRIVER[] = {
 CFG_TUH_MEM_SECTION static struct {
         TUH_EPBUF_DEF(in, XBOX_BUF_SIZE);
         TUH_EPBUF_DEF(out, XBOX_BUF_SIZE);
-} xbox_buf;
+} xbox_buf[XBOX_PADS];
 #endif
 
 /* callbacks of USB stack have no context, one USB host exists in the system */
@@ -413,7 +483,7 @@ API_MOD_INIT(USBH, void **device_handle, u8_t major, u8_t minor, const char *con
                         return ENODEV;
                 }
 
-                if (config && !is_serial(&dev) && !is_keyboard(&dev)) {
+                if (config && !is_serial(&dev) && !is_keyboard(&dev) && !(DISK_ID && is_disk(&dev))) {
                         dev_dbg2(major, minor, "device has no configuration");
                         return EINVAL;
                 }
@@ -446,6 +516,11 @@ API_MOD_INIT(USBH, void **device_handle, u8_t major, u8_t minor, const char *con
 #if HID_ITFS > 0
                 if (is_keyboard(&dev) && config) {
                         err = keyboard_configure_str(config);
+                }
+#endif
+#if DISK_ID
+                if (is_disk(&dev) && config) {
+                        err = disk_configure_str(disk_number(&dev), config, 0);
                 }
 #endif
 
@@ -486,6 +561,13 @@ API_MOD_RELEASE(USBH, void *device_handle)
         if (hdl->minor != USBH_MINOR__HOST) {
                 usb->users--;
                 sys_mutex_unlock(usb->mtx);
+
+#if DISK_ID
+                if (is_disk(hdl)) {
+                        const USBH_disk_config_t cfg = {.id_used = false};
+                        disk_configure(disk_number(hdl), &cfg, 0);
+                }
+#endif
 
         } else if (usb->users > 0) {
                 sys_mutex_unlock(usb->mtx);
@@ -708,6 +790,10 @@ API_MOD_IOCTL(USBH, void *device_handle, int request, void *arg)
                 } else if (is_keyboard(hdl)) {
                         err = keyboard_configure_str(arg);
 #endif
+#if DISK_ID
+                } else if (is_disk(hdl)) {
+                        err = disk_configure_str(disk_number(hdl), arg, 1);
+#endif
                 } else {
                         err = EPERM;
                 }
@@ -751,13 +837,29 @@ API_MOD_IOCTL(USBH, void *device_handle, int request, void *arg)
                 break;
 #endif
 
-        case IOCTL_USBH__GET_STATUS: {
-                USBH_status_t *status = arg;
+#if DISK_ID
+        case IOCTL_USBH__SET_DISK_CONFIG:
+                err = is_disk(hdl) ? disk_configure(disk_number(hdl), arg, 1) : EBADRQC;
+                break;
 
+        case IOCTL_USBH__GET_DISK_CONFIG:
+                if (is_disk(hdl)) {
+                        *cast(USBH_disk_config_t *, arg) = usb->disk[disk_number(hdl)].cfg;
+                } else {
+                        err = EBADRQC;
+                }
+                break;
+#endif
+
+        case IOCTL_USBH__GET_STATUS:
                 sys_critical_section_begin();
-                *status = usb->status;
-                status->connected = usb->ready;
+                copy_status(find_device(hdl), arg);
                 sys_critical_section_end();
+                break;
+
+        case IOCTL_USBH__GET_DEVICE_STATUS: {
+                USBH_device_status_t *status = arg;
+                err = get_device_status(status->device, &status->status);
                 break;
         }
 
@@ -770,13 +872,14 @@ API_MOD_IOCTL(USBH, void *device_handle, int request, void *arg)
                         return EINVAL;
                 }
 
-                if (!usb->ready) {
+                const device_t *dev = find_device(hdl);
+                if (!dev) {
                         return ENOMEDIUM;
                 }
 
-                const char *str = (request == IOCTL_USBH__GET_MANUFACTURER_STRING) ? usb->status.manufacturer
-                        : (request == IOCTL_USBH__GET_PRODUCT_STRING)              ? usb->status.product
-                                                                                   : usb->status.serial;
+                const char *str = (request == IOCTL_USBH__GET_MANUFACTURER_STRING) ? dev->status.manufacturer
+                        : (request == IOCTL_USBH__GET_PRODUCT_STRING)              ? dev->status.product
+                                                                                   : dev->status.serial;
                 sys_strlcpy(buf->ptr, str, buf->len);
                 break;
         }
@@ -786,7 +889,7 @@ API_MOD_IOCTL(USBH, void *device_handle, int request, void *arg)
                         return EBADRQC;
                 }
 
-                wait_for_device(INITIALIZE_MS);
+                wait_for_disk(disk_number(hdl), INITIALIZE_MS);
 
                 err = sys_mutex_lock(usb->io_mtx, MUTEX_TIMEOUT);
                 if (!err) {
@@ -853,7 +956,7 @@ API_MOD_STAT(USBH, void *device_handle, struct vfs_dev_stat *device_stat)
 
                 device_stat->st_blksize = DEFAULT_BLOCK_SIZE;
 
-                if ((disk->state == DISK__READY) && usb->ready) {
+                if ((disk->state == DISK__READY) && (disk->addr != 0)) {
                         device_stat->st_blksize = disk->block_size;
                         device_stat->st_size = cast(u64_t, disk->blocks) * disk->block_size;
                 }
@@ -1120,8 +1223,6 @@ static void port_stop(void)
 {
         sys_mutex_lock(usb->stack_mtx, MUTEX_TIMEOUT);
 
-        usb->ready = false;
-
         if (usb->active) {
                 usb->active = false;
                 tuh_deinit(usb->rhport);
@@ -1129,6 +1230,9 @@ static void port_stop(void)
         }
 
         usb->control_active = false;
+#if HUBS > 0
+        usb->scan.active = false;
+#endif
 
         sys_mutex_unlock(usb->stack_mtx);
 
@@ -1152,7 +1256,8 @@ static int usb_thread(void *arg)
 
         bool detected = false;
         u8_t tries = 0;
-        clock_t tdetect = 0;
+        clock_t tstuck = sys_get_uptime_ms();
+        clock_t tcorrect = tstuck;
 
         while (usb->run) {
                 const u32_t poll = service();
@@ -1165,31 +1270,50 @@ static int usb_thread(void *arg)
 
                 if (detected != usb->detected) {
                         detected = usb->detected;
-                        tdetect = sys_get_uptime_ms();
                         printk("USBH: device %s", detected ? "detected" : "disconnected");
                 }
 
-                if (usb->removed) {
+                if (usb->cmd.removed != 0) {
                         /* transfers of removed device are finished by USB stack before */
-                        usb->removed = false;
-                        command_finish(usb->cmd.number, ENOMEDIUM, false);
+                        command_finish(usb->cmd.removed, ENOMEDIUM, false);
+                        usb->cmd.removed = 0;
+                }
+
+                if (usb->lost) {
+                        tries = 0;
+                        for (size_t i = 0; i < DISKS; i++) {
+                                usb->disk[i].recovered = false;
+                        }
+                        usb->lost = false;
                 }
 
                 /* USB stack has no time limit of mass storage commands during configuration */
-                if (usb->ready) {
-                        tries = 0;
-                } else if (detected && (tries < PORT_TRIES) && sys_is_time_expired(tdetect, CONFIGURE_MS)) {
-                        tries++;
-                        usb->restart = true;
+                if (detected && is_configuration_stuck()) {
+                        tcorrect = sys_get_uptime_ms();
+
+                        if (sys_is_time_expired(tstuck, CONFIGURE_MS)) {
+                                if (disable_stuck_device()) {
+                                        tstuck = sys_get_uptime_ms();
+                                } else if (tries < PORT_TRIES) {
+                                        tries++;
+                                        usb->restart = true;
+                                }
+                        }
+                } else {
+                        tstuck = sys_get_uptime_ms();
+
+                        /* other devices of the hub can work between restarts */
+                        if (sys_is_time_expired(tcorrect, CONFIGURE_MS)) {
+                                tries = 0;
+                        }
                 }
 
                 if (usb->restart && usb->run) {
-                        const u32_t connection = usb->ready ? usb->status.connections : usb->recovered;
-
                         detected = false;
-                        usb->status.recoveries++;
+                        usb->recoveries++;
                         printk("USBH: no response, restart of the port");
 
+                        recover_disks();
                         port_stop();
                         sys_sleep_ms(PORT_OFF_MS);
 
@@ -1197,8 +1321,8 @@ static int usb_thread(void *arg)
                                 printk("USBH: port not started");
                         }
 
-                        /* disconnection seen by the host clears it */
-                        usb->recovered = connection;
+                        usb->trestart = sys_get_uptime_ms();
+                        tstuck = usb->trestart;
                         usb->restart = false;
                 }
         }
@@ -1209,13 +1333,410 @@ static int usb_thread(void *arg)
         return 0;
 }
 
+//==============================================================================
+/**
+ * @brief  Function checks if configuration of devices is not finished (USB thread).
+ *
+ * @return If any device is not ready or there is no device then true is returned.
+ */
+//==============================================================================
+static bool is_configuration_stuck(void)
+{
+        bool found = false;
+
+        for (u8_t addr = 1; addr <= (DEVICES + HUBS); addr++) {
+                if (tuh_connected(addr)) {
+                        if ((addr <= DEVICES) ? !get_device(addr)->ready : !tuh_mounted(addr)) {
+                                return true;
+                        }
+                        found = true;
+                }
+        }
+
+        return !found;
+}
+
+//==============================================================================
+/**
+ * @brief  Function disables port of hub with device which is not configured. USB
+ *         stack configures one device at a time, so other devices of the hub
+ *         wait for it. The port is enabled again when the device is replaced.
+ *
+ * @return If the port was disabled then true is returned, false: there is no such
+ *         device connected to a hub.
+ */
+//==============================================================================
+static bool disable_stuck_device(void)
+{
+#if HUBS > 0
+        for (u8_t addr = 1; addr <= DEVICES; addr++) {
+                tuh_bus_info_t bus;
+
+                if (tuh_connected(addr) && !get_device(addr)->ready && tuh_bus_info_get(addr, &bus) &&
+                        (bus.hub_addr != 0)) {
+
+                        char str[32];
+                        print_location(get_location(addr), str, sizeof(str));
+                        printk("USBH: device does not respond, disabled%s", str);
+
+                        hub_port_clear_feature(bus.hub_addr, bus.hub_port, HUB_FEATURE_PORT_ENABLE, port_disabled, 0);
+
+                        const hcd_event_t event = {
+                                .rhport = usb->rhport,
+                                .event_id = HCD_EVENT_DEVICE_REMOVE,
+                                .connection = {.hub_addr = bus.hub_addr, .hub_port = bus.hub_port},
+                        };
+                        hcd_event_handler(&event, false);
+
+                        return true;
+                }
+        }
+#endif
+
+        return false;
+}
+
+#if HUBS > 0
+//==============================================================================
+/**
+ * @brief  Port of hub is disabled (USB thread).
+ *
+ * @param  xfer         transfer
+ */
+//==============================================================================
+static void port_disabled(tuh_xfer_t *xfer)
+{
+        UNUSED_ARG1(xfer);
+}
+
+//==============================================================================
+/**
+ * @brief  Function reads status of hub ports some time after connection of the last
+ *         device (USB thread). USB stack disables port of device which cannot be
+ *         configured and does not report it.
+ */
+//==============================================================================
+static void scan_ports(void)
+{
+        if (!usb->scan.request || usb->scan.active) {
+                return;
+        }
+
+        if (is_configuration_stuck()) {
+                usb->scan.tattach = sys_get_uptime_ms();
+        }
+
+        if (!sys_is_time_expired(usb->scan.tattach, PORT_SCAN_MS)) {
+                usb->scan.hub = 0;
+                usb->scan.port = 1;
+                return;
+        }
+
+        for (; usb->scan.hub < HUBS; usb->scan.hub++, usb->scan.port = 1) {
+                const u8_t addr = DEVICES + 1 + usb->scan.hub;
+
+                if ((usb->scan.port <= HUB_PORT_MASK) && tuh_mounted(addr)) {
+                        const tusb_control_request_t setup = {
+                                .bmRequestType = 0xA3, /* class request, IN, port */
+                                .bRequest = HUB_REQUEST_GET_STATUS,
+                                .wValue = 0,
+                                .wIndex = usb->scan.port,
+                                .wLength = sizeof(usb->scan.status),
+                        };
+
+                        tuh_xfer_t xfer = {
+                                .daddr = addr,
+                                .ep_addr = 0,
+                                .setup = &setup,
+                                .buffer = usb->scan.status,
+                                .complete_cb = port_status,
+                        };
+
+                        usb->scan.active = true;
+                        if (!tuh_control_xfer(&xfer)) {
+                                usb->scan.active = false; /* repeated by the next call */
+                        }
+                        return;
+                }
+        }
+
+        usb->scan.request = false;
+}
+
+//==============================================================================
+/**
+ * @brief  Status of hub port is read (USB thread).
+ *
+ * @param  xfer         transfer
+ */
+//==============================================================================
+static void port_status(tuh_xfer_t *xfer)
+{
+        usb->scan.active = false;
+
+        if ((xfer->result != XFER_RESULT_SUCCESS) || (xfer->actual_len < sizeof(usb->scan.status))) {
+                usb->scan.port = HUB_PORT_MASK + 1; /* the last port of this hub */
+                return;
+        }
+
+        hub_port_status_response_t status;
+        memcpy(&status, usb->scan.status, sizeof(status));
+
+        if (status.status.connection && !status.status.port_enable && (status.change.value == 0)) {
+                char str[32];
+                print_location((get_location(xfer->daddr) << HUB_PORT_BITS) | usb->scan.port, str, sizeof(str));
+                printk("USBH: device not configured (no response or too many devices)%s", str);
+        }
+
+        usb->scan.port++;
+}
+#endif
+
+//==============================================================================
+/**
+ * @brief  Function marks used disks before restart of the port: the same disks are
+ *         accepted after it.
+ */
+//==============================================================================
+static void recover_disks(void)
+{
+        for (size_t i = 0; i < DISKS; i++) {
+                disk_t *disk = &usb->disk[i];
+                const device_t *dev = get_device(disk->addr);
+
+                /* also disk which was not connected yet after the previous restart */
+                if ((disk->state == DISK__READY) &&
+                        ((dev && (dev->connection == disk->connection)) || (!dev && disk->recovered))) {
+                        disk->addr = 0; /* not cleared by disconnection */
+                        disk->recovered = true;
+                }
+        }
+}
+
+/*==============================================================================
+  Devices
+==============================================================================*/
+
+//==============================================================================
+/**
+ * @brief  Function returns device by address.
+ *
+ * @param  addr         address of device
+ *
+ * @return Device, NULL: hub or not connected.
+ */
+//==============================================================================
+static device_t *get_device(u8_t addr)
+{
+        return ((addr > 0) && (addr <= DEVICES)) ? &usb->device[addr - 1] : NULL;
+}
+
+//==============================================================================
+/**
+ * @brief  Function finds connected device which is used by device of the driver.
+ *         Host: the first connected device.
+ *
+ * @param  hdl          device of the driver
+ *
+ * @return Connected device, NULL: not connected.
+ */
+//==============================================================================
+static const device_t *find_device(const usbdev_t *hdl)
+{
+        const device_t *dev = NULL;
+
+        if ((hdl->minor == USBH_MINOR__HOST) || ((HUBS == 0) && !is_disk(hdl))) {
+                for (u8_t addr = 1; !dev && (addr <= DEVICES); addr++) {
+                        dev = get_device(addr);
+                        if (!dev->ready) {
+                                dev = NULL;
+                        }
+                }
+
+        } else if (is_disk(hdl)) {
+                dev = get_device(usb->disk[disk_number(hdl)].addr);
+
+#if (SERIAL_PORTS > 0) && (HUBS > 0)
+        } else if (is_serial(hdl)) {
+                tuh_itf_info_t info;
+                const u8_t port = hdl->minor - USBH_MINOR__SERIAL(0);
+                if (tuh_cdc_mounted(port) && tuh_cdc_itf_get_info(port, &info)) {
+                        dev = get_device(info.daddr);
+                }
+#endif
+
+#if (HID_ITFS > 0) && (HUBS > 0)
+        } else {
+                for (size_t i = 0; !dev && (i < HID_ITFS); i++) {
+                        const hid_itf_t *itf = &usb->hid[i];
+
+                        if ((is_keyboard(hdl) && itf->layout.keyboard) || (is_mouse(hdl) && itf->layout.mouse) ||
+                                (is_gamepad(hdl) && (itf->pad == (hdl->minor - USBH_MINOR__GAMEPAD(0) + 1)))) {
+                                dev = get_device(itf->addr);
+                        }
+                }
+
+                for (size_t i = 0; !dev && is_gamepad(hdl) && (i < XBOX_PADS); i++) {
+                        if (usb->xbox[i].pad == (hdl->minor - USBH_MINOR__GAMEPAD(0) + 1)) {
+                                dev = get_device(usb->xbox[i].addr);
+                        }
+                }
+#endif
+        }
+
+        return (dev && dev->ready) ? dev : NULL;
+}
+
+//==============================================================================
+/**
+ * @brief  Function returns state of one of devices.
+ *
+ * @param  number       number of device (0..)
+ * @param  status       state
+ *
+ * @return One of errno value (errno.h), EINVAL: number above the limit.
+ */
+//==============================================================================
+static int get_device_status(u8_t number, USBH_status_t *status)
+{
+        if (number >= DEVICES) {
+                return EINVAL;
+        }
+
+        const device_t *dev = &usb->device[number];
+
+        sys_critical_section_begin();
+        copy_status(dev->ready ? dev : NULL, status);
+        sys_critical_section_end();
+
+        return ESUCC;
+}
+
+//==============================================================================
+/**
+ * @brief  Function copies state of device (called in critical section).
+ *
+ * @param  dev          device (NULL: not connected)
+ * @param  status       state
+ */
+//==============================================================================
+static void copy_status(const device_t *dev, USBH_status_t *status)
+{
+        if (dev) {
+                *status = dev->status;
+                status->connected = true;
+
+                for (size_t i = 0; i < DISKS; i++) {
+                        if (get_device(usb->disk[i].addr) == dev) {
+                                status->disk_numbers |= 1 << i;
+                        }
+                }
+        } else {
+                memset(status, 0, sizeof(*status));
+        }
+
+        status->connections = usb->connections;
+        status->recoveries = usb->recoveries;
+}
+
+//==============================================================================
+/**
+ * @brief  Function returns place of device: ports of hubs from the root port.
+ *
+ * @param  addr         address of device
+ *
+ * @return Location (see @ref device_t), 0: connected directly.
+ */
+//==============================================================================
+static u16_t get_location(u8_t addr)
+{
+        u16_t location = 0;
+
+        for (int shift = 0; (HUBS > 0) && (shift < 16); shift += HUB_PORT_BITS) {
+                tuh_bus_info_t bus;
+                memset(&bus, 0, sizeof(bus));
+
+                if (!tuh_bus_info_get(addr, &bus) || (bus.hub_addr == 0)) {
+                        break;
+                }
+
+                location |= (bus.hub_port & HUB_PORT_MASK) << shift;
+                addr = bus.hub_addr;
+        }
+
+        return location;
+}
+
+//==============================================================================
+/**
+ * @brief  Function writes place of device as text, e.g. ", hub port 1.3".
+ *
+ * @param  location     location
+ * @param  str          buffer (empty text: connected directly)
+ * @param  size         size of buffer
+ */
+//==============================================================================
+static void print_location(u16_t location, char *str, size_t size)
+{
+        str[0] = '\0';
+
+        if ((HUBS > 0) && (location != 0)) {
+                size_t len = sys_strfmt(str, size, ", hub port ");
+                bool next = false;
+
+                for (int shift = 16 - HUB_PORT_BITS; shift >= 0; shift -= HUB_PORT_BITS) {
+                        const uint port = (location >> shift) & HUB_PORT_MASK;
+                        if ((port != 0) && (len < size)) {
+                                len += sys_strfmt(&str[len], size - len, next ? ".%u" : "%u", port);
+                                next = true;
+                        }
+                }
+        }
+}
+
+//==============================================================================
+/**
+ * @brief  Print functions of a device, only those that the device has.
+ *
+ * @param  status       status of device
+ * @param  str          destination buffer
+ * @param  size         buffer size
+ */
+//==============================================================================
+static void print_functions(const USBH_status_t *status, char *str, size_t size)
+{
+        const struct {
+                const char *name;
+                u8_t count;
+                bool numbered;
+        } functions[] = {
+                {"disks", status->disks, true},
+                {"serial ports", status->serial_ports, true},
+                {"keyboard", status->keyboard, false},
+                {"mouse", status->mouse, false},
+                {"gamepad", status->gamepads, false},
+        };
+
+        size_t len = 0;
+        for (size_t i = 0; i < ARRAY_SIZE(functions); i++) {
+                if ((functions[i].count > 0) && (len < size)) {
+                        len += sys_strfmt(&str[len], size - len, functions[i].numbered ? "%s%s: %u" : "%s%s",
+                                (len > 0) ? ", " : "", functions[i].name, cast(uint, functions[i].count));
+                }
+        }
+
+        if (len == 0) {
+                sys_strlcpy(str, "no supported functions", size);
+        }
+}
+
 /*==============================================================================
   Callbacks of USB stack (USB thread)
 ==============================================================================*/
 
 //==============================================================================
 /**
- * @brief  Event of USB stack.
+ * @brief  Event of USB stack: the port or a port of hub.
  *
  * @param  rhport       port number
  * @param  eventid      event
@@ -1228,25 +1749,32 @@ void tuh_event_hook_cb(uint8_t rhport, uint32_t eventid, bool in_isr)
 
         if (eventid == HCD_EVENT_DEVICE_ATTACH) {
                 usb->detected = true;
-        } else if (eventid == HCD_EVENT_DEVICE_REMOVE) {
+#if HUBS > 0
+                usb->scan.tattach = sys_get_uptime_ms();
+                usb->scan.request = true;
+#endif
+        } else if ((eventid == HCD_EVENT_DEVICE_REMOVE) && ((HUBS == 0) || !hcd_port_connect_status(rhport))) {
                 usb->detected = false;
-                usb->recovered = 0;
+                usb->lost = true;
         }
 }
 
 //==============================================================================
 /**
- * @brief  Device is configured: read names.
+ * @brief  Device is configured (it is not called for hubs): read names.
  *
  * @param  daddr        address of device
  */
 //==============================================================================
 void tuh_mount_cb(uint8_t daddr)
 {
-        USBH_status_t *status = &usb->status;
+        device_t *dev = get_device(daddr);
+        if (!dev) {
+                return;
+        }
 
-        usb->addr = daddr;
-        usb->string = 0;
+        USBH_status_t *status = &dev->status;
+        memset(status, 0, sizeof(*status));
 
         tuh_bus_info_t bus;
         memset(&bus, 0, sizeof(bus));
@@ -1256,35 +1784,42 @@ void tuh_mount_cb(uint8_t daddr)
                 : (bus.speed == TUSB_SPEED_LOW)        ? USBH_SPEED__LOW
                                                        : USBH_SPEED__FULL;
 
+        dev->location = get_location(daddr);
+        status->hub_port = dev->location & HUB_PORT_MASK;
+
         tuh_vid_pid_get(daddr, &status->vid, &status->pid);
         status->disks = tuh_msc_get_maxlun(daddr); /* 0: other class */
-        status->serial_ports = 0;
-        status->keyboard = false;
-        status->mouse = false;
-        status->gamepads = 0;
 
 #if SERIAL_PORTS > 0
         for (u8_t i = 0; i < SERIAL_PORTS; i++) {
-                status->serial_ports += tuh_cdc_mounted(i) ? 1 : 0;
+                tuh_itf_info_t info;
+                if (tuh_cdc_mounted(i) && tuh_cdc_itf_get_info(i, &info) && (info.daddr == daddr)) {
+                        status->serial_ports++;
+                        status->serial_numbers |= 1 << i;
+                }
         }
 #endif
 
 #if HID_ITFS > 0
         for (size_t i = 0; i < HID_ITFS; i++) {
-                status->keyboard |= (usb->hid[i].addr != 0) && usb->hid[i].layout.keyboard;
-                status->mouse |= (usb->hid[i].addr != 0) && usb->hid[i].layout.mouse;
+                const hid_itf_t *itf = &usb->hid[i];
+                if (itf->addr == daddr) {
+                        status->keyboard |= itf->layout.keyboard;
+                        status->mouse |= itf->layout.mouse;
+                        status->gamepads += (itf->pad != 0) ? 1 : 0;
+                }
         }
 
-        for (size_t i = 0; i < GAMEPADS; i++) {
-                status->gamepads += usb->gamepad[i].state.connected ? 1 : 0;
+        for (size_t i = 0; i < XBOX_PADS; i++) {
+                status->gamepads += ((usb->xbox[i].addr == daddr) && (usb->xbox[i].pad != 0)) ? 1 : 0;
         }
 #endif
 
-        status->manufacturer[0] = '\0';
-        status->product[0] = '\0';
-        status->serial[0] = '\0';
+        dev->string = 0;
+        dev->string_tries = 0;
+        dev->configured = true;
 
-        get_next_string();
+        get_next_string(dev);
 }
 
 //==============================================================================
@@ -1296,72 +1831,84 @@ void tuh_mount_cb(uint8_t daddr)
 //==============================================================================
 void tuh_umount_cb(uint8_t daddr)
 {
-        UNUSED_ARG1(daddr);
+        device_t *dev = get_device(daddr);
+        if (!dev) {
+                return;
+        }
 
-        usb->ready = false;
-        usb->removed = true;
-        usb->control_active = false;
+        const u16_t location = dev->location;
+
+        sys_critical_section_begin();
+        dev->ready = false;
+        dev->configured = false;
+        dev->string_active = false;
+
+        for (size_t i = 0; i < DISKS; i++) {
+                if (usb->disk[i].addr == daddr) {
+                        usb->disk[i].addr = 0;
+                        usb->disk[i].recovered = false;
+                }
+        }
+
+        if (usb->cmd.active && (usb->cmd.addr == daddr)) {
+                usb->cmd.removed = usb->cmd.number; /* finished by the thread */
+        }
+
+        if (usb->control_addr == daddr) {
+                usb->control_active = false;
+        }
+        sys_critical_section_end();
+
+        /* disconnection from the port is reported by the thread */
+        if ((HUBS > 0) && (location != 0) && usb->active) {
+                char str[32];
+                print_location(location, str, sizeof(str));
+                printk("USBH: device disconnected%s", str);
+        }
 }
 
 //==============================================================================
 /**
  * @brief  Function reads the next name of device. The device is ready after the
  *         last one, names are optional.
+ *
+ * @param  dev          device
  */
 //==============================================================================
-static void get_next_string(void)
+static void get_next_string(device_t *dev)
 {
+        const u8_t addr = (dev - usb->device) + 1;
         tusb_desc_device_t desc;
 
-        if (!tuh_descriptor_get_device_local(usb->addr, &desc)) {
+        if (!tuh_descriptor_get_device_local(addr, &desc)) {
                 return; /* disconnected */
         }
 
         const u8_t index[] = {desc.iManufacturer, desc.iProduct, desc.iSerialNumber};
 
-        while (usb->string < ARRAY_SIZE(index)) {
-                u8_t i = index[usb->string];
+        while (dev->string < ARRAY_SIZE(index)) {
+                u8_t i = index[dev->string];
 
-                if ((i != 0) &&
-                        tuh_descriptor_get_string(usb->addr, i, LANG_ID_ENGLISH, usb->desc_string,
-                                sizeof(usb->desc_string), string_received, 0)) {
-                        return;
+                if (i != 0) {
+                        dev->string_active = true;
+
+                        if (tuh_descriptor_get_string(addr, i, LANG_ID_ENGLISH, dev->desc_string,
+                                    sizeof(dev->desc_string), string_received, 0)) {
+                                return;
+                        }
+
+                        dev->string_active = false;
+
+                        if (++dev->string_tries < STRING_TRIES) {
+                                return; /* queue of requests is full: repeated by service() */
+                        }
                 }
 
-                usb->string++;
+                dev->string++;
+                dev->string_tries = 0;
         }
 
-        USBH_status_t *status = &usb->status;
-
-        u32_t identity = (cast(u32_t, status->vid) << 16) | status->pid;
-        for (size_t i = 0; i < USBH_STRING_LEN; i++) {
-                identity = (identity * 31) + status->serial[i];
-                if (status->serial[i] == '\0') {
-                        break;
-                }
-        }
-
-        usb->identity = identity;
-        status->connections++;
-        usb->ready = true;
-
-        printk("USBH: %s %s (%04X:%04X), %s speed", status->manufacturer, status->product, status->vid, status->pid,
-                (status->speed == USBH_SPEED__HIGH)           ? "high"
-                        : (status->speed == USBH_SPEED__FULL) ? "full"
-                                                              : "low");
-        printk("USBH: disks: %u, serial ports: %u%s%s%s", cast(uint, status->disks), cast(uint, status->serial_ports),
-                status->keyboard ? ", keyboard" : "", status->mouse ? ", mouse" : "",
-                (status->gamepads > 0) ? ", gamepad" : "");
-
-        if (usb->hid_found > HID_ITFS) {
-                printk("USBH: %u HID interfaces, configured: %u (__USBH_HID_INTERFACES__)", cast(uint, usb->hid_found),
-                        cast(uint, HID_ITFS));
-        }
-
-        if (usb->serial_found > SERIAL_PORTS) {
-                printk("USBH: %u serial ports, configured: %u (__USBH_SERIAL_PORTS__)", cast(uint, usb->serial_found),
-                        cast(uint, SERIAL_PORTS));
-        }
+        device_ready(dev);
 }
 
 //==============================================================================
@@ -1373,21 +1920,26 @@ static void get_next_string(void)
 //==============================================================================
 static void string_received(tuh_xfer_t *xfer)
 {
-        USBH_status_t *status = &usb->status;
-        char *dst[] = {status->manufacturer, status->product, status->serial};
+        device_t *dev = get_device(xfer->daddr);
 
-        if (!tuh_mounted(usb->addr) || (usb->string >= ARRAY_SIZE(dst))) {
+        if (!dev || !dev->configured || !tuh_connected(xfer->daddr)) {
                 return; /* disconnected */
+        }
+
+        char *dst[] = {dev->status.manufacturer, dev->status.product, dev->status.serial};
+
+        if (dev->string >= ARRAY_SIZE(dst)) {
+                return;
         }
 
         if ((xfer->result == XFER_RESULT_SUCCESS) && (xfer->actual_len >= 2)) {
                 /* UTF-16: length and type of descriptor, characters */
-                size_t len = min(cast(size_t, usb->desc_string[0] & 0xFF), cast(size_t, xfer->actual_len)) / 2;
-                char *str = dst[usb->string];
+                size_t len = min(cast(size_t, dev->desc_string[0] & 0xFF), cast(size_t, xfer->actual_len)) / 2;
+                char *str = dst[dev->string];
                 size_t n = 0;
 
                 for (size_t i = 1; (i < len) && (n < (USBH_STRING_LEN - 1)); i++) {
-                        u16_t c = usb->desc_string[i];
+                        u16_t c = dev->desc_string[i];
                         str[n++] = ((c >= ' ') && (c < 0x7F)) ? c : '?';
                 }
 
@@ -1399,8 +1951,79 @@ static void string_received(tuh_xfer_t *xfer)
                 str[n] = '\0';
         }
 
-        usb->string++;
-        get_next_string();
+        dev->string_active = false;
+        dev->string_tries = 0;
+        dev->string++;
+        get_next_string(dev);
+}
+
+//==============================================================================
+/**
+ * @brief  Names of device are received: disks get numbers, the device can be used.
+ *
+ * @param  dev          device
+ */
+//==============================================================================
+static void device_ready(device_t *dev)
+{
+        USBH_status_t *status = &dev->status;
+
+        u32_t identity = (cast(u32_t, status->vid) << 16) | status->pid;
+        for (size_t i = 0; i < USBH_STRING_LEN; i++) {
+                identity = (identity * 31) + status->serial[i];
+                if (status->serial[i] == '\0') {
+                        break;
+                }
+        }
+
+        char str[64];
+        print_location(dev->location, str, sizeof(str));
+
+        printk("USBH: %s %s (%04X:%04X), %s speed%s", status->manufacturer, status->product, status->vid, status->pid,
+                (status->speed == USBH_SPEED__HIGH)           ? "high"
+                        : (status->speed == USBH_SPEED__FULL) ? "full"
+                                                              : "low",
+                str);
+
+        dev->identity = identity;
+        dev->connection = ++usb->connections;
+
+        sys_critical_section_begin();
+        const u8_t refused = disk_connect_all(dev);
+        dev->ready = true;
+        sys_critical_section_end();
+
+        print_functions(status, str, sizeof(str));
+        printk("USBH: %s", str);
+
+        for (size_t i = 0; ((HUBS > 0) || DISK_ID) && (i < DISKS); i++) {
+                if (get_device(usb->disk[i].addr) == dev) {
+                        printk("USBH: disk %u: serial number %s", cast(uint, i),
+                                status->serial[0] ? status->serial : "not available");
+                }
+        }
+
+        if (refused > 0) {
+                printk("USBH: %u disk(s) not used: no free number (__USBH_MSC_DISKS__) or other id",
+                        cast(uint, refused));
+        }
+
+        uint hid_found = 0;
+        uint serial_found = 0;
+        for (size_t i = 0; i < DEVICES; i++) {
+                hid_found += usb->device[i].hid_found;
+                serial_found += usb->device[i].serial_found;
+        }
+
+        if ((dev->hid_found > 0) && (hid_found > HID_ITFS)) {
+                printk("USBH: %u HID interfaces, configured: %u (__USBH_HID_INTERFACES__)", hid_found,
+                        cast(uint, HID_ITFS));
+        }
+
+        if ((dev->serial_found > 0) && (serial_found > SERIAL_PORTS)) {
+                printk("USBH: %u serial ports, configured: %u (__USBH_SERIAL_PORTS__)", serial_found,
+                        cast(uint, SERIAL_PORTS));
+        }
 }
 
 //==============================================================================
@@ -1451,6 +2074,26 @@ static void reset_complete(uint8_t addr, bool success, uintptr_t arg)
 /*==============================================================================
   Commands
 ==============================================================================*/
+
+//==============================================================================
+/**
+ * @brief  Function starts command.
+ *
+ * @param  addr         address of device
+ *
+ * @return Number of command.
+ */
+//==============================================================================
+static u32_t command_begin(u8_t addr)
+{
+        sys_critical_section_begin();
+        const u32_t number = ++usb->cmd.number;
+        usb->cmd.addr = addr;
+        usb->cmd.active = true;
+        sys_critical_section_end();
+
+        return number;
+}
 
 //==============================================================================
 /**
@@ -1527,6 +2170,32 @@ static int command_wait(u32_t timeout)
 
 //==============================================================================
 /**
+ * @brief  Function checks if failed disk was disconnected. Disconnection from a hub
+ *         is reported after the failed transfer, other devices of the hub should not
+ *         be disturbed by restart of the port then.
+ *
+ * @param  disk         number of disk
+ *
+ * @return If the disk is disconnected then true is returned.
+ */
+//==============================================================================
+static bool is_disk_removed(u8_t disk)
+{
+        const device_t *dev = get_device(usb->disk[disk].addr);
+
+        if ((HUBS > 0) && dev && (dev->location != 0)) {
+                clock_t tref = sys_get_uptime_ms();
+
+                while ((usb->disk[disk].addr != 0) && usb->run && !sys_is_time_expired(tref, REMOVAL_MS)) {
+                        sys_sleep_ms(POLL_MS);
+                }
+        }
+
+        return usb->disk[disk].addr == 0;
+}
+
+//==============================================================================
+/**
  * @brief  Function restarts the port and waits until it is started.
  */
 //==============================================================================
@@ -1546,29 +2215,30 @@ static void restart_port(void)
 
 //==============================================================================
 /**
- * @brief  Function waits for configured device.
+ * @brief  Function waits until the disk is connected.
  *
+ * @param  disk         number of disk
  * @param  timeout      time limit [ms]
  *
- * @return If device is ready then true is returned.
+ * @return If the disk is connected then true is returned.
  */
 //==============================================================================
-static bool wait_for_device(u32_t timeout)
+static bool wait_for_disk(u8_t disk, u32_t timeout)
 {
         clock_t tref = sys_get_uptime_ms();
 
-        while (!usb->ready && usb->run && !sys_is_time_expired(tref, timeout)) {
+        while ((usb->disk[disk].addr == 0) && usb->run && !sys_is_time_expired(tref, timeout)) {
                 sys_sleep_ms(POLL_MS);
         }
 
-        return usb->ready;
+        return usb->disk[disk].addr != 0;
 }
 
 //==============================================================================
 /**
  * @brief  Function sends one command to the disk.
  *
- * @param  lun          disk
+ * @param  disk_num     number of disk
  * @param  cdb          command
  * @param  cdb_len      length of command
  * @param  in           direction of data, true: from the disk
@@ -1581,7 +2251,7 @@ static bool wait_for_device(u32_t timeout)
  *         transfer (reset is required), ETIME: no response, port restarted.
  */
 //==============================================================================
-static int scsi_transfer(u8_t lun, const u8_t *cdb, size_t cdb_len, bool in, void *buf, u32_t len, u32_t timeout,
+static int scsi_transfer(u8_t disk_num, const u8_t *cdb, size_t cdb_len, bool in, void *buf, u32_t len, u32_t timeout,
         bool *passed)
 {
         *passed = false;
@@ -1591,22 +2261,22 @@ static int scsi_transfer(u8_t lun, const u8_t *cdb, size_t cdb_len, bool in, voi
         cbw.signature = MSC_CBW_SIGNATURE;
         cbw.total_bytes = len;
         cbw.dir = in ? TUSB_DIR_IN_MASK : 0;
-        cbw.lun = lun;
+        cbw.lun = usb->disk[disk_num].lun;
         cbw.cmd_len = cdb_len;
         memcpy(cbw.command, cdb, cdb_len);
 
         sys_mutex_lock(usb->stack_mtx, MUTEX_TIMEOUT);
 
-        if (!usb->ready) {
+        const u8_t addr = usb->disk[disk_num].addr;
+        if (addr == 0) {
                 sys_mutex_unlock(usb->stack_mtx);
                 return ENOMEDIUM;
         }
 
         sys_semaphore_wait(usb->cmd.done, 0);
-        cbw.tag = ++usb->cmd.number;
-        usb->cmd.active = true;
+        cbw.tag = command_begin(addr);
 
-        bool sent = tuh_msc_scsi_command(usb->addr, &cbw, buf, command_complete, cbw.tag);
+        bool sent = tuh_msc_scsi_command(addr, &cbw, buf, command_complete, cbw.tag);
         if (!sent) {
                 usb->cmd.active = false;
         }
@@ -1614,7 +2284,7 @@ static int scsi_transfer(u8_t lun, const u8_t *cdb, size_t cdb_len, bool in, voi
         sys_mutex_unlock(usb->stack_mtx);
 
         if (!sent) {
-                return usb->ready ? EPIPE : ENOMEDIUM;
+                return (usb->disk[disk_num].addr != 0) ? EPIPE : ENOMEDIUM;
         }
 
         int err = command_wait(timeout);
@@ -1627,7 +2297,7 @@ static int scsi_transfer(u8_t lun, const u8_t *cdb, size_t cdb_len, bool in, voi
 /**
  * @brief  Function executes command and checks its status.
  *
- * @param  lun          disk
+ * @param  disk_num     number of disk
  * @param  cdb          command
  * @param  cdb_len      length of command
  * @param  in           direction of data, true: from the disk
@@ -1640,15 +2310,15 @@ static int scsi_transfer(u8_t lun, const u8_t *cdb, size_t cdb_len, bool in, voi
  *         the port is required), ETIME: no response, port restarted, other: error.
  */
 //==============================================================================
-static int scsi_command(u8_t lun, const u8_t *cdb, size_t cdb_len, bool in, void *buf, u32_t len, u32_t timeout)
+static int scsi_command(u8_t disk_num, const u8_t *cdb, size_t cdb_len, bool in, void *buf, u32_t len, u32_t timeout)
 {
         bool passed;
 
-        int err = scsi_transfer(lun, cdb, cdb_len, in, buf, len, timeout, &passed);
+        int err = scsi_transfer(disk_num, cdb, cdb_len, in, buf, len, timeout, &passed);
 
         if (err == EPIPE) {
                 /* many disks report errors by stalled data stage: reason is known after the reset */
-                err = msc_reset();
+                err = msc_reset(disk_num);
                 if (err) {
                         return err;
                 }
@@ -1662,8 +2332,8 @@ static int scsi_command(u8_t lun, const u8_t *cdb, size_t cdb_len, bool in, void
         u8_t sense[SENSE_SIZE];
         memset(sense, 0, sizeof(sense));
 
-        err = scsi_transfer(lun, request_sense, sizeof(request_sense), true, sense, sizeof(sense), COMMAND_TIMEOUT_MS,
-                &passed);
+        err = scsi_transfer(disk_num, request_sense, sizeof(request_sense), true, sense, sizeof(sense),
+                COMMAND_TIMEOUT_MS, &passed);
         if (err) {
                 return err;
         }
@@ -1687,7 +2357,8 @@ static int scsi_command(u8_t lun, const u8_t *cdb, size_t cdb_len, bool in, void
                 return EROFS;
 
         default:
-                printk("USBH: disk %u: command %02X, sense %X/%02X/%02X", cast(uint, lun), cdb[0], key, asc, sense[13]);
+                printk("USBH: disk %u: command %02X, sense %X/%02X/%02X", cast(uint, disk_num), cdb[0], key, asc,
+                        sense[13]);
                 return EIO;
         }
 }
@@ -1696,23 +2367,25 @@ static int scsi_command(u8_t lun, const u8_t *cdb, size_t cdb_len, bool in, void
 /**
  * @brief  Function resets mass storage after failed transfer.
  *
+ * @param  disk_num     number of disk
+ *
  * @return One of errno value (errno.h).
  */
 //==============================================================================
-static int msc_reset(void)
+static int msc_reset(u8_t disk_num)
 {
         sys_mutex_lock(usb->stack_mtx, MUTEX_TIMEOUT);
 
-        if (!usb->ready) {
+        const u8_t addr = usb->disk[disk_num].addr;
+        if (addr == 0) {
                 sys_mutex_unlock(usb->stack_mtx);
                 return ENOMEDIUM;
         }
 
         sys_semaphore_wait(usb->cmd.done, 0);
-        u32_t number = ++usb->cmd.number;
-        usb->cmd.active = true;
+        u32_t number = command_begin(addr);
 
-        bool started = tuh_msc_reset(usb->addr, reset_complete, number);
+        bool started = tuh_msc_reset(addr, reset_complete, number);
         if (!started) {
                 usb->cmd.active = false;
         }
@@ -1727,36 +2400,294 @@ static int msc_reset(void)
   Disks (called with io_mtx)
 ==============================================================================*/
 
+#if DISK_ID
 //==============================================================================
 /**
- * @brief  Function waits until the disk is ready and reads its size.
+ * @brief  Function configures the disk: device which uses it. Connected device is
+ *         moved to other number when it is not in use.
  *
- * @param  lun          disk
+ * @param  disk_num     number of disk
+ * @param  cfg          configuration
+ * @param  own_files    files opened to change the configuration
  *
  * @return One of errno value (errno.h).
  */
 //==============================================================================
-static int disk_identify(u8_t lun)
+static int disk_configure(u8_t disk_num, const USBH_disk_config_t *cfg, u16_t own_files)
+{
+        int err = sys_mutex_lock(usb->io_mtx, MUTEX_TIMEOUT);
+        if (err) {
+                return err;
+        }
+
+        disk_t *disk = &usb->disk[disk_num];
+
+        sys_critical_section_begin();
+
+        disk->cfg = *cfg;
+        disk->cfg.serial[USBH_STRING_LEN - 1] = '\0';
+
+        if (disk->files <= own_files) {
+                const device_t *dev = get_device(disk->addr);
+
+                if (dev && !disk_accepts(disk, dev)) {
+                        disk->addr = 0;
+                        disk->state = DISK__EMPTY;
+                }
+
+                for (size_t i = 0; disk->cfg.id_used && (disk->addr == 0) && (i < DISKS); i++) {
+                        disk_t *other = &usb->disk[i];
+                        dev = get_device(other->addr);
+
+                        if (dev && !other->cfg.id_used && (other->files == 0) && disk_accepts(disk, dev)) {
+                                disk->lun = other->lun;
+                                disk->addr = other->addr;
+                                disk->state = DISK__EMPTY;
+                                other->addr = 0;
+                                other->state = DISK__EMPTY;
+                        }
+                }
+
+                for (size_t i = 0; i < DEVICES; i++) {
+                        if (usb->device[i].ready) {
+                                disk_connect_all(&usb->device[i]);
+                        }
+                }
+        }
+
+        sys_critical_section_end();
+        sys_mutex_unlock(usb->io_mtx);
+
+        return ESUCC;
+}
+
+//==============================================================================
+/**
+ * @brief  Function configures the disk by configuration string.
+ *
+ * @param  disk_num     number of disk
+ * @param  str          configuration string
+ * @param  own_files    files opened to change the configuration
+ *
+ * @return One of errno value (errno.h).
+ */
+//==============================================================================
+static int disk_configure_str(u8_t disk_num, const char *str, u16_t own_files)
+{
+        USBH_disk_config_t cfg;
+        memset(&cfg, 0, sizeof(cfg));
+
+        size_t len = 0;
+        const char *id = sys_opt_get_str_ref(str, "id", &len);
+
+        if (id && (len > 0)) {
+                /* <vid>:<pid>[:<serial>] */
+                const char *end = id + len;
+
+                if (!parse_hex(&id, &cfg.vid) || (*id++ != ':') || !parse_hex(&id, &cfg.pid) ||
+                        ((id != end) && (*id++ != ':'))) {
+                        return EINVAL;
+                }
+
+                len = min(cast(size_t, end - id), sizeof(cfg.serial) - 1);
+                memcpy(cfg.serial, id, len);
+                cfg.id_used = true;
+        }
+
+        return disk_configure(disk_num, &cfg, own_files);
+}
+
+//==============================================================================
+/**
+ * @brief  Function reads hexadecimal number (1 to 4 digits).
+ *
+ * @param  str          text, moved to the first character after the number
+ * @param  val          number
+ *
+ * @return If the number is correct then true is returned.
+ */
+//==============================================================================
+static bool parse_hex(const char **str, u16_t *val)
+{
+        int digits = 0;
+        *val = 0;
+
+        for (;; (*str)++, digits++) {
+                const char c = **str | 0x20; /* lower case */
+                const int digit = ((**str >= '0') && (**str <= '9')) ? (**str - '0')
+                        : ((c >= 'a') && (c <= 'f'))                 ? (c - 'a' + 10)
+                                                                     : -1;
+                if (digit < 0) {
+                        return (digits > 0) && (digits <= 4);
+                }
+
+                *val = (*val << 4) | digit;
+        }
+}
+#endif /* DISK_ID */
+
+//==============================================================================
+/**
+ * @brief  Function checks if the device can use the disk.
+ *
+ * @param  disk         disk
+ * @param  dev          device
+ *
+ * @return If the device is accepted then true is returned.
+ */
+//==============================================================================
+static bool disk_accepts(const disk_t *disk, const device_t *dev)
+{
+#if DISK_ID
+        const USBH_disk_config_t *cfg = &disk->cfg;
+
+        return !cfg->id_used ||
+                ((cfg->vid == dev->status.vid) && (cfg->pid == dev->status.pid) &&
+                        ((cfg->serial[0] == '\0') || (strcmp(cfg->serial, dev->status.serial) == 0)));
+#else
+        UNUSED_ARG2(disk, dev);
+        return true;
+#endif
+}
+
+//==============================================================================
+/**
+ * @brief  Function checks if the disk is used only by selected device.
+ *
+ * @param  disk         disk
+ *
+ * @return If the device is selected by identifier then true is returned.
+ */
+//==============================================================================
+static bool disk_is_selected(const disk_t *disk)
+{
+#if DISK_ID
+        return disk->cfg.id_used;
+#else
+        UNUSED_ARG1(disk);
+        return false;
+#endif
+}
+
+//==============================================================================
+/**
+ * @brief  Function assigns logical units without number to free disks (called in
+ *         critical section).
+ *
+ * @param  dev          device
+ *
+ * @return Number of logical units without disk.
+ */
+//==============================================================================
+static u8_t disk_connect_all(const device_t *dev)
+{
+        const u8_t addr = (dev - usb->device) + 1;
+        u8_t refused = 0;
+
+        for (u8_t lun = 0; lun < dev->status.disks; lun++) {
+                bool connected = false;
+
+                for (size_t i = 0; i < DISKS; i++) {
+                        connected |= (usb->disk[i].addr == addr) && (usb->disk[i].lun == lun);
+                }
+
+                if (!connected && !disk_connect(dev, lun)) {
+                        refused++;
+                }
+        }
+
+        return refused;
+}
+
+//==============================================================================
+/**
+ * @brief  Function assigns logical unit of connected device to a free disk: used
+ *         before restart of the port, selected by identifier or the first one.
+ *
+ * @param  dev          device
+ * @param  lun          logical unit
+ *
+ * @return If there is no free disk then false is returned.
+ */
+//==============================================================================
+static bool disk_connect(const device_t *dev, u8_t lun)
+{
+        enum {
+                NONE,
+                RESERVED,
+                FREE,
+                SELECTED,
+                RECOVERED
+        } best = NONE;
+        disk_t *found = NULL;
+
+        const bool recovery = (usb->trestart != 0) && !sys_is_time_expired(usb->trestart, CONNECTION_MS);
+
+        for (size_t i = 0; i < DISKS; i++) {
+                disk_t *disk = &usb->disk[i];
+
+                if ((disk->addr != 0) || !disk_accepts(disk, dev)) {
+                        continue;
+                }
+
+                int rank = disk_is_selected(disk) ? SELECTED : FREE;
+
+                if (disk->recovered && recovery) {
+                        const bool same = (disk->identity == dev->identity) && (disk->location == dev->location) &&
+                                (disk->lun == lun);
+                        rank = same ? RECOVERED : RESERVED;
+                }
+
+                if (rank > cast(int, best)) {
+                        best = rank;
+                        found = disk;
+                }
+        }
+
+        if (found) {
+                found->recovered = best == RECOVERED;
+                found->lun = lun;
+                found->addr = (dev - usb->device) + 1;
+        }
+
+        return found != NULL;
+}
+
+//==============================================================================
+/**
+ * @brief  Function waits until the disk is ready and reads its size.
+ *
+ * @param  disk_num     number of disk
+ *
+ * @return One of errno value (errno.h).
+ */
+//==============================================================================
+static int disk_identify(u8_t disk_num)
 {
         const u8_t test_unit_ready[] = {SCSI_CMD_TEST_UNIT_READY, 0, 0, 0, 0, 0};
         const u8_t read_capacity[] = {SCSI_CMD_READ_CAPACITY_10, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 
-        if (!usb->ready || (lun >= usb->status.disks)) {
+        disk_t *disk = &usb->disk[disk_num];
+        const device_t *dev = get_device(disk->addr);
+
+        if (!dev) {
                 return ENOMEDIUM;
         }
 
-        const u32_t connection = usb->status.connections;
-        disk_t *disk = &usb->disk[lun];
+        const u32_t connection = dev->connection;
+        const u32_t identity = dev->identity;
+        const u16_t location = dev->location;
         u8_t capacity[CAPACITY_SIZE];
         clock_t tref = sys_get_uptime_ms();
         int err;
 
         for (;;) {
-                err = scsi_command(lun, test_unit_ready, sizeof(test_unit_ready), false, NULL, 0, COMMAND_TIMEOUT_MS);
+                err = scsi_command(disk_num, test_unit_ready, sizeof(test_unit_ready), false, NULL, 0,
+                        COMMAND_TIMEOUT_MS);
 
                 if (!err) {
-                        err = scsi_command(lun, read_capacity, sizeof(read_capacity), true, capacity, sizeof(capacity),
-                                COMMAND_TIMEOUT_MS);
+                        err = scsi_command(disk_num, read_capacity, sizeof(read_capacity), true, capacity,
+                                sizeof(capacity), COMMAND_TIMEOUT_MS);
                 }
 
                 /* start of the disk, medium connected now is also reported as changed */
@@ -1775,13 +2706,15 @@ static int disk_identify(u8_t lun)
         const u32_t size = get_be32(&capacity[4]);
 
         if ((size < DEFAULT_BLOCK_SIZE) || (size > MAX_BLOCK_SIZE) || (size & (size - 1))) {
-                printk("USBH: disk %u: block size %lu is not supported", cast(uint, lun), cast(unsigned long, size));
+                printk("USBH: disk %u: block size %lu is not supported", cast(uint, disk_num),
+                        cast(unsigned long, size));
                 return EMEDIUMTYPE;
         }
 
         disk->blocks = (last == UINT32_MAX) ? last : (last + 1);
         disk->block_size = size;
-        disk->identity = usb->identity;
+        disk->identity = identity;
+        disk->location = location;
         disk->connection = connection;
         disk->state = DISK__READY;
 
@@ -1794,34 +2727,37 @@ static int disk_identify(u8_t lun)
  *         the disk connected again is accepted only after restart of the port
  *         done by the driver.
  *
- * @param  lun          disk
+ * @param  disk_num     number of disk
  *
  * @return One of errno value (errno.h).
  */
 //==============================================================================
-static int disk_prepare(u8_t lun)
+static int disk_prepare(u8_t disk_num)
 {
-        disk_t *disk = &usb->disk[lun];
+        disk_t *disk = &usb->disk[disk_num];
 
         if (disk->state == DISK__EMPTY) {
-                return disk_identify(lun);
+                return disk_identify(disk_num);
         }
 
         if (disk->state == DISK__READY) {
-                const u32_t connection = usb->status.connections;
-
-                if (usb->ready && (disk->connection == connection)) {
-                        return ESUCC;
-                }
-
-                if (usb->ready && (usb->recovered != 0) && (usb->identity == disk->identity) &&
-                        (disk->connection == usb->recovered) && (connection == (usb->recovered + 1))) {
-
+                if (disk->recovered) {
                         const u32_t blocks = disk->blocks;
                         const u32_t block_size = disk->block_size;
 
-                        if ((disk_identify(lun) == ESUCC) && (disk->blocks == blocks) &&
+                        if (wait_for_disk(disk_num, CONNECTION_MS) && disk->recovered &&
+                                (disk_identify(disk_num) == ESUCC) && (disk->blocks == blocks) &&
                                 (disk->block_size == block_size)) {
+                                disk->recovered = false;
+                                return ESUCC;
+                        }
+
+                        disk->recovered = false;
+
+                } else {
+                        const device_t *dev = get_device(disk->addr);
+
+                        if (dev && (dev->connection == disk->connection)) {
                                 return ESUCC;
                         }
                 }
@@ -1836,7 +2772,7 @@ static int disk_prepare(u8_t lun)
 /**
  * @brief  Function reads or writes data of the disk.
  *
- * @param  lun          disk
+ * @param  disk_num     number of disk
  * @param  write        true: write
  * @param  buf          data
  * @param  count        number of bytes
@@ -1846,16 +2782,16 @@ static int disk_prepare(u8_t lun)
  * @return One of errno value (errno.h).
  */
 //==============================================================================
-static int disk_transfer(u8_t lun, bool write, u8_t *buf, size_t count, u64_t pos, size_t *done)
+static int disk_transfer(u8_t disk_num, bool write, u8_t *buf, size_t count, u64_t pos, size_t *done)
 {
         int err = sys_mutex_lock(usb->io_mtx, MUTEX_TIMEOUT);
         if (err) {
                 return err;
         }
 
-        disk_t *disk = &usb->disk[lun];
+        disk_t *disk = &usb->disk[disk_num];
 
-        err = disk_prepare(lun);
+        err = disk_prepare(disk_num);
 
         if (!err && ((pos % disk->block_size) || (count % disk->block_size))) {
                 /* file opened without disk: requests are aligned by the system to default size of blocks */
@@ -1892,8 +2828,12 @@ static int disk_transfer(u8_t lun, bool write, u8_t *buf, size_t count, u64_t po
                 cdb[8] = blocks & 0xFF;
 
                 for (int i = 1;; i++) {
-                        err = scsi_command(lun, cdb, sizeof(cdb), !write, buf, size,
+                        err = scsi_command(disk_num, cdb, sizeof(cdb), !write, buf, size,
                                 write ? WRITE_TIMEOUT_MS : READ_TIMEOUT_MS);
+
+                        if ((err == ENOMEDIUM) && disk->recovered) {
+                                err = ETIME; /* port restarted because of other device */
+                        }
 
                         if ((err == ENOMEDIUM) || (err == EMEDIUMTYPE)) {
                                 disk->state = DISK__LOST;
@@ -1910,7 +2850,7 @@ static int disk_transfer(u8_t lun, bool write, u8_t *buf, size_t count, u64_t po
                                 break;
                         }
 
-                        printk("USBH: disk %u: %s error at block %lu, try %d", cast(uint, lun),
+                        printk("USBH: disk %u: %s error at block %lu, try %d", cast(uint, disk_num),
                                 write ? "write" : "read", cast(unsigned long, lba), i);
 
                         if (err == EAGAIN) {
@@ -1918,13 +2858,12 @@ static int disk_transfer(u8_t lun, bool write, u8_t *buf, size_t count, u64_t po
                                 continue;
                         }
 
-                        if ((err == EPIPE) && usb->ready) {
+                        if ((err == EPIPE) && !is_disk_removed(disk_num)) {
                                 restart_port();
                         }
 
                         /* restarted port: the same disk is required */
-                        wait_for_device(CONNECTION_MS);
-                        err = disk_prepare(lun);
+                        err = disk_prepare(disk_num);
                         if (err) {
                                 break;
                         }
@@ -2085,7 +3024,10 @@ usbh_class_driver_t const *usbh_app_driver_get_cb(uint8_t *driver_count)
 //==============================================================================
 static bool count_init(void)
 {
-        count_close(0);
+        for (u8_t addr = 1; addr <= DEVICES; addr++) {
+                count_close(addr);
+        }
+
         return true;
 }
 
@@ -2104,14 +3046,19 @@ static bool count_init(void)
 //==============================================================================
 static uint16_t count_open(uint8_t rhport, uint8_t dev_addr, const tusb_desc_interface_t *desc, uint16_t max_len)
 {
-        UNUSED_ARG3(rhport, dev_addr, max_len);
+        UNUSED_ARG2(rhport, max_len);
+
+        device_t *dev = get_device(dev_addr);
+        if (!dev) {
+                return 0; /* hub */
+        }
 
         if (desc->bInterfaceClass == TUSB_CLASS_HID) {
-                usb->hid_found++;
+                dev->hid_found++;
 
         } else if ((desc->bInterfaceClass == TUSB_CLASS_CDC) &&
                 (desc->bInterfaceSubClass == CDC_COMM_SUBCLASS_ABSTRACT_CONTROL_MODEL)) {
-                usb->serial_found++;
+                dev->serial_found++;
         }
 
         return 0;
@@ -2126,10 +3073,12 @@ static uint16_t count_open(uint8_t rhport, uint8_t dev_addr, const tusb_desc_int
 //==============================================================================
 static void count_close(uint8_t dev_addr)
 {
-        UNUSED_ARG1(dev_addr);
+        device_t *dev = get_device(dev_addr);
 
-        usb->hid_found = 0;
-        usb->serial_found = 0;
+        if (dev) {
+                dev->hid_found = 0;
+                dev->serial_found = 0;
+        }
 }
 
 /*==============================================================================
@@ -2139,7 +3088,8 @@ static void count_close(uint8_t dev_addr)
 //==============================================================================
 /**
  * @brief  Function sends control requests of serial ports and keyboards (one at a
- *         time, other threads only set request flags) and repeats pressed key.
+ *         time, other threads only set request flags), repeats refused requests of
+ *         names and pressed key.
  *
  * @return Time to the next call [ms].
  */
@@ -2148,11 +3098,26 @@ static u32_t service(void)
 {
         u32_t next = THREAD_POLL_MS;
 
-        if (!usb->active || !usb->ready) {
+        if (!usb->active) {
                 return next;
         }
 
-        if (!usb->control_active) {
+        bool naming = false;
+
+        for (size_t i = 0; i < DEVICES; i++) {
+                device_t *dev = &usb->device[i];
+
+                if (dev->configured && !dev->ready) {
+                        naming = true;
+
+                        if (!dev->string_active) {
+                                get_next_string(dev);
+                                next = CONTROL_RETRY_MS;
+                        }
+                }
+        }
+
+        if (!usb->control_active && !naming) {
                 bool retry = false;
 #if SERIAL_PORTS > 0
                 retry = serial_service();
@@ -2166,6 +3131,10 @@ static u32_t service(void)
                         next = CONTROL_RETRY_MS;
                 }
         }
+
+#if HUBS > 0
+        scan_ports();
+#endif
 
 #if HID_ITFS > 0
         next = min(next, keyboard_repeat());
@@ -2368,7 +3337,15 @@ static int serial_configure_str(u8_t port, const char *str)
 //==============================================================================
 static bool serial_is_connected(u8_t port)
 {
-        return usb->active && usb->ready && tuh_cdc_mounted(port);
+        tuh_itf_info_t info;
+
+        if (!usb->active || !tuh_cdc_mounted(port) || !tuh_cdc_itf_get_info(port, &info)) {
+                return false;
+        }
+
+        const device_t *dev = get_device(info.daddr);
+
+        return dev && dev->ready;
 }
 
 //==============================================================================
@@ -2383,7 +3360,10 @@ static bool serial_service(void)
         for (u8_t port = 0; port < SERIAL_PORTS; port++) {
                 serial_t *serial = &usb->serial[port];
 
-                if (!tuh_cdc_mounted(port) || (!serial->set_coding && !serial->set_lines)) {
+                tuh_itf_info_t info;
+
+                if (!tuh_cdc_mounted(port) || (!serial->set_coding && !serial->set_lines) ||
+                        !tuh_cdc_itf_get_info(port, &info)) {
                         continue;
                 }
 
@@ -2392,6 +3372,7 @@ static bool serial_service(void)
                 const bool coding = serial->set_coding;
                 sys_critical_section_end();
 
+                usb->control_addr = info.daddr;
                 usb->control_active = true;
                 bool sent;
 
@@ -2944,6 +3925,7 @@ static bool keyboard_leds(void)
                 }
                 itf->report[len++] = leds;
 
+                usb->control_addr = itf->addr;
                 usb->control_active = true;
 
                 if (tuh_hid_set_report(itf->addr, i, id, HID_REPORT_TYPE_OUTPUT, itf->report, len)) {
@@ -3437,7 +4419,7 @@ static int gamepad_read(gamepad_t *pad, u8_t *dst, size_t count, size_t *rdcnt, 
 //==============================================================================
 static bool xbox_init(void)
 {
-        memset(&usb->xbox, 0, sizeof(usb->xbox));
+        memset(usb->xbox, 0, sizeof(usb->xbox));
         return true;
 }
 
@@ -3450,10 +4432,32 @@ static bool xbox_init(void)
 //==============================================================================
 static bool xbox_deinit(void)
 {
-        if (usb->xbox.addr != 0) {
-                xbox_close(usb->xbox.addr);
+        for (size_t i = 0; i < XBOX_PADS; i++) {
+                if (usb->xbox[i].addr != 0) {
+                        xbox_close(usb->xbox[i].addr);
+                }
         }
         return true;
+}
+
+//==============================================================================
+/**
+ * @brief  Function returns gamepad of device.
+ *
+ * @param  addr         address of device, 0: not used gamepad
+ *
+ * @return Gamepad, NULL: not found.
+ */
+//==============================================================================
+static xbox_t *xbox_get(u8_t addr)
+{
+        for (size_t i = 0; i < XBOX_PADS; i++) {
+                if (usb->xbox[i].addr == addr) {
+                        return &usb->xbox[i];
+                }
+        }
+
+        return NULL;
 }
 
 //==============================================================================
@@ -3472,10 +4476,10 @@ static uint16_t xbox_open(uint8_t rhport, uint8_t dev_addr, const tusb_desc_inte
 {
         UNUSED_ARG1(rhport);
 
-        xbox_t *xbox = &usb->xbox;
+        xbox_t *xbox = xbox_get(0);
 
         if ((desc->bInterfaceClass != TUSB_CLASS_VENDOR_SPECIFIC) || (desc->bInterfaceSubClass != XBOX_SUBCLASS) ||
-                (desc->bInterfaceProtocol != XBOX_PROTOCOL) || (xbox->addr != 0)) {
+                (desc->bInterfaceProtocol != XBOX_PROTOCOL) || !xbox || xbox_get(dev_addr)) {
                 return 0;
         }
 
@@ -3533,6 +4537,11 @@ static bool xbox_set_config(uint8_t dev_addr, uint8_t itf_num)
 {
         UNUSED_ARG1(itf_num);
 
+        const xbox_t *xbox = xbox_get(dev_addr);
+        if (!xbox) {
+                return false;
+        }
+
         static const tusb_control_request_t REQUEST = {
                 .bmRequestType_bit = {.recipient = TUSB_REQ_RCPT_INTERFACE, .type = TUSB_REQ_TYPE_VENDOR,
                         .direction = TUSB_DIR_IN},
@@ -3545,7 +4554,7 @@ static bool xbox_set_config(uint8_t dev_addr, uint8_t itf_num)
         tuh_xfer_t xfer = {
                 .daddr = dev_addr,
                 .setup = &REQUEST,
-                .buffer = xbox_buf.in,
+                .buffer = xbox_buf[xbox - usb->xbox].in,
                 .complete_cb = xbox_start,
         };
 
@@ -3567,20 +4576,22 @@ static bool xbox_set_config(uint8_t dev_addr, uint8_t itf_num)
 //==============================================================================
 static void xbox_start(tuh_xfer_t *xfer)
 {
-        xbox_t *xbox = &usb->xbox;
+        xbox_t *xbox = xbox_get(xfer->daddr);
 
-        if ((xbox->addr == 0) || (xbox->addr != xfer->daddr)) {
+        if (!xbox) {
                 return; /* disconnected */
         }
 
+        u8_t *out = xbox_buf[xbox - usb->xbox].out;
+
         xbox->pad = gamepad_connect();
-        xbox_receive();
+        xbox_receive(xbox);
 
         if ((xbox->ep_out != 0) && usbh_edpt_claim(xbox->addr, xbox->ep_out)) {
                 static const u8_t LED[] = {0x01, 0x03, 0x06};
-                memcpy(xbox_buf.out, LED, sizeof(LED));
+                memcpy(out, LED, sizeof(LED));
 
-                if (!usbh_edpt_xfer(xbox->addr, xbox->ep_out, xbox_buf.out, sizeof(LED))) {
+                if (!usbh_edpt_xfer(xbox->addr, xbox->ep_out, out, sizeof(LED))) {
                         usbh_edpt_release(xbox->addr, xbox->ep_out);
                 }
         }
@@ -3591,14 +4602,14 @@ static void xbox_start(tuh_xfer_t *xfer)
 //==============================================================================
 /**
  * @brief  Function starts reception of report (USB thread).
+ *
+ * @param  xbox         gamepad
  */
 //==============================================================================
-static void xbox_receive(void)
+static void xbox_receive(xbox_t *xbox)
 {
-        xbox_t *xbox = &usb->xbox;
-
         if (usbh_edpt_claim(xbox->addr, xbox->ep_in) &&
-                !usbh_edpt_xfer(xbox->addr, xbox->ep_in, xbox_buf.in, xbox->size)) {
+                !usbh_edpt_xfer(xbox->addr, xbox->ep_in, xbox_buf[xbox - usb->xbox].in, xbox->size)) {
                 usbh_edpt_release(xbox->addr, xbox->ep_in);
         }
 }
@@ -3617,22 +4628,22 @@ static void xbox_receive(void)
 //==============================================================================
 static bool xbox_xfer(uint8_t dev_addr, uint8_t ep_addr, xfer_result_t result, uint32_t len)
 {
-        xbox_t *xbox = &usb->xbox;
+        xbox_t *xbox = xbox_get(dev_addr);
 
-        if ((xbox->addr != dev_addr) || (xbox->ep_in != ep_addr)) {
+        if (!xbox || (xbox->ep_in != ep_addr)) {
                 return true; /* LED command */
         }
 
         USBH_gamepad_state_t state;
 
         if ((result == XFER_RESULT_SUCCESS) && (xbox->pad != 0) &&
-                _USBH_HID__decode_xbox(xbox_buf.in, len, &state)) {
+                _USBH_HID__decode_xbox(xbox_buf[xbox - usb->xbox].in, len, &state)) {
                 state.connected = true;
                 gamepad_update(&usb->gamepad[xbox->pad - 1], &state);
         }
 
         if ((result != XFER_RESULT_STALLED) && (result != XFER_RESULT_ABORTED)) {
-                xbox_receive();
+                xbox_receive(xbox);
         }
 
         return true;
@@ -3647,9 +4658,9 @@ static bool xbox_xfer(uint8_t dev_addr, uint8_t ep_addr, xfer_result_t result, u
 //==============================================================================
 static void xbox_close(uint8_t dev_addr)
 {
-        xbox_t *xbox = &usb->xbox;
+        xbox_t *xbox = (dev_addr != 0) ? xbox_get(dev_addr) : NULL;
 
-        if (xbox->addr == dev_addr) {
+        if (xbox) {
                 if (xbox->pad != 0) {
                         const USBH_gamepad_state_t state = {.connected = false};
                         gamepad_update(&usb->gamepad[xbox->pad - 1], &state);

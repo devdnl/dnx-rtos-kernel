@@ -73,7 +73,7 @@ edit the version in source files.
   enc28j60; posix and w5500 pass them always) while any group except
   224.0.0.1 is joined.
 - `src/usb/` — common part of USB drivers (USBD and USBH): `tinyusb/` (sources of
-  the TinyUSB master branch, not modified, only used files, updated by
+  the TinyUSB master branch, only used files, local changes: `tinyusb_dnx.patch`, updated by
   `tinyusb_update.sh`, revision in `tinyusb/LICENSE.spdx`), `tusb_config.h`,
   OS abstraction `tusb_os.c`, `stm32fx/usb_otg.c` (OTG peripherals of STM32:
   clocks, ULPI PHY, interrupts passed to the driver which uses the port),

@@ -4,7 +4,8 @@
 # @author  Daniel Zorychta
 #
 # @brief   Copy sources of TinyUSB used by dnx RTOS (USBD and USBH drivers) from the TinyUSB
-#          repository to directory tinyusb. The same files as now are copied, sources are not modified.
+#          repository to directory tinyusb. The same files as now are copied, then local changes are applied
+#          (tinyusb_dnx.patch): remove these which are already in TinyUSB.
 #
 #          Usage: src/usb/tinyusb_update.sh <TinyUSB repository>
 #
@@ -30,6 +31,7 @@ find . -type f ! -name 'LICENSE*' | while read -r file; do
 done
 
 cp "$REPO/LICENSE" LICENSE
+patch -p1 < ../tinyusb_dnx.patch
 
 ver() { sed -n "s/^#define TUSB_VERSION_$1 *//p" tusb_option.h; }
 VERSION="$(ver MAJOR).$(ver MINOR).$(ver REVISION)+g$(git -C "$REPO" rev-parse --short=9 HEAD)"

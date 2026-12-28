@@ -43,13 +43,17 @@
  * The device is connected when the server accepts the connection and the port is
  * supplied. The service thread receives responses, requests are sent by the
  * thread of USB stack.
+ *
+ * Hubs are not supported by USB/IP servers of operating systems. When the device is a hub (test server
+ * tools/usbip_device.py), the server handles the whole bus: it receives also SET_ADDRESS requests, bits 8..15
+ * of the device ID in requests are the USB address.
  */
 
 /*==============================================================================
   Local macros
 ==============================================================================*/
 #define RHPORT           1 /* port 0: USB device */
-#define URB_COUNT        16
+#define URB_COUNT        32
 #define POLL_MS          1
 #define BUSY_MS          5   /* active waiting for the response */
 #define CONNECT_MS       100 /* delay between connections */
@@ -66,6 +70,7 @@
 #define URB_HEADER_SIZE  48
 #define BUS_ID_SIZE      32
 #define DEVICE_DESC_SIZE 312
+#define DEVICE_CLASS     306 /* position of bDeviceClass */
 #define DEV_SPEED_LOW    1
 #define DEV_SPEED_FULL   2
 #define DEV_SPEED_HIGH   3
@@ -97,6 +102,7 @@ typedef struct {
         u32_t devid;
         clock_t tsubmit; /* the last request */
         tusb_speed_t speed;
+        bool hub;       /* the server handles addresses of devices */
         u8_t setup[8];  /* control transfer */
         bool data_done; /* data stage is finished */
 } hcd_t;
@@ -109,6 +115,7 @@ static bool attach(void);
 static bool receive(void);
 static bool submit(u8_t daddr, u8_t ep_addr, u8_t *buf, u32_t len, const u8_t *setup);
 static bool cancel(u8_t daddr, int ep_addr);
+static u32_t get_devid(u8_t daddr);
 static bool read_all(void *buf, size_t len, u32_t timeout);
 static bool write_all(const void *buf, size_t len);
 static void put16(u8_t *buf, u16_t val);
@@ -451,7 +458,8 @@ bool hcd_edpt_xfer(uint8_t rhport, uint8_t daddr, uint8_t ep_addr, uint8_t *buff
         const tusb_control_request_t *request = cast(const tusb_control_request_t *, hcd.setup);
 
         const bool data = (request->wLength > 0) && !hcd.data_done;
-        const bool set_address = (request->bmRequestType == 0) && (request->bRequest == TUSB_REQ_SET_ADDRESS);
+        const bool set_address = !hcd.hub && (request->bmRequestType == 0) &&
+                (request->bRequest == TUSB_REQ_SET_ADDRESS);
 
         if (!data && ((request->wLength > 0) || set_address)) {
                 /* status stage: done with data; address is set by USB/IP server */
@@ -599,6 +607,8 @@ static bool attach(void)
                 break;
         }
 
+        hcd.hub = desc[DEVICE_CLASS] == TUSB_CLASS_HUB;
+
         memset(hcd.urb, 0, sizeof(hcd.urb));
 
         return true;
@@ -714,7 +724,7 @@ static bool submit(u8_t daddr, u8_t ep_addr, u8_t *buf, u32_t len, const u8_t *s
 
                         put32(&hdr[0], CMD_SUBMIT);
                         put32(&hdr[4], hcd.seqnum);
-                        put32(&hdr[8], hcd.devid);
+                        put32(&hdr[8], get_devid(daddr));
                         put32(&hdr[12], in);
                         put32(&hdr[16], tu_edpt_number(ep_addr));
                         put32(&hdr[24], len);
@@ -769,7 +779,7 @@ static bool cancel(u8_t daddr, int ep_addr)
                         hcd.seqnum++;
                         put32(&hdr[0], CMD_UNLINK);
                         put32(&hdr[4], hcd.seqnum);
-                        put32(&hdr[8], hcd.devid);
+                        put32(&hdr[8], get_devid(daddr));
                         put32(&hdr[20], urb->seqnum);
 
                         if (hcd.attached) {
@@ -785,6 +795,20 @@ static bool cancel(u8_t daddr, int ep_addr)
         sys_mutex_unlock(hcd.mtx);
 
         return canceled;
+}
+
+//==============================================================================
+/**
+ * @brief  Function returns device ID of request.
+ *
+ * @param  daddr        address of device
+ *
+ * @return Device ID, bus with hub: with address of device.
+ */
+//==============================================================================
+static u32_t get_devid(u8_t daddr)
+{
+        return hcd.devid | (hcd.hub ? (daddr << 8) : 0);
 }
 
 //==============================================================================
