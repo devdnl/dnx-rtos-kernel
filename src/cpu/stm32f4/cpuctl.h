@@ -36,6 +36,10 @@ extern "C" {
 #include "config.h"
 #include "lib/sys/types.h"
 
+/* MPU region of the stack guard: the last one (the highest priority) */
+#define _CPUCTL_STACK_GUARD_REGION 7
+#include "cpu/lib/armv7m/stackguard.h"
+
 /*==============================================================================
   Exported symbolic constants/macros
 ==============================================================================*/
@@ -65,7 +69,11 @@ extern "C" {
  * interrupted: 26 levels of exception frame with FPU, 9 of r4-r11 and lr, 16 of s16-s31, 1 of
  * alignment; the rest is a reserve (the 4 lowest levels of stack are checked by FreeRTOS). Interrupt
  * handlers use the main stack. */
+#if _CPUCTL_STACK_GUARD_SIZE > 0
+#define _CPUCTL_CONTEXT_STACK_DEPTH (52 + (_CPUCTL_STACK_GUARD_SIZE / 4)) /* guard instead of reserve */
+#else
 #define _CPUCTL_CONTEXT_STACK_DEPTH 64
+#endif
 
 /* Number of cores */
 #define _CPUCTL_CORE_NUM 1

@@ -62,6 +62,9 @@ static bool assert_hook_suspend;
 #endif
 
 static StaticTask_t xIdleTaskTCB[_CPUCTL_CORE_NUM];
+#if defined(_CPUCTL_STACK_GUARD_SIZE) && (_CPUCTL_STACK_GUARD_SIZE > 0)
+__attribute__((aligned(_CPUCTL_STACK_GUARD_SIZE)))
+#endif
 static StackType_t uxIdleTaskStack[_CPUCTL_CORE_NUM][(__OS_TASK_MIN_STACK_DEPTH__) + _CPUCTL_CONTEXT_STACK_DEPTH];
 
 /*==============================================================================

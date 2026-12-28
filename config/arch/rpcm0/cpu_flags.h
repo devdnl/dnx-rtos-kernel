@@ -216,9 +216,9 @@ __CPU_PREFFERED_FAST_RAM__="SRAM"
 #define _CPU_IRQ_SAFE_PRIORITY_         (__CPU_IRQ_RTOS_KERNEL_PRIORITY_VAL__)
 #define ARCH_rpcm0
 #/*
-CPUCONFIG_AFLAGS=-mcpu=cortex-m0plus -mthumb -ffast-math -fno-math-errno -mthumb-interwork
-CPUCONFIG_CFLAGS=-mcpu=cortex-m0plus -mthumb -ffast-math -fno-math-errno -mthumb-interwork
-CPUCONFIG_CXXFLAGS=-mcpu=cortex-m0plus -mthumb -ffast-math -fno-math-errno -mthumb-interwork
+CPUCONFIG_AFLAGS=-mcpu=cortex-m0plus -mthumb -ffast-math -fno-finite-math-only -fno-math-errno -mthumb-interwork
+CPUCONFIG_CFLAGS=-mcpu=cortex-m0plus -mthumb -ffast-math -fno-finite-math-only -fno-math-errno -mthumb-interwork
+CPUCONFIG_CXXFLAGS=-mcpu=cortex-m0plus -mthumb -ffast-math -fno-finite-math-only -fno-math-errno -mthumb-interwork
 CPUCONFIG_LDFLAGS=-mcpu=cortex-m0plus -mthumb -mthumb-interwork -nostartfiles -Wl,-u,boot2tab
 
 ifeq ($(__CUSTOM_LD_SCRIPT__), _YES_)

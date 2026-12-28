@@ -300,6 +300,11 @@ both the C preprocessor and make**:
   drivers can share one IRQ. Each handler checks flags of its own device; a
   driver must not disable the shared NVIC line on release. Without drvset
   and without `IRQ_SHARED` the dispatcher is not built (no cost).
+- Interrupt statistics (`src/kernel/kirqstat.c`, `__OS_MONITOR_IRQ__` 0/1/2, STM32 only): VTOR selects the
+  second vector table, its interrupts (and SysTick) increment a counter and jump to the handler from the main
+  table (`vectors`). Counters are read from `/proc/interrupts` (`<number>: <count> <name>`, only interrupts that
+  occurred), values per second are calculated by programs (`irqstat`). Number and names of interrupts are
+  generated from the vector table (`tools/mkirqtab.py`, `build/irqtab.h`).
 - Atomic operations of libc (futex, heap lock): `SYSCALL_ATOMICTAS` (fast
   path of `syscall()`, critical section) is built on CPUs without
   `__ARM_FEATURE_LDREX` (Cortex-M0+) or with `__DNX_ATOMIC_KERNEL__` in
@@ -327,6 +332,13 @@ both the C preprocessor and make**:
   systems. In interrupts, use the `*_from_ISR` variants.
 - Mark unused arguments with `UNUSED_ARG1/2/…`. Kernel log messages go through
   `printk`.
+- Stack guard (`src/cpu/lib/armv7m/stackguard.c`, `__OS_STACK_GUARD_SIZE__`, STM32F3/F4/F7/H7): the
+  lowest bytes of the stack of the running thread are read only (the last MPU region, moved by
+  `portTASK_SWITCH_HOOK()`), overflow is reported as `STACKOVF` and only the program is terminated
+  (system restarts when it happens in the kernel space). Stacks are aligned to the guard size
+  (`pvPortMallocStack()`), the guard is added by `_CPUCTL_CONTEXT_STACK_DEPTH`. `MPU->RNR` is changed
+  by each context switch: configure other MPU regions in the critical section. The frame of an exception
+  with FPU has 104 B, a smaller guard is stepped over (seen on STM32H7: system restarts), so at least 128 B.
 - System log buffer (`printk.c`): static (`__OS_SYSTEM_LOG_SIZE__`) or, when
   `__OS_SYSTEM_LOG_REGION__` is not empty, allocated from the heap at
   registration of the first memory region and moved to the selected region

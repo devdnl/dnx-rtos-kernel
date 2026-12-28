@@ -218,9 +218,9 @@ __CPU_PREFFERED_FAST_RAM__="SRAM"
 #define _CPU_IRQ_SAFE_PRIORITY_         (__CPU_IRQ_RTOS_KERNEL_PRIORITY_VAL__)
 #define ARCH_stm32f1
 #/*
-CPUCONFIG_AFLAGS=-mcpu=cortex-m3 -mthumb -ffast-math -fno-math-errno -mthumb-interwork -DGCC_ARMCM3
-CPUCONFIG_CFLAGS=-mcpu=cortex-m3 -mthumb -ffast-math -fno-math-errno -mthumb-interwork -DGCC_ARMCM3
-CPUCONFIG_CXXFLAGS=-mcpu=cortex-m3 -mthumb -ffast-math -fno-math-errno -mthumb-interwork -DGCC_ARMCM3
+CPUCONFIG_AFLAGS=-mcpu=cortex-m3 -mthumb -ffast-math -fno-finite-math-only -fno-math-errno -mthumb-interwork -DGCC_ARMCM3
+CPUCONFIG_CFLAGS=-mcpu=cortex-m3 -mthumb -ffast-math -fno-finite-math-only -fno-math-errno -mthumb-interwork -DGCC_ARMCM3
+CPUCONFIG_CXXFLAGS=-mcpu=cortex-m3 -mthumb -ffast-math -fno-finite-math-only -fno-math-errno -mthumb-interwork -DGCC_ARMCM3
 CPUCONFIG_LDFLAGS=-mcpu=cortex-m3 -mthumb -mthumb-interwork -nostartfiles
 
 ifeq ($(__CUSTOM_LD_SCRIPT__), _YES_)

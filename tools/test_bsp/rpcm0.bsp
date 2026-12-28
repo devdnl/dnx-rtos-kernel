@@ -588,12 +588,14 @@
 		["__OS_INIT_PROG__"]="\"initd\"";
 		["__OS_IO_STACK_DEPTH__"]="240";
 		["__OS_MONITOR_CPU_LOAD__"]="_YES_";
+		["__OS_MONITOR_IRQ__"]="2";
 		["__OS_MONITOR_NETWORK_MEMORY_USAGE_LIMIT__"]="0";
 		["__OS_PIPE_LENGTH__"]="8";
 		["__OS_PROCESS_MAX_THREADS__"]="16";
 		["__OS_PROGRAM_PATH__"]="\"/bin:/opt/bin\"";
 		["__OS_RTC_FILE_PATH__"]="\"/dev/rtc\"";
 		["__OS_SLEEP_ON_IDLE__"]="_NO_";
+		["__OS_STACK_GUARD_SIZE__"]="128";
 		["__OS_STREAM_BUFFER_LENGTH__"]="100";
 		["__OS_SYSTEM_CACHE_SYNC_PERIOD__"]="30";
 		["__OS_SYSTEM_LOG_REGION_SIZE__"]="4096";

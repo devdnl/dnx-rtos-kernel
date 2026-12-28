@@ -207,6 +207,7 @@ OBJDUMP    = $(TOOLCHAIN)objdump
 SIZE       = $(TOOLCHAIN)size
 SYNCDIR    = $(PYTHON3) ./tools/syncdir.py
 MKSYSCALLS = $(PYTHON3) ./tools/mksyscalltab.py
+MKIRQTAB   = $(PYTHON3) ./tools/mkirqtab.py
 CONFIGTOOL = $(SHELL) ./tools/configtool.sh
 ADDFS      = $(SHELL) ./$(SYS_FS_LOC)/addfs.sh
 ADDDRIVERS = $(SHELL) ./$(SYS_DRV_LOC)/adddriver.sh
@@ -327,6 +328,7 @@ MISSING_ARCH_SRC       = $(filter-out $(wildcard $(ARCH_SRC)),$(ARCH_SRC))
 all : generate apply_git_hooks
 	@$(MAKE) -s -j 1 -f$(THIS_MAKEFILE) rungens
 	@$(MAKE) -s -j 1 -f$(THIS_MAKEFILE) appset_syscalls
+	@$(MAKE) -s -j 1 -f$(THIS_MAKEFILE) irqtab
 	@$(MAKE) -s -j 1 -f$(THIS_MAKEFILE) build_start
 
 .PHONY : build_start
@@ -474,6 +476,22 @@ ifneq ($(APPSET_MODE),0)
 	@$(ECHO) "Creating syscall table of appset..."
 	@$(MKDIR) $(TARGET_DIR_NAME)/build-tmp
 	@$(MKSYSCALLS) $(SYS_LOC)/kernel/syscall.c $(TARGET_DIR_NAME)/build-tmp/appset_syscalls $(APPSET_SYSCALLS)
+	@$(SYNCDIR) $(TARGET_DIR_NAME)/build-tmp/ $(TARGET_DIR_NAME)/build/
+endif
+
+####################################################################################################
+# Table of interrupts (count, names) created from the vector table of the CPU port: interrupt
+# statistics (build/irqtab.h, kernel/kirqstat.c), not supported by posix and rpcm0
+####################################################################################################
+IRQTAB_SRC = $(filter src/cpu/stm32%_vectors.c,$(_CSRC_ARCH))
+
+.PHONY : irqtab
+irqtab :
+ifneq ($(IRQTAB_SRC),)
+	@$(ECHO) "Creating table of interrupts..."
+	@$(MKDIR) $(TARGET_DIR_NAME)/build-tmp
+	@set -o pipefail; $(CC) $(filter-out -c -MMD -MP,$(CFLAGS)) $(SEARCHPATH) -E $(IRQTAB_SRC) | \
+	 $(MKIRQTAB) $(TARGET_DIR_NAME)/build-tmp/irqtab.h
 	@$(SYNCDIR) $(TARGET_DIR_NAME)/build-tmp/ $(TARGET_DIR_NAME)/build/
 endif
 

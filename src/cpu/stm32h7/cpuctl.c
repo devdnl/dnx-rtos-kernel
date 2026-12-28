@@ -28,6 +28,7 @@
 ==============================================================================*/
 // clang-format off
 #include "stm32h7/cpuctl.h"
+#include "kernel/kirqstat.h"
 #include "config.h"
 #include "kernel/kpanic.h"
 #include "kernel/kwrapper.h"
@@ -263,6 +264,7 @@ const char *_cpuctl_fast_mem[] = {__CPU_PREFFERED_FAST_RAM__, NULL};
 void _cpuctl_init(void)
 {
         NVIC_SetVectorTable(__CPU_VTOR_TAB_POSITION__, 0);
+        _irq_stat_init();
         NVIC_PriorityGroupConfig(NVIC_PriorityGroup_4);
 
         /* enable FPU */
@@ -365,6 +367,10 @@ void _cpuctl_init(void)
         }
 
         MPU_enable(MPU_PRIVILEGED_DEFAULT);
+
+#if _CPUCTL_STACK_GUARD_SIZE > 0
+        _stack_guard_init();
+#endif
 
         if (__CPU_ICACHE_ENABLE__) {
                 _ISR_disable();
@@ -705,6 +711,9 @@ void _task_infinite_loop(void)
 //==============================================================================
 void HardFault_Handler(void)
 {
+        // stack overflow of thread
+        _STACK_GUARD_EXCEPTION_ENTRY();
+
         // remember registers
         __asm volatile("tst lr, #4                   \n"
                        "ite eq                       \n"
@@ -729,6 +738,9 @@ void HardFault_Handler(void)
 //==============================================================================
 void MemManage_Handler(void)
 {
+        // stack overflow of thread
+        _STACK_GUARD_EXCEPTION_ENTRY();
+
         // remember registers
         __asm volatile("tst lr, #4                   \n"
                        "ite eq                       \n"
@@ -861,10 +873,13 @@ void _cpuctl_set_sdram_mpu_region(u32_t addr, size_t size)
         mpu.size = MPU_blk_to_region_size(size);
         mpu.number = sdram_mpu_region + ((addr >= 0xD0000000) ? 1 : 0);
 
+        /* number of region (MPU->RNR) is also changed by context switch (stack guard) */
+        _critical_section_begin();
         __DMB();
         MPU_conf_region(&mpu);
         __DSB();
         __ISB();
+        _critical_section_end();
 #else
         UNUSED_ARG2(addr, size);
 #endif

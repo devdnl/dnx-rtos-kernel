@@ -28,6 +28,7 @@
 ==============================================================================*/
 // clang-format off
 #include "config.h"
+#include "kernel/kirqstat.h"
 #include "stm32f4/cpuctl.h"
 #include "stm32f4/stm32f4xx.h"
 #include "stm32f4/lib/stm32f4xx_rcc.h"
@@ -147,6 +148,7 @@ const char *_cpuctl_fast_mem[] = {__CPU_PREFFERED_FAST_RAM__, NULL};
 void _cpuctl_init(void)
 {
         NVIC_SetVectorTable(__CPU_VTOR_TAB_POSITION__, 0);
+        _irq_stat_init();
         NVIC_PriorityGroupConfig(NVIC_PriorityGroup_4);
 
         /* enable FPU */
@@ -162,6 +164,10 @@ void _cpuctl_init(void)
 
 #if (__OS_MONITOR_CPU_LOAD__ > 0)
         _cpuctl_init_CPU_load_counter();
+#endif
+
+#if _CPUCTL_STACK_GUARD_SIZE > 0
+        _stack_guard_init();
 #endif
 
         _mm_register_region(&sram1, SRAM1_HEAP_START, SRAM1_HEAP_SIZE, _MM_FLAG__DMA, __CPU_SRAM1_NAME__);
@@ -482,6 +488,9 @@ void _task_infinite_loop(void)
 //==============================================================================
 void HardFault_Handler(void)
 {
+        // stack overflow of thread
+        _STACK_GUARD_EXCEPTION_ENTRY();
+
         // remember registers
         __asm volatile("tst lr, #4                   \n"
                        "ite eq                       \n"
@@ -506,6 +515,9 @@ void HardFault_Handler(void)
 //==============================================================================
 void MemManage_Handler(void)
 {
+        // stack overflow of thread
+        _STACK_GUARD_EXCEPTION_ENTRY();
+
         // remember registers
         __asm volatile("tst lr, #4                   \n"
                        "ite eq                       \n"

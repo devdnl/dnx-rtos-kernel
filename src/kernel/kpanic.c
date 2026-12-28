@@ -252,6 +252,17 @@ void _kernel_panic_report_from_exception(enum _kernel_panic_desc_cause suggested
 
 //==============================================================================
 /**
+ * @brief  Function restarts system after reported crash that cannot be handled
+ *         (kernel panic).
+ */
+//==============================================================================
+void _kernel_panic_restart(void)
+{
+        restart_system();
+}
+
+//==============================================================================
+/**
  * @brief  Function catch current process.
  *
  * @param  suggest_cause        suggested cause

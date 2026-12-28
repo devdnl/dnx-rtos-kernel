@@ -136,9 +136,30 @@ extern void _task_switched_in(void *, void *, void *);
 #define INCLUDE_xEventGroupSetBitFromISR       0
 #define INCLUDE_xTimerPendFunctionCall         0
 
-#define traceTASK_SWITCHED_OUT()                                                        \
-        _task_switched_out(pxCurrentTCB, pxCurrentTCB->pvThreadLocalStoragePointers[0], \
-                pxCurrentTCB->pvThreadLocalStoragePointers[1])
+#if defined(_CPUCTL_STACK_GUARD_SIZE) && (_CPUCTL_STACK_GUARD_SIZE > 0)
+/* stacks are aligned to the guard size (pvPortMallocStack()) */
+#define configSTACK_ALLOCATION_FROM_SEPARATE_HEAP 1
+
+/* move the MPU stack guard to the stack of the selected task */
+#define portTASK_SWITCH_HOOK(pxTCB) _stack_guard_set((pxTCB)->pxStack)
+
+/* context saved below the stack: the guard was stepped over by a large stack frame */
+#define STACK_GUARD_CHECK()                                                \
+        do {                                                               \
+                if (pxCurrentTCB->pxTopOfStack < pxCurrentTCB->pxStack) {  \
+                        vApplicationStackOverflowHook(pxCurrentTCB, NULL); \
+                }                                                          \
+        } while (0)
+#else
+#define STACK_GUARD_CHECK()
+#endif
+
+#define traceTASK_SWITCHED_OUT()                                                                \
+        do {                                                                                    \
+                _task_switched_out(pxCurrentTCB, pxCurrentTCB->pvThreadLocalStoragePointers[0], \
+                        pxCurrentTCB->pvThreadLocalStoragePointers[1]);                         \
+                STACK_GUARD_CHECK();                                                            \
+        } while (0)
 
 #define traceTASK_SWITCHED_IN()                                                        \
         _task_switched_in(pxCurrentTCB, pxCurrentTCB->pvThreadLocalStoragePointers[0], \

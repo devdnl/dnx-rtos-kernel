@@ -28,6 +28,7 @@
 ==============================================================================*/
 #include "fs/fs.h"
 #include "kernel/process.h" /* procfs is a kernel view */
+#include "kernel/kirqstat.h"
 #include "lib/vsnprintf.h"
 #include <build/vars.h>
 
@@ -39,6 +40,7 @@
 #define PATH_ROOT         "/"
 #define PATH_ROOT_PID     "/pid"
 #define PATH_ROOT_CPUINFO "/cpuinfo"
+#define PATH_ROOT_IRQ     "/interrupts"
 
 #define FILE_BUFFER 384
 #define PID_STR_LEN 12
@@ -58,6 +60,7 @@ enum path_content {
         FILE_CONTENT_ROOT,
         FILE_CONTENT_PID,
         FILE_CONTENT_CPUINFO,
+        FILE_CONTENT_IRQ,
         _FILE_CONTENT_COUNT
 };
 
@@ -255,6 +258,10 @@ API_FS_OPEN(procfs, void *fs_handle, void **fhdl, fpos_t *fpos, const char *path
         } else if (isstreq(opath, PATH_ROOT_CPUINFO)) {
                 // "/cpuinfo" path
                 err = add_file_to_list(hdl, 0, FILE_CONTENT_CPUINFO, fhdl);
+
+        } else if (_KIRQ_STAT && isstreq(opath, PATH_ROOT_IRQ)) {
+                // "/interrupts" path
+                err = add_file_to_list(hdl, 0, FILE_CONTENT_IRQ, fhdl);
         }
 
         sys_free(cast(void *, &opath));
@@ -427,7 +434,8 @@ API_FS_FSTAT(procfs, void *fs_handle, void *fhdl, struct stat *stat)
                         stat->st_size = get_file_size(file);
                         stat->st_mode |= S_IFREG;
 
-                        if ((file->content == FILE_CONTENT_PID) || (file->content == FILE_CONTENT_CPUINFO)) {
+                        if ((file->content == FILE_CONTENT_PID) || (file->content == FILE_CONTENT_CPUINFO) ||
+                                (file->content == FILE_CONTENT_IRQ)) {
 
                                 time_t t = 0;
                                 sys_gettime(&t);
@@ -553,7 +561,7 @@ API_FS_OPENDIR(procfs, void *fs_handle, const char *path, kdir_t *dir)
 
                 if (isstreq(opath, PATH_ROOT)) {
                         dirinfo->dir_name = PATH_ROOT;
-                        dir->d_items = 2;
+                        dir->d_items = 2 + _KIRQ_STAT;
 
                 } else if (isstreq(opath, PATH_ROOT_PID)) {
                         dirinfo->dir_name = PATH_ROOT_PID;
@@ -763,6 +771,16 @@ static int procfs_readdir_root(struct procfs *hdl, kdir_t *dir)
                 dir->dirent.size = get_file_size(&file);
                 break;
         }
+
+#if _KIRQ_STAT
+        case 2: {
+                struct file_info file = {.content = FILE_CONTENT_IRQ, .arg = 0};
+                dir->dirent.d_name = "interrupts";
+                dir->dirent.mode = S_IRUSR | S_IRGRP | S_IROTH | S_IFREG;
+                dir->dirent.size = get_file_size(&file);
+                break;
+        }
+#endif
 
         default:
                 err = ENOENT;
@@ -1058,6 +1076,19 @@ static size_t get_file_content(struct file_info *file, u8_t *buff, size_t size, 
                 }
                 break;
         }
+
+#if _KIRQ_STAT
+        case FILE_CONTENT_IRQ: {
+                // constant length of lines: counters are changed between reads of file parts
+                int iterator = 0;
+                _irq_stat_t stat;
+                while ((size > 0) && (_irq_stat_next(&iterator, &stat) == ESUCC)) {
+                        buf_snprintf(buff, &size, &clen, &seek, "%3d: %10u %s\n", stat.num, cast(uint, stat.count),
+                                stat.name);
+                }
+                break;
+        }
+#endif
 
         default:
                 break;

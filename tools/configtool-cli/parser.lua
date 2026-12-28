@@ -27,6 +27,13 @@
 require("utils")
 
 --============================================================================--
+-- LOCAL CONSTANTS
+--============================================================================--
+local MENU_WIDTH = 66 -- name and value of the menu entry (window in 80 columns)
+local VALUE_LENGTH_MIN = 14 -- limits of the length of value shown in the menu
+local VALUE_LENGTH_MAX = 40
+
+--============================================================================--
 -- PRIVATE FUNCTIONS
 --============================================================================--
 
@@ -152,13 +159,61 @@ local function ExecuteScript(self, script)
 end
 
 --------------------------------------------------------------------------------
+-- @brief  Get number of characters of text (UTF-8).
+-- @param  text     text
+-- @return Number of characters (bytes if text is not correct UTF-8).
+--------------------------------------------------------------------------------
+local function GetTextLength(text)
+    return utf8.len(text) or #text
+end
+
+--------------------------------------------------------------------------------
+-- @brief  Shorten text to show it in the menu. Quotation mark at the end of
+--         text is preserved.
+-- @param  text     text
+-- @param  limit    maximum number of characters
+-- @return Text not longer than the limit, removed part is replaced by "...".
+--------------------------------------------------------------------------------
+local function ShortenText(text, limit)
+    text = tostring(text)
+    if GetTextLength(text) <= limit then
+        return text
+    end
+
+    local ending = "..." .. (text:match('^".*(")$') or "")
+    local count = limit - #ending
+    local bytes = utf8.len(text) and (utf8.offset(text, count + 1) - 1) or count
+
+    return text:sub(1, bytes) .. ending
+end
+
+--------------------------------------------------------------------------------
+-- @brief  Get maximum length of values shown in the menu. The dialog program
+--         cuts names of the menu entries when values are very long, so values are
+--         shortened to fit with the longest name in 80 columns.
+-- @param  ui       list of widgets
+-- @return Number of characters.
+--------------------------------------------------------------------------------
+local function GetValueLimit(ui)
+    local longest = 0
+    for _, w in ipairs(ui) do
+        longest = math.max(longest, GetTextLength(w.text))
+    end
+
+    return math.min(math.max(MENU_WIDTH - longest, VALUE_LENGTH_MIN), VALUE_LENGTH_MAX)
+end
+
+--------------------------------------------------------------------------------
 -- @brief  Create GUI.
 -- @param  self     parser
 -- @return Path to next file.
 --------------------------------------------------------------------------------
 local function ManageGUI(self, startEntry)
+    local valueLimit
+
+    -- value shown in the menu, full value is shown in the edit window
     local function FormatValue(flag, input)
-        return flag.ValueFormatterFunc(flag.ValueFormatterCtx, input)
+        return ShortenText(flag.ValueFormatterFunc(flag.ValueFormatterCtx, input), valueLimit)
     end
 
     -- Values are kept only in the parser of the current menu, which is created
@@ -190,6 +245,8 @@ local function ManageGUI(self, startEntry)
     end
 
     while true do
+        valueLimit = GetValueLimit(self._ui)
+
         local menu = "--title '"
             .. self._Layout.Title
             .. "' --default-item '"
@@ -212,7 +269,7 @@ local function ManageGUI(self, startEntry)
 
                 menu = menu .. '"' .. w.text .. '" "' .. FormatValue(w.flag, item) .. '" '
             elseif w.WidgetType == "Submenu" then
-                menu = menu .. '"' .. w.text .. '" "' .. w.info .. '" '
+                menu = menu .. '"' .. w.text .. '" "' .. ShortenText(w.info, valueLimit) .. '" '
             elseif w.WidgetType == "Editline" then
                 menu = menu .. "'" .. w.text .. "' '" .. FormatValue(w.flag, w.flag:GetValue()) .. "' "
             elseif w.WidgetType == "Spinbox" then

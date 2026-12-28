@@ -68,3 +68,19 @@ void vPortFree( void * pv )
 {
     _kfree(_MM_KRN, &pv);
 }
+/*-----------------------------------------------------------*/
+
+#if ( configSTACK_ALLOCATION_FROM_SEPARATE_HEAP == 1 )
+void * pvPortMallocStack( size_t xSize )
+{
+    void *pvReturn = NULL;
+    _kmalloc(_MM_KRN, xSize, _CPUCTL_STACK_GUARD_SIZE, _cpuctl_fast_mem, 0, 0, &pvReturn);
+    return pvReturn;
+}
+/*-----------------------------------------------------------*/
+
+void vPortFreeStack( void * pv )
+{
+    _kfree(_MM_KRN, &pv);
+}
+#endif

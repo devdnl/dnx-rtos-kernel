@@ -59,6 +59,20 @@ this:SetToolTip("This value determines the size of stack that is used by the fil
 #define __OS_IO_STACK_DEPTH__ 240
 
 /*--
+this:AddWidget("Combobox", "Stack guard (MPU)")
+this:AddItem("Disabled", "0")
+this:AddItem("128 bytes", "128")
+this:AddItem("256 bytes", "256")
+this:SetToolTip("Size of read only area at the end of stack of the running thread (MPU). Stack overflow\n"..
+                "raises CPU exception before other memory is overwritten, so only the crashed\n"..
+                "program is terminated. The guard is added to each stack (stacks are aligned to its\n"..
+                "size). Guard is larger than registers saved by exception (104 bytes with FPU), which\n"..
+                "would step over a smaller guard. Supported by STM32F3 (with MPU), STM32F4,\n"..
+                "STM32F7 and STM32H7, ignored on other microcontrollers.")
+--*/
+#define __OS_STACK_GUARD_SIZE__ 128
+
+/*--
 this:AddWidget("Spinbox", 10, 1000, "Context switch frequency [Hz]")
 this:SetToolTip("Context switch frequency has influence to system response for events.\n"..
                 "If your system should response faster for events set this value to higher ones.\n"..
@@ -87,6 +101,18 @@ this:AddItem("No", "_NO_")
 this:SetToolTip("This function enables CPU load measurement.")
 --*/
 #define __OS_MONITOR_CPU_LOAD__ _YES_
+
+/*--
+this:AddWidget("Combobox", "Interrupt statistics")
+this:AddItem("Disabled", "0")
+this:AddItem("Enabled", "1")
+this:AddItem("Enabled with names of interrupts", "2")
+this:SetToolTip("Counters of interrupts available in the /proc/interrupts file (PROCFS) and by the irqstat\n"..
+                "program. Each interrupt takes several CPU cycles more. Memory usage: 4 bytes of RAM for each\n"..
+                "interrupt of CPU, the second vector table in flash, names take additional 1-2 KiB of flash.\n"..
+                "Supported by STM32, ignored on other microcontrollers.")
+--*/
+#define __OS_MONITOR_IRQ__ 0
 
 /*--
 this:AddWidget("Combobox", "Time management functions")
