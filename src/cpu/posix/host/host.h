@@ -199,6 +199,42 @@ extern bool _host_eth_is_link_up(void);
 extern int _host_eth_read(void *buf, size_t len);
 extern int _host_eth_write(const void *buf, size_t len);
 
+/* sockets of host (HOSTNET driver, hostsock.c), addresses and ports in host byte order. Functions are
+ * non-blocking, results: -(enum _host_sock_err) on error */
+enum _host_sock_err {
+        _HOST_SOCK_EAGAIN = 1,
+        _HOST_SOCK_EREFUSED,
+        _HOST_SOCK_ERESET,
+        _HOST_SOCK_ETIMEOUT,
+        _HOST_SOCK_EUNREACH,
+        _HOST_SOCK_EINUSE,
+        _HOST_SOCK_EACCES,
+        _HOST_SOCK_EMSGSIZE,
+        _HOST_SOCK_EMFILE,
+        _HOST_SOCK_EOTHER,
+};
+#define _HOST_SOCK_POLL_RX 0x01
+#define _HOST_SOCK_POLL_TX 0x02
+extern int _host_sock_open(bool stream, int bufsize);
+extern int _host_sock_open_icmp(void);
+extern int _host_sock_bind(int fd, uint32_t addr, uint16_t port);
+extern int _host_sock_bind_group(int fd, uint16_t port, uint32_t group, bool local);
+extern void _host_sock_multicast_local(int fd);
+extern int _host_sock_listen(int fd);
+extern int _host_sock_accept(int fd, uint32_t *addr, uint16_t *port, int bufsize);
+extern int _host_sock_connect(int fd, uint32_t addr, uint16_t port);
+extern int _host_sock_connect_result(int fd);
+extern int _host_sock_send(int fd, const void *buf, size_t len, uint32_t addr, uint16_t port);
+extern int _host_sock_recv(int fd, void *buf, size_t len, uint32_t *addr, uint16_t *port);
+extern int _host_sock_send_icmp(int fd, const void *buf, size_t len, uint32_t addr);
+extern int _host_sock_recv_icmp(int fd, void *buf, size_t len, uint32_t *addr);
+extern int _host_sock_keepalive(int fd, unsigned period_s);
+extern void _host_sock_shutdown(int fd, bool rd, bool wr);
+extern void _host_sock_close(int fd);
+extern int _host_sock_poll(int fd, int events);
+extern uint32_t _host_sock_local_address(void);
+extern int _host_sock_resolve(const char *name, uint32_t *addr);
+
 /* USB device (USB/IP server), one connection at a time */
 extern bool _host_usbip_is_available(void);
 extern bool _host_usbip_poll(void);

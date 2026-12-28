@@ -88,6 +88,7 @@ typedef struct {
 static void clear_DMA_IRQ_flags(u8_t major, u8_t stream);
 static bool M2M_callback(DMA_Stream_TypeDef *stream, u8_t SR, void *arg);
 static bool M2M_stop(u32_t dmad);
+static u32_t get_burst(u32_t burst, u32_t data_size, u32_t address);
 
 /*==============================================================================
   Local object
@@ -559,8 +560,30 @@ int _DMA_DDI_get_stream(u32_t dmad, DMA_Stream_TypeDef **stream)
 
 //==============================================================================
 /**
+ * @brief  Function selects burst for buffer. A burst must not cross 1 KiB
+ *         address boundary, otherwise data are corrupted and DMA does not report
+ *         any error. Buffer aligned to size of burst never crosses the boundary,
+ *         for others single transfers are used.
+ *
+ * @param  burst                burst: 0 (single), 1 (4 beats), 2 (8 beats), 3 (16 beats)
+ * @param  data_size            data size: 0 (1 byte), 1 (2 bytes), 2 (4 bytes)
+ * @param  address              address (OR of addresses of buffers)
+ *
+ * @return The same burst or 0 (single transfers).
+ */
+//==============================================================================
+static u32_t get_burst(u32_t burst, u32_t data_size, u32_t address)
+{
+        u32_t burst_size = (2 << burst) << data_size;
+
+        return (address & (burst_size - 1)) ? 0 : burst;
+}
+
+//==============================================================================
+/**
  * @brief Function start transfer. The IRQ flags (TCIE, TEIE) are added
- *        automatically.
+ *        automatically. Bursts are replaced by single transfers when buffer
+ *        is not aligned to size of burst.
  *
  * @param dmad                  DMA descriptor.
  * @param config                DMA configuration.
@@ -583,12 +606,21 @@ int _DMA_DDI_transfer(u32_t dmad, _DMA_DDI_config_t *config)
                         DMA_Stream->CR = 0;
                         clear_DMA_IRQ_flags(GETMAJOR(dmad), GETSTREAM(dmad));
 
+                        u32_t mburst = get_burst(config->memory_burst, config->memory_data_size,
+                                config->memory_address[0] | config->memory_address[1]);
+
+                        /* address of peripheral register is constant, it is buffer only in M2M mode */
+                        u32_t pburst = config->peripheral_burst;
+                        if (config->peripheral_address_increment == _DMA_DDI_PERIPHERAL_ADDRESS_POINTER_INCREMENTED) {
+                                pburst = get_burst(pburst, config->peripheral_data_size, config->peripheral_address);
+                        }
+
                         DMA_Stream->M0AR = config->memory_address[0];
                         DMA_Stream->M1AR = config->memory_address[1];
                         DMA_Stream->NDTR = config->data_number;
                         DMA_Stream->PAR = config->peripheral_address;
-                        DMA_Stream->CR = ((config->memory_burst << DMA_SxCR_MBURST_Pos) & DMA_SxCR_MBURST_Msk) |
-                                ((config->peripheral_burst << DMA_SxCR_PBURST_Pos) & DMA_SxCR_PBURST_Msk)
+                        DMA_Stream->CR = ((mburst << DMA_SxCR_MBURST_Pos) & DMA_SxCR_MBURST_Msk) |
+                                ((pburst << DMA_SxCR_PBURST_Pos) & DMA_SxCR_PBURST_Msk)
 #if defined(ARCH_stm32f4) | defined(ARCH_stm32f7)
                                 | DMA_SxCR_CHSEL_SEL(config->channel)
 #endif

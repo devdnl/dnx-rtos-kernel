@@ -54,20 +54,46 @@ extern "C" {
 /*==============================================================================
   Exported object types
 ==============================================================================*/
+#if __ENABLE_TCPIP_HW_SOCKETS__ > 0
+/** Socket of stack based on hardware sockets (net/inethw). */
+typedef struct INET_socket {
+        struct INET_socket *next;    //!< list of sockets of interface
+        kflag_t *event;              //!< wake up of threads that wait on socket
+        uint32_t recv_timeout;       //!< receive timeout [ms]
+        uint32_t send_timeout;       //!< send timeout [ms]
+        NETM_INET_sockaddr_t remote; //!< address of connected socket
+        uint16_t port;               //!< local port, 0: not selected
+        uint16_t keep_idle;          //!< keep alive period [s]
+        int8_t sock;                 //!< socket of driver (SOCKIF class), -1: not opened
+        uint8_t type;                //!< socket type (NETM_socket_type_t)
+        uint8_t protocol;            //!< IP protocol of raw socket
+        uint8_t error;               //!< pending error (SO_ERROR)
+        uint8_t active;              //!< number of threads that use socket
+        bool closing;                //!< socket is being destroyed
+        bool rd_shut;                //!< receive direction is shut down
+        bool wr_shut;                //!< send direction is shut down
+        bool connected;              //!< socket is connected (stream) or has default address (datagram)
+        bool listening;              //!< socket accepts connections
+        bool keepalive;              //!< keep alive is enabled
+        bool reserved;               //!< internal socket of stack (DHCP, DNS): reserved socket of device can be used
+} INET_socket_t;
+#else
+/** Socket of lwIP stack (net/inet). */
 typedef struct {
         struct netconn *netconn;
-        struct netbuf *netbuf_recv; //!< partially read buffer (receiving side)
-        struct netbuf *netbuf_send; //!< datagram buffer (sending side)
-        ksem_t *tx_event;           //!< signaled when send space is available or connection error occurs
-        uint32_t recv_timeout;      //!< receive timeout [ms]
-        uint32_t send_timeout;      //!< send timeout [ms]
-        uint16_t seek;              //!< read position in netbuf_recv
-        uint8_t rx_active;          //!< number of threads in receiving lwIP calls
-        uint8_t tx_active;          //!< number of threads in other lwIP calls
-        bool closing;               //!< socket is being destroyed
-        bool rd_shut;               //!< receive direction is shut down
+        struct netbuf *netbuf_recv;              //!< partially read buffer (receiving side)
+        struct netbuf *netbuf_send;              //!< datagram buffer (sending side)
+        ksem_t *tx_event;                        //!< signaled when send space is available or connection error occurs
+        uint32_t recv_timeout;                   //!< receive timeout [ms]
+        uint32_t send_timeout;                   //!< send timeout [ms]
+        uint16_t seek;                           //!< read position in netbuf_recv
+        uint8_t rx_active;                       //!< number of threads in receiving lwIP calls
+        uint8_t tx_active;                       //!< number of threads in other lwIP calls
+        bool closing;                            //!< socket is being destroyed
+        bool rd_shut;                            //!< receive direction is shut down
         uint32_t mcast_group[INET_MCAST_GROUPS]; //!< joined multicast groups (lwIP order), 0: free
 } INET_socket_t;
+#endif
 
 /*==============================================================================
   Exported objects

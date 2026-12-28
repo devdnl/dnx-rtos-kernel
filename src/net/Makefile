@@ -8,6 +8,13 @@ ifeq ($(_ENABLE_NETWORK_), _YES_)
    endif
    
    ifeq ($(__ENABLE_TCPIP_STACK__), _YES_)
+   # network device with own TCP/IP stack is used instead of lwIP
+   ifeq ($(__ENABLE_TCPIP_HW_SOCKETS__), _YES_)
+      CSRC_CORE   += net/inethw/inethw.c
+      CSRC_CORE   += net/inethw/inethw_dhcp.c
+      CSRC_CORE   += net/inethw/inethw_dns.c
+      HDRLOC_CORE += net/inethw
+   else
       CSRC_CORE   += net/inet/lwip/core/init.c
       CSRC_CORE   += net/inet/lwip/core/def.c
       CSRC_CORE   += net/inet/lwip/core/dns.c
@@ -57,7 +64,8 @@ ifeq ($(_ENABLE_NETWORK_), _YES_)
       HDRLOC_CORE += net/inet/arch
       HDRLOC_CORE += net/inet
    endif
-   
+   endif
+
    ifeq ($(__ENABLE_SIPC_STACK__), _YES_)
       CSRC_CORE   += net/sipc/sipc.c
       CSRC_CORE   += net/sipc/sipcbuf.c

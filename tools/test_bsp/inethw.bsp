@@ -1,0 +1,5 @@
+{
+	["config/network/network_flags.h"]={
+		["__ENABLE_TCPIP_HW_SOCKETS__"]="_YES_";
+	};
+}

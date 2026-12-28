@@ -55,6 +55,17 @@ edit the version in source files.
   flatfs, appsetfs, hostfs, owfs: 1-Wire devices of ONEWIRE bus as directories)
   plus `vfs.c`, `pipe.c`, `fsctrl.c`. `src/fs/addfs.sh` is the
   registration generator.
+- `src/net/inethw/` — INET family on hardware sockets of a device (W5500),
+  built instead of `src/net/inet` (lwIP) with `__ENABLE_TCPIP_HW_SOCKETS__`
+  (exactly one of them is compiled, both implement `INET_*` of
+  `net/inet/inet.h`). It uses only requests of class `drivers/class/sockif.h`:
+  chip details belong to drivers (`w5500/noarch/w5500_sock.c`, `hostnet` of the
+  POSIX simulator). DHCP and DNS clients are used when the device does not have
+  own ones. Errors are converted to these reported by lwIP. Drivers of raw
+  sockets return data without IP header, the stack creates it (TTL 0: not
+  known). Multicast: one group of socket, kept by the driver (W5500 opens the
+  chip socket again to join). Not supported: `NETM_FLAGS__REWIND`. Test
+  configuration: overlay `tools/test_bsp/inethw.bsp`.
 - `src/net/` — `netm.c` and network families: `inet` (lwIP, third party under
   `inet/lwip`), `cannet`, `sipc`, `uds`. UDS names are socket files
   (`S_IFSOCK`, created by `_vfs_mkfifo()`, only ramfs supports special files;
@@ -152,7 +163,8 @@ string (pointers to commands, e.g. QSPI) are set only by
 
 `tools/tests.sh` builds the kernel for every configuration in
 `tools/test_bsp/` (stm32f1, stm32f3, stm32f4, stm32f7, stm32h7, rpcm0 and
-drvset variants `stm32h7+stm32h7-drvset`, `rpcm0+drvset`: test configuration
+drvset variants `stm32h7+stm32h7-drvset`, `rpcm0+drvset`, hardware sockets
+instead of lwIP `stm32f4+inethw`, `rpcm0+inethw`: test configuration
 with overlay BSP imported after it) and restores the current `config/` at the
 end. Use it to check changes in shared
 code across architectures. The configtool (`tools/configtool.sh`) needs `lua`

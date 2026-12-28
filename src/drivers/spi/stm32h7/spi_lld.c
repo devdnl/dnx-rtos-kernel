@@ -364,6 +364,12 @@ int _SPI_LLD__transceive(struct SPI_slave *hdl, const u8_t *txbuf, u8_t *rxbuf, 
                 dev_dbg(hdl, "unknown mode!");
         }
 
+        /* error reported by interrupt (overrun, DMA) */
+        if (not err and (_SPI[hdl->major]->hspi.ErrorCode != HAL_SPI_ERROR_NONE)) {
+                dev_dbg(hdl, "transfer error %lXh", cast(unsigned long, _SPI[hdl->major]->hspi.ErrorCode));
+                err = EIO;
+        }
+
         return err;
 }
 
@@ -402,7 +408,8 @@ static int register_DMA_tx_channel(struct SPI_slave *hdl)
         hdma->Config.IRQ_priority = __CPU_DEFAULT_IRQ_PRIORITY__;
         hdma->Config.channel = SPI_HW[hdl->major].DMA_tx_channel;
         hdma->Config.release = false;
-        hdma->Config.memory_burst = _DMA_DDI_MEMORY_BURST_4_BEATS;
+        /* bursts cannot be used: buffers are not aligned and a burst must not cross 1 KiB boundary */
+        hdma->Config.memory_burst = _DMA_DDI_MEMORY_BURST_SINGLE_TRANSFER;
         hdma->Config.peripheral_burst = _DMA_DDI_PERIPHERAL_BURST_SINGLE_TRANSFER;
         hdma->Config.bufferable_transfer = _DMA_DDI_BUFFERABLE_TRANSFER_DISABLED;
         hdma->Config.double_buffer_mode = _DMA_DDI_DOUBLE_BUFFER_MODE_DISABLED;
@@ -456,7 +463,7 @@ static int register_DMA_rx_channel(struct SPI_slave *hdl)
         hdma->Config.IRQ_priority = __CPU_DEFAULT_IRQ_PRIORITY__;
         hdma->Config.channel = SPI_HW[hdl->major].DMA_rx_channel;
         hdma->Config.release = false;
-        hdma->Config.memory_burst = _DMA_DDI_MEMORY_BURST_4_BEATS;
+        hdma->Config.memory_burst = _DMA_DDI_MEMORY_BURST_SINGLE_TRANSFER;
         hdma->Config.peripheral_burst = _DMA_DDI_PERIPHERAL_BURST_SINGLE_TRANSFER;
         hdma->Config.bufferable_transfer = _DMA_DDI_BUFFERABLE_TRANSFER_DISABLED;
         hdma->Config.double_buffer_mode = _DMA_DDI_DOUBLE_BUFFER_MODE_DISABLED;
@@ -486,6 +493,22 @@ static int register_DMA_rx_channel(struct SPI_slave *hdl)
  */
 //==============================================================================
 void HAL_SPI_TxRxCpltCallback(SPI_HandleTypeDef *hspi)
+{
+        sys_semaphore_signal_from_ISR(_SPI[hspi->major]->wait_irq_sem, &_SPI[hspi->major]->irq_yield);
+}
+
+//==============================================================================
+/**
+ * @brief SPI error callback (e.g. overrun, DMA error): waiting thread is woken
+ *        up, the error is read from ErrorCode.
+ *
+ * @param  hspi: pointer to a SPI_HandleTypeDef structure that contains
+ *               the configuration information for SPI module.
+ *
+ * @retval None
+ */
+//==============================================================================
+void HAL_SPI_ErrorCallback(SPI_HandleTypeDef *hspi)
 {
         sys_semaphore_signal_from_ISR(_SPI[hspi->major]->wait_irq_sem, &_SPI[hspi->major]->irq_yield);
 }

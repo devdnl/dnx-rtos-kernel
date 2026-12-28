@@ -3,7 +3,8 @@
 # Script builds the kernel for all test configurations located in tools/test_bsp.
 # Configurations with drvset partition support (drivers built separately from
 # the kernel) are test configurations with overlay (<bsp>+<overlay>: drvset.bsp,
-# stm32h7-drvset.bsp also enables the IRQ module).
+# stm32h7-drvset.bsp also enables the IRQ module). Overlay inethw.bsp selects the
+# TCP/IP stack based on hardware sockets (net/inethw) instead of lwIP.
 # The current configuration is restored at the end of the script.
 
 set -e
@@ -41,7 +42,8 @@ if command -v python3 >/dev/null; then
     python3 ./tools/cfgstr_check.py
 fi
 
-for bsp in stm32f1 stm32f3 stm32f4 stm32f7 stm32h7 rpcm0 stm32h7+stm32h7-drvset rpcm0+drvset; do
+for bsp in stm32f1 stm32f3 stm32f4 stm32f7 stm32h7 rpcm0 stm32h7+stm32h7-drvset rpcm0+drvset \
+    stm32f4+inethw rpcm0+inethw; do
     switch_to_bsp "$bsp"
     make all
 done

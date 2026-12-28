@@ -73,6 +73,21 @@ __ENABLE_TCPIP_STACK__=_NO_
 #*/
 
 #/*--
+# this:AddWidget("Combobox", "TCP/IP: hardware sockets")
+# this:AddItem("Yes", "_YES_")
+# this:AddItem("No", "_NO_")
+# this:SetToolTip("Yes: TCP/IP stack of the network device is used (e.g. W5500, drivers of SOCKIF class) "..
+#                 "instead of lwIP. Uses much less RAM, number of sockets is limited by the device "..
+#                 "(W5500: 8). lwIP is not compiled.\n"..
+#                 "No: lwIP stack is used (devices of ETHIF class).")
+# this:AddExtraWidget("Submenu", "INETHWConfigure", "TCP/IP hardware sockets: configure", "network/inethw_flags.h")
+#--*/
+#define __ENABLE_TCPIP_HW_SOCKETS__ _NO_
+#/*
+__ENABLE_TCPIP_HW_SOCKETS__=_NO_
+#*/
+
+#/*--
 # this:AddWidget("Combobox", "SIPC: enable")
 # this:AddItem("Yes", "_YES_")
 # this:AddItem("No", "_NO_")
@@ -104,7 +119,11 @@ __ENABLE_CANNET_STACK__=_NO_
 #endif
 
 #if __ENABLE_TCPIP_STACK__ == _YES_
+#if __ENABLE_TCPIP_HW_SOCKETS__ == _YES_
+#include "inethw_flags.h"
+#else
 #include "tcpip_flags.h"
+#endif
 #endif
 
 #if __ENABLE_SIPC_STACK__ == _YES_

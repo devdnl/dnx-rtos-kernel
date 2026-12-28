@@ -79,6 +79,7 @@ endif
 ifeq ($(TARGET), posix)
 CSRC_ARCH   += cpu/posix/cpuctl.c
 CSRC_HOST   += cpu/posix/host/host.c
+CSRC_HOST   += cpu/posix/host/hostsock.c
 CSRC_HOST   += cpu/posix/host/board.c
 CSRC_HOST   += cpu/posix/host/board_gfx.c
 CSRC_HOST_LIB += $(foreach f, lapi lauxlib lbaselib lcode lcorolib lctype ldblib ldebug \

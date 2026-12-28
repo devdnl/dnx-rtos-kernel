@@ -111,7 +111,7 @@ syntax in `IOCTL_DEVICE__CONFIGURE_STR` (`src/include/drivers/class/device/ioctl
 | SPIEE    | SPI EEPROM                           | noarch |
 | TTY      | terminal (virtual terminals)         | noarch |
 | URANDOM  | pseudo random number source          | noarch |
-| W5500    | SPI Ethernet controller (MACRAW)     | noarch |
+| W5500    | SPI Ethernet (MACRAW, hw sockets)    | noarch |
 | ZERO     | zero source                          | noarch |
 
 ## File systems
@@ -130,7 +130,10 @@ syntax in `IOCTL_DEVICE__CONFIGURE_STR` (`src/include/drivers/class/device/ioctl
 - pipes and FIFOs.
 
 ## Network
-- **inet** – TCP/IP stack (based on lwIP),
+- **inet** – TCP/IP stack (based on lwIP), or a small stack which uses hardware
+  sockets of a network device (`src/net/inethw`, drivers of class
+  `drivers/class/sockif.h`, e.g. W5500), selected by
+  `__ENABLE_TCPIP_HW_SOCKETS__`; API of programs is the same,
 - **cannet** – network over CAN bus,
 - **sipc** – simple serial protocol for point-to-point communication,
 - **uds** – Unix domain sockets: socket bound to path creates socket file
