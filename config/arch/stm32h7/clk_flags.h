@@ -247,7 +247,7 @@ this:SetEvent("clicked", function() this.CalculateFreq() end)
 /*--
 this:AddWidget("Spinbox", 1, 128, "PLL2 divider Q (pll2_q_ck)")
 this:SetEvent("clicked", function() this.CalculateFreq() end)
-this:SetValueFormatter("PLL1Q", this.ShowFrequency)
+this:SetValueFormatter("PLL2Q", this.ShowFrequency)
 --*/
 #define __CLK_PLL2_Q__ 1
 

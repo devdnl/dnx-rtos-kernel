@@ -127,7 +127,7 @@ IOCTL_DEVICE__CONFIGURE_STR. Keys not given keep current values.
 
 | Key           | Value  | Omitted     | Description |
 |---------------|--------|-------------|-------------|
-| `clk_divider` | `0..7` | not changed | peripheral clock divider: 0: /2, 1: /4, 2: /8 .. 7: /256 (SPI_CLK_DIV__*) |
+| `clk_divider` | number | not changed | peripheral clock divider: 2, 4, 8, 16, 32, 64, 128 or 256 |
 | `mode`        | `0..3` | not changed | SPI mode (clock polarity and phase) |
 | `msb_first`   | bool   | not changed | MSb first (0: LSb first) |
 | `cs_port`     | number | not changed | GPIO port index of chip select (255: CS not used) |
@@ -135,7 +135,7 @@ IOCTL_DEVICE__CONFIGURE_STR. Keys not given keep current values.
 | `cs_reverse`  | bool   | not changed | chip select active high |
 
 @code
-modprobe -i SPI 0 1 /dev/spi-ee -c mode=0,cs_port=0,cs_pin=4
+modprobe -i SPI 0 1 /dev/spi-ee -c mode=0,clk_divider=4,cs_port=0,cs_pin=4
 @endcode
 
 \subsection drv-spi-ddesc-write Data write

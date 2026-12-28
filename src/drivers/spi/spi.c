@@ -590,16 +590,23 @@ static int configure_str(struct SPI_slave *hdl, const char *str)
 
         if (str) {
                 SPI_config_t cfg = hdl->config;
-                cfg.clk_divider = sys_opt_get_int(str, "clk_divider", cfg.clk_divider);
                 cfg.mode = sys_opt_get_int(str, "mode", cfg.mode);
                 cfg.msb_first = sys_opt_get_bool(str, "msb_first", cfg.msb_first);
                 cfg.CS_port_idx = sys_opt_get_int(str, "cs_port", cfg.CS_port_idx);
                 cfg.CS_pin_idx = sys_opt_get_int(str, "cs_pin", cfg.CS_pin_idx);
                 cfg.CS_reverse = sys_opt_get_bool(str, "cs_reverse", cfg.CS_reverse);
 
-                if ((cfg.clk_divider > SPI_CLK_DIV__256) || (cfg.mode > SPI_MODE__3)) {
+                /* value is a real divider: 2, 4, 8 .. 256 */
+                int div = sys_opt_get_int(str, "clk_divider", 2 << cfg.clk_divider);
+                bool div_ok = (div >= 2) && (div <= 256) && ((div & (div - 1)) == 0);
+
+                if (!div_ok) {
+                        dev_dbg(hdl, "clk_divider=%d: allowed are 2, 4, 8, 16, 32, 64, 128, 256", div);
+                        err = EINVAL;
+                } else if (cfg.mode > SPI_MODE__3) {
                         err = EINVAL;
                 } else {
+                        cfg.clk_divider = __builtin_ctz(div) - 1;
                         hdl->config = cfg;
                         slave_deselect(hdl);
                         err = ESUCC;

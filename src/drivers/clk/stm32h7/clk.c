@@ -38,6 +38,14 @@
 #define TIMEOUT_MS     250
 #define LSE_TIMEOUT_MS 5000
 
+/* the lowest VCO frequencies of PLLs [kHz] */
+#if defined(RCC_CDCCIP1R_SPI45SEL) /* STM32H7A3/7B3/7B0 */
+#define VCO_WIDE_MIN_KHZ 128000
+#else
+#define VCO_WIDE_MIN_KHZ 192000
+#endif
+#define VCO_MEDIUM_MIN_KHZ 150000
+
 #if defined(PWR_SRDCR_VOS)
 #define PWR_REGULATOR_VOLTAGE_SCALE0 (PWR_SRDCR_VOS_1 | PWR_SRDCR_VOS_0)
 #define PWR_REGULATOR_VOLTAGE_SCALE1 (PWR_SRDCR_VOS_1)
@@ -106,7 +114,7 @@ typedef struct {
   Local function prototypes
 ==============================================================================*/
 static u32_t get_pll_input_freq(void);
-static void get_pll_input_parameters(u32_t *pll_input_freq, u32_t *pll_input_range, u32_t *pll_ouput_range);
+static void get_pll_ranges(u8_t pll, u32_t m, u32_t n, u32_t *input_range, u32_t *vco_range);
 static int configure_core_voltage_and_flash_latency(void);
 static int configure_power_supply(uint32_t supply_source);
 static int control_voltage_scaling(uint32_t voltage_scaling);
@@ -218,17 +226,18 @@ API_MOD_INIT(CLK, void **device_handle, u8_t major, u8_t minor, const char *conf
 
                 } else {
                         LL_RCC_HSE_Enable();
+                }
 
-                        clock_t tref = sys_get_uptime_ms();
-                        while (not sys_is_time_expired(tref, TIMEOUT_MS)) {
-                                if (LL_RCC_HSE_IsReady()) {
-                                        break;
-                                }
+                /* ranges of PLLs are calculated from frequency of ready oscillator */
+                clock_t tref = sys_get_uptime_ms();
+                while (not sys_is_time_expired(tref, TIMEOUT_MS)) {
+                        if (LL_RCC_HSE_IsReady()) {
+                                break;
                         }
+                }
 
-                        if (sys_is_time_expired(tref, TIMEOUT_MS)) {
-                                dev_dbg(hdl, "HSE timeout");
-                        }
+                if (not LL_RCC_HSE_IsReady()) {
+                        dev_dbg(hdl, "HSE timeout");
                 }
         }
 
@@ -244,15 +253,15 @@ API_MOD_INIT(CLK, void **device_handle, u8_t major, u8_t minor, const char *conf
         // Setup PLLs clock source
         //----------------------------------------------------------------------
         LL_RCC_PLL_SetSource(__CLK_PLL_SRC__);
-        u32_t pllinputfreq = 0;
         u32_t pll_input_range;
-        u32_t pll_ouput_range;
-        get_pll_input_parameters(&pllinputfreq, &pll_input_range, &pll_ouput_range);
+        u32_t pll_vco_range;
 
         //----------------------------------------------------------------------
         // PLL1
         //----------------------------------------------------------------------
         if (__CLK_PLL1_ON__) {
+                get_pll_ranges(1, __CLK_PLL1_M__, __CLK_PLL1_N__, &pll_input_range, &pll_vco_range);
+
                 (__CLK_PLL1_P_ENABLE__ == _YES_) ? LL_RCC_PLL1P_Enable() : LL_RCC_PLL1P_Disable();
                 (__CLK_PLL1_Q_ENABLE__ == _YES_) ? LL_RCC_PLL1Q_Enable() : LL_RCC_PLL1Q_Disable();
                 (__CLK_PLL1_R_ENABLE__ == _YES_) ? LL_RCC_PLL1R_Enable() : LL_RCC_PLL1R_Disable();
@@ -262,7 +271,7 @@ API_MOD_INIT(CLK, void **device_handle, u8_t major, u8_t minor, const char *conf
                 LL_RCC_PLL1_SetR(__CLK_PLL1_R__);
                 LL_RCC_PLL1_SetM(__CLK_PLL1_M__);
                 LL_RCC_PLL1_SetN(__CLK_PLL1_N__);
-                LL_RCC_PLL1_SetVCOOutputRange(pll_ouput_range);
+                LL_RCC_PLL1_SetVCOOutputRange(pll_vco_range);
                 LL_RCC_PLL1_SetVCOInputRange(pll_input_range);
                 LL_RCC_PLL1_Enable();
 
@@ -281,6 +290,8 @@ API_MOD_INIT(CLK, void **device_handle, u8_t major, u8_t minor, const char *conf
         // PLL2
         //----------------------------------------------------------------------
         if (__CLK_PLL2_ON__) {
+                get_pll_ranges(2, __CLK_PLL2_M__, __CLK_PLL2_N__, &pll_input_range, &pll_vco_range);
+
                 (__CLK_PLL2_P_ENABLE__ == _YES_) ? LL_RCC_PLL2P_Enable() : LL_RCC_PLL2P_Disable();
                 (__CLK_PLL2_Q_ENABLE__ == _YES_) ? LL_RCC_PLL2Q_Enable() : LL_RCC_PLL2Q_Disable();
                 (__CLK_PLL2_R_ENABLE__ == _YES_) ? LL_RCC_PLL2R_Enable() : LL_RCC_PLL2R_Disable();
@@ -290,7 +301,7 @@ API_MOD_INIT(CLK, void **device_handle, u8_t major, u8_t minor, const char *conf
                 LL_RCC_PLL2_SetR(__CLK_PLL2_R__);
                 LL_RCC_PLL2_SetM(__CLK_PLL2_M__);
                 LL_RCC_PLL2_SetN(__CLK_PLL2_N__);
-                LL_RCC_PLL2_SetVCOOutputRange(pll_ouput_range);
+                LL_RCC_PLL2_SetVCOOutputRange(pll_vco_range);
                 LL_RCC_PLL2_SetVCOInputRange(pll_input_range);
                 LL_RCC_PLL2_Enable();
 
@@ -309,6 +320,8 @@ API_MOD_INIT(CLK, void **device_handle, u8_t major, u8_t minor, const char *conf
         // PLL3
         //----------------------------------------------------------------------
         if (__CLK_PLL3_ON__) {
+                get_pll_ranges(3, __CLK_PLL3_M__, __CLK_PLL3_N__, &pll_input_range, &pll_vco_range);
+
                 (__CLK_PLL3_P_ENABLE__ == _YES_) ? LL_RCC_PLL3P_Enable() : LL_RCC_PLL3P_Disable();
                 (__CLK_PLL3_Q_ENABLE__ == _YES_) ? LL_RCC_PLL3Q_Enable() : LL_RCC_PLL3Q_Disable();
                 (__CLK_PLL3_R_ENABLE__ == _YES_) ? LL_RCC_PLL3R_Enable() : LL_RCC_PLL3R_Disable();
@@ -318,7 +331,7 @@ API_MOD_INIT(CLK, void **device_handle, u8_t major, u8_t minor, const char *conf
                 LL_RCC_PLL3_SetR(__CLK_PLL3_R__);
                 LL_RCC_PLL3_SetM(__CLK_PLL3_M__);
                 LL_RCC_PLL3_SetN(__CLK_PLL3_N__);
-                LL_RCC_PLL3_SetVCOOutputRange(pll_ouput_range);
+                LL_RCC_PLL3_SetVCOOutputRange(pll_vco_range);
                 LL_RCC_PLL3_SetVCOInputRange(pll_input_range);
                 LL_RCC_PLL3_Enable();
 
@@ -917,29 +930,39 @@ static u32_t get_pll_input_freq(void)
 
 //==============================================================================
 /**
- * @brief  Function return PLL input parameters.
+ * @brief  Function returns frequency ranges of PLL. Input range depends on the
+ *         frequency after divider M, so it is different for each PLL.
  *
- * @param  pllinputfreq         PLL input frequency
- * @param  pll_input_range      PLL input range
- * @param  pll_output_range     PLL output range
+ * @param  pll                  PLL number (1..3)
+ * @param  m                    input divider M
+ * @param  n                    multiplier N
+ * @param  input_range          input range
+ * @param  vco_range            VCO range
  */
 //==============================================================================
-static void get_pll_input_parameters(u32_t *pll_input_freq, u32_t *pll_input_range, u32_t *pll_ouput_range)
+static void get_pll_ranges(u8_t pll, u32_t m, u32_t n, u32_t *input_range, u32_t *vco_range)
 {
-        *pll_input_freq = get_pll_input_freq();
+        u32_t ref = m ? (get_pll_input_freq() / m) : 0;
+        u32_t vco = (ref / 1000) * n; // kHz
 
-        if (*pll_input_freq >= 8000000) {
-                *pll_input_range = LL_RCC_PLLINPUTRANGE_8_16;
-                *pll_ouput_range = LL_RCC_PLLVCORANGE_WIDE;
-        } else if (*pll_input_freq >= 4000000) {
-                *pll_input_range = LL_RCC_PLLINPUTRANGE_4_8;
-                *pll_ouput_range = LL_RCC_PLLVCORANGE_WIDE;
-        } else if (*pll_input_freq >= 2000000) {
-                *pll_input_range = LL_RCC_PLLINPUTRANGE_2_4;
-                *pll_ouput_range = LL_RCC_PLLVCORANGE_WIDE;
+        /* medium VCO can be used only with input 1..2 MHz */
+        *vco_range = LL_RCC_PLLVCORANGE_WIDE;
+
+        if (ref >= 8000000) {
+                *input_range = LL_RCC_PLLINPUTRANGE_8_16;
+        } else if (ref >= 4000000) {
+                *input_range = LL_RCC_PLLINPUTRANGE_4_8;
+        } else if (ref >= 2000000) {
+                *input_range = LL_RCC_PLLINPUTRANGE_2_4;
         } else {
-                *pll_input_range = LL_RCC_PLLINPUTRANGE_1_2;
-                *pll_ouput_range = LL_RCC_PLLVCORANGE_MEDIUM;
+                *input_range = LL_RCC_PLLINPUTRANGE_1_2;
+                *vco_range = LL_RCC_PLLVCORANGE_MEDIUM;
+        }
+
+        bool wide = (*vco_range == LL_RCC_PLLVCORANGE_WIDE);
+        if ((ref < 1000000) or (ref > 16000000) or (vco < (wide ? VCO_WIDE_MIN_KHZ : VCO_MEDIUM_MIN_KHZ))) {
+                dev_dbg(hdl, "PLL%u out of range: input %lu kHz, VCO %lu kHz", pll, cast(unsigned long, ref / 1000),
+                        cast(unsigned long, vco));
         }
 }
 
