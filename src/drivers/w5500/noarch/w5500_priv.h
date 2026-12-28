@@ -137,6 +137,8 @@ typedef struct {
         struct w5500_sockmode *sm; /* socket mode (NULL: Ethernet frames) */
         bool configured;
         bool run;
+        bool lost;     /* chip was reset and is not configured yet */
+        clock_t tlost; /* time of the last configuration */
         u32_t rx_timeout_ms;
         u32_t tx_timeout_ms;
         struct {
@@ -160,6 +162,7 @@ extern int _w5500_read8(W5500_t *hdl, u16_t addr, u8_t blk, u8_t *val);
 extern int _w5500_write16(W5500_t *hdl, u16_t addr, u8_t blk, u16_t val);
 extern int _w5500_read16(W5500_t *hdl, u16_t addr, u8_t blk, u16_t *val);
 extern int _w5500_socket_cmd(W5500_t *hdl, u8_t sock, u8_t cmd);
+extern int _w5500_set_memory(W5500_t *hdl);
 extern int _w5500_start(W5500_t *hdl);
 extern int _w5500_stop(W5500_t *hdl);
 
@@ -168,6 +171,8 @@ extern int _w5500_stop(W5500_t *hdl);
 extern int _w5500_sock_ioctl(W5500_t *hdl, int request, void *arg);
 extern int _w5500_sock_chip_started(W5500_t *hdl);
 extern void _w5500_sock_chip_stopped(W5500_t *hdl);
+extern void _w5500_sock_chip_lost(W5500_t *hdl);
+extern void _w5500_sock_chip_restored(W5500_t *hdl);
 extern u8_t _w5500_sock_memory(W5500_t *hdl, u8_t sock);
 #endif
 

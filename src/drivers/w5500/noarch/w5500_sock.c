@@ -106,6 +106,7 @@ struct w5500_sockmode {
         u8_t reserved;
         u32_t events;
         SOCKIF_address_t addr;
+        SOCKIF_address_t saved; /* address set when the chip was reset */
         sock_t sock[HANDLES];
         hw_t hw[W5500_CHIP_SOCKETS];
 };
@@ -660,7 +661,7 @@ static void abort_connections(W5500_t *hdl)
                 sock_t *s = &sm->sock[i];
 
                 if (s->used && ((s->state == SOCKIF_STATE__CONNECTED) || (s->state == SOCKIF_STATE__CONNECTING))) {
-                        connection_end(hdl, s, ECONNABORTED);
+                        connection_end(hdl, s, ECONNRESET); // not a correct end of data
                 } else if (s->used && (s->state == SOCKIF_STATE__LISTENING)) {
                         listen_stop(hdl, s);
                 }
@@ -1334,6 +1335,11 @@ static int set_address(W5500_t *hdl, const SOCKIF_address_t *addr)
                 return ENONET;
         }
 
+        if (hdl->lost) {
+                hdl->sm->saved = *addr;
+                return ESUCC;
+        }
+
         bool changed = (addr->address != hdl->sm->addr.address);
         if (changed) {
                 abort_connections(hdl);
@@ -1528,7 +1534,7 @@ static int wait_event(W5500_t *hdl, SOCKIF_event_t *ev)
                 bool irq = sm->irq;
                 bool active = false;
 
-                if (hdl->run) {
+                if (hdl->run && !hdl->lost) {
                         u8_t sir = 0;
                         err = _w5500_read8(hdl, REG_SIR, BLK_COMMON, &sir);
 
@@ -1590,7 +1596,8 @@ int _w5500_sock_chip_started(W5500_t *hdl)
                 sm->hw[i].owner = SOCKIF_SOCK_NONE;
         }
 
-        int err = _w5500_write8(hdl, REG_SIMR, BLK_COMMON, 0xFF);
+        /* INTn pin is active only when it is used, SIR register does not depend on the mask */
+        int err = _w5500_write8(hdl, REG_SIMR, BLK_COMMON, hdl->conf.irq_pin_used ? 0xFF : 0);
 
         /* datagram sockets are used after restart of interface */
         for (size_t i = 0; !err && (i < HANDLES); i++) {
@@ -1644,6 +1651,31 @@ void _w5500_sock_chip_stopped(W5500_t *hdl)
 
 //==============================================================================
 /**
+ * @brief  Function is called when the chip was reset unexpectedly. Address is
+ *         kept until the chip is configured again.
+ * @param  hdl          driver handle
+ */
+//==============================================================================
+void _w5500_sock_chip_lost(W5500_t *hdl)
+{
+        hdl->sm->saved = hdl->sm->addr;
+        _w5500_sock_chip_stopped(hdl);
+}
+
+//==============================================================================
+/**
+ * @brief  Function is called when the chip is configured after unexpected reset.
+ * @param  hdl          driver handle
+ */
+//==============================================================================
+void _w5500_sock_chip_restored(W5500_t *hdl)
+{
+        SOCKIF_address_t addr = hdl->sm->saved;
+        set_address(hdl, &addr);
+}
+
+//==============================================================================
+/**
  * @brief  Function starts the socket mode.
  * @param  hdl          driver handle (locked)
  * @return One of errno value (errno.h).
@@ -1655,16 +1687,29 @@ static int sockmode_start(W5500_t *hdl)
                 return EBUSY;
         }
 
-        int err = _w5500_stop(hdl); // Ethernet frames
-        if (!err) {
-                err = sys_zalloc(sizeof(*hdl->sm), cast(void **, &hdl->sm));
-        }
+        int err = sys_zalloc(sizeof(*hdl->sm), cast(void **, &hdl->sm));
         if (!err) {
                 for (size_t i = 0; i < HANDLES; i++) {
                         hdl->sm->sock[i].hw = NO_HW;
                 }
 
-                err = _w5500_start(hdl);
+                if (hdl->run && !hdl->lost) {
+                        /* change from Ethernet frames without reset: link is not broken */
+                        err = _w5500_socket_cmd(hdl, 0, Sn_CR_CLOSE);
+                        if (!err) {
+                                err = _w5500_set_memory(hdl);
+                        }
+                        if (!err) {
+                                err = _w5500_sock_chip_started(hdl);
+                        }
+                        if (err) {
+                                _w5500_stop(hdl);
+                        }
+                } else {
+                        _w5500_stop(hdl);
+                        err = _w5500_start(hdl);
+                }
+
                 if (err) {
                         sys_free(cast(void **, &hdl->sm));
                 }

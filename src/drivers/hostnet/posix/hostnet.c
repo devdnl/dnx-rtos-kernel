@@ -385,7 +385,7 @@ static void abort_connections(hostnet_t *hdl)
         for (size_t i = 0; i < SOCKIF_MAX_SOCKETS; i++) {
                 sock_t *s = &hdl->sock[i];
                 if (s->used && ((s->state == SOCKIF_STATE__CONNECTED) || (s->state == SOCKIF_STATE__CONNECTING))) {
-                        connection_end(hdl, s, ECONNABORTED);
+                        connection_end(hdl, s, ECONNRESET); // not a correct end of data
                 }
         }
 }

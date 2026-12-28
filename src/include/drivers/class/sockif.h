@@ -55,7 +55,7 @@
  *     SOCKIF_info_t).
  * \li Listening and datagram sockets stay open when the address is changed or
  *     the interface is stopped and started again (IOCTL_ETHIF__STOP,
- *     IOCTL_ETHIF__START), connections are aborted (ECONNABORTED).
+ *     IOCTL_ETHIF__START), connections are aborted (ECONNRESET).
  */
 /**@{*/
 
@@ -379,7 +379,7 @@ typedef struct {
         i8_t sock;               /*!< Socket ID.*/
         enum SOCKIF_state state; /*!< [out] State.*/
         int error;               /*!< [out] Reason of closed connection: ECONNREFUSED, ETIME (no
-                                      answer), ECONNRESET, ECONNABORTED (interface stopped, address
+                                      answer), ECONNRESET (also interface stopped, address
                                       changed), ENOTCONN (not connected, normal end), 0 if open.*/
         u32_t address;           /*!< [out] Remote IPv4 address of connection.*/
         u16_t port;              /*!< [out] Remote port of connection.*/

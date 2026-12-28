@@ -34,13 +34,14 @@ Brief   W5500 SPI Ethernet controller (configuration, MACRAW mode)
 /*==============================================================================
   Local macros
 ==============================================================================*/
-#define MUTEX_TIMEOUT  10000
-#define CMD_TIMEOUT_MS 20
-#define TX_TIMEOUT_MS  100
-#define TX_FAST_POLLS  20 /* full frame is sent in 0.12 ms (100 Mbps), shorter than sleep */
-#define RX_POLL_MS     2
-#define MAX_FRAME      1514U
-#define MIN_FRAME      14U
+#define MUTEX_TIMEOUT     10000
+#define CMD_TIMEOUT_MS    20
+#define TX_TIMEOUT_MS     100
+#define RECOVER_PERIOD_MS 2000
+#define TX_FAST_POLLS     20 /* full frame is sent in 0.12 ms (100 Mbps), shorter than sleep */
+#define RX_POLL_MS        2
+#define MAX_FRAME         1514U
+#define MIN_FRAME         14U
 
 /*==============================================================================
   Local function prototypes
@@ -452,6 +453,32 @@ static int socket_open(W5500_t *hdl)
 
 //==============================================================================
 /**
+ * @brief  Function divides memory of chip between sockets (closed).
+ * @param  hdl          driver handle
+ * @return One of errno value (errno.h).
+ */
+//==============================================================================
+int _w5500_set_memory(W5500_t *hdl)
+{
+        int err = ESUCC;
+
+        for (u8_t s = 0; !err && (s < W5500_CHIP_SOCKETS); s++) {
+                /* Ethernet frames: all memory for socket 0 */
+                u8_t size = (s == 0) ? W5500_MEMORY_KB : 0;
+#if W5500_SOCKET_MODE
+                if (hdl->sm) {
+                        size = _w5500_sock_memory(hdl, s);
+                }
+#endif
+                u8_t kb[2] = {size, size};
+                err = _w5500_xfer(hdl, Sn_RXBUF_SIZE, BLK_REG(s), kb, NULL, sizeof(kb));
+        }
+
+        return err;
+}
+
+//==============================================================================
+/**
  * @brief  Function initializes chip.
  * @param  hdl          driver handle
  * @return One of errno value (errno.h).
@@ -485,16 +512,8 @@ static int chip_init(W5500_t *hdl)
                 }
         }
 
-        for (u8_t s = 0; !err && (s < W5500_CHIP_SOCKETS); s++) {
-                /* Ethernet frames: all memory for socket 0 */
-                u8_t size = (s == 0) ? W5500_MEMORY_KB : 0;
-#if W5500_SOCKET_MODE
-                if (hdl->sm) {
-                        size = _w5500_sock_memory(hdl, s);
-                }
-#endif
-                u8_t kb[2] = {size, size};
-                err = _w5500_xfer(hdl, Sn_RXBUF_SIZE, BLK_REG(s), kb, NULL, sizeof(kb));
+        if (!err) {
+                err = _w5500_set_memory(hdl);
         }
 
         if (!err) {
@@ -548,6 +567,7 @@ int _w5500_start(W5500_t *hdl)
                                         hdl->spi = NULL;
                                 } else {
                                         hdl->run = true;
+                                        hdl->lost = false;
                                 }
                         }
                 }
@@ -590,6 +610,40 @@ int _w5500_stop(W5500_t *hdl)
 
 //==============================================================================
 /**
+ * @brief  Function configures chip again after its unexpected reset (e.g. drop
+ *         of supply voltage, disturbance of reset pin). Connections are lost.
+ * @param  hdl          driver handle
+ * @param  phy          PHYCFGR register
+ */
+//==============================================================================
+static void chip_recover(W5500_t *hdl, u8_t phy)
+{
+        if (!hdl->lost) {
+                dev_dbg(hdl, "chip was reset (PHYCFGR %02Xh), starting again", phy);
+                hdl->lost = true;
+#if W5500_SOCKET_MODE
+                if (hdl->sm) {
+                        _w5500_sock_chip_lost(hdl);
+                }
+#endif
+        } else if (!sys_is_time_expired(hdl->tlost, RECOVER_PERIOD_MS)) {
+                return;
+        }
+
+        hdl->tlost = sys_get_uptime_ms();
+
+        if (chip_init(hdl) == ESUCC) {
+                hdl->lost = false;
+#if W5500_SOCKET_MODE
+                if (hdl->sm) {
+                        _w5500_sock_chip_restored(hdl);
+                }
+#endif
+        }
+}
+
+//==============================================================================
+/**
  * @brief  Function reads interface status.
  * @param  hdl          driver handle
  * @param  status       status
@@ -606,7 +660,22 @@ static int eth_status(W5500_t *hdl, ETHIF_status_t *status)
                 status->speed = hdl->eth.speed;
                 status->duplex = hdl->eth.duplex;
 
-                if (hdl->run && (_w5500_read8(hdl, REG_PHYCFGR, BLK_COMMON, &phy) == ESUCC)) {
+                bool valid = hdl->run && (_w5500_read8(hdl, REG_PHYCFGR, BLK_COMMON, &phy) == ESUCC);
+
+                /* bit is set by the driver and cleared by reset of the chip */
+                if (valid && !(phy & PHYCFGR_OPMD)) {
+                        u8_t first = phy;
+                        valid = (_w5500_read8(hdl, REG_PHYCFGR, BLK_COMMON, &phy) == ESUCC);
+
+                        if (valid && (phy & PHYCFGR_OPMD)) {
+                                dev_dbg(hdl, "SPI read error (PHYCFGR %02Xh, then %02Xh)", first, phy);
+                        } else if (valid) {
+                                chip_recover(hdl, phy);
+                                valid = false;
+                        }
+                }
+
+                if (valid) {
                         status->link_status = (phy & PHYCFGR_LNK) ? ETHIF_LINK_STATUS__CONNECTED
                                                                   : ETHIF_LINK_STATUS__DISCONNECTED;
                         status->speed = (phy & PHYCFGR_SPD) ? ETHIF_SPEED__100Mbps : ETHIF_SPEED__10Mbps;
