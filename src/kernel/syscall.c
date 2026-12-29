@@ -609,7 +609,6 @@ int _syscall_init(void)
 int syscall_entry(syscall_t syscall, va_list args)
 {
         int err = ENOSYS;
-        u8_t cpuid = _cpuctl_get_cpu_id();
 
         if (syscall == SYSCALL_GETRUNTIMECTX) {
                 /*
@@ -618,9 +617,7 @@ int syscall_entry(syscall_t syscall, va_list args)
                  */
 
                 _dnxrtctx_t *ctx = va_arg(args, _dnxrtctx_t *);
-                ctx->global_ref = &_global[cpuid];
-                ctx->errno_ref = &_errno[cpuid];
-                ctx->app_ctx_ref = &_app_ctx[cpuid];
+                _process_get_runtime_context(&ctx->global_ref, &ctx->app_ctx_ref, &ctx->errno_ref);
                 err = 0;
 
         } else if (syscall == SYSCALL_GETUPTIMEMS) {
@@ -631,7 +628,7 @@ int syscall_entry(syscall_t syscall, va_list args)
                         err = 0;
                 } else {
                         err = EINVAL;
-                        _errno[cpuid] = err;
+                        _process_set_errno(err);
                 }
 
         } else if (syscall == SYSCALL_ATOMICTAS) {
@@ -671,7 +668,7 @@ int syscall_entry(syscall_t syscall, va_list args)
 
                 err = syscall_do(&syscallrq);
                 if (err) {
-                        _errno[cpuid] = err;
+                        _process_set_errno(err);
                 }
         }
 

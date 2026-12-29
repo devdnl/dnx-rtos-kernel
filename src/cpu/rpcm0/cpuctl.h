@@ -74,6 +74,9 @@ extern "C" {
 /* Number of cores */
 #define _CPUCTL_CORE_NUM 2
 
+/* Statistics of flash cache (XIP) are available */
+#define _CPUCTL_XIP_STAT 1
+
 /*==============================================================================
   Exported types, enums definitions
 ==============================================================================*/
@@ -116,6 +119,14 @@ typedef enum {
         RTC_IRQ_IRQn = 25
 } IRQn_Type;
 
+/* statistics of flash cache (XIP), sum of all cores and DMA */
+typedef struct {
+        u64_t access;    //!< number of flash accesses from system start
+        u64_t miss;      //!< number of cache misses from system start
+        u32_t access_1s; //!< number of flash accesses in the last second
+        u32_t miss_1s;   //!< number of cache misses in the last second
+} _cpuctl_xip_stat_t;
+
 /*==============================================================================
   Exported objects
 ==============================================================================*/
@@ -135,6 +146,8 @@ extern void _cpuctl_delay_us(u16_t);
 extern void _cpuctl_print_exception(void);
 extern int _cpuctl_low_power_mode(int mode);
 extern u8_t _cpuctl_get_cpu_id(void);
+extern void _cpuctl_update_xip_stat_from_ISR(void);
+extern void _cpuctl_get_xip_stat(_cpuctl_xip_stat_t *stat);
 
 #if (__OS_MONITOR_CPU_LOAD__ > 0)
 extern void _cpuctl_init_CPU_load_counter(void);

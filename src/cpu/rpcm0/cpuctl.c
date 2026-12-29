@@ -44,6 +44,7 @@
 #include "hardware/structs/watchdog.h"
 #include "hardware/structs/psm.h"
 #include "hardware/structs/resets.h"
+#include "hardware/structs/xip.h"
 // clang-format on
 
 /*==============================================================================
@@ -117,6 +118,8 @@ extern void *__heap_size;
 static _mm_region_t sram;
 
 static u32_t ticks_per_us;
+
+static _cpuctl_xip_stat_t xip_stat;
 
 static volatile reg_dump_t reg_dump __attribute__((section(".noinit")));
 
@@ -680,6 +683,41 @@ void get_registers_from_stack(uint32_t *stack_address, int cause)
         reg_dump.MFAR = NVIC_MFAR;
 
         _kernel_panic_report_from_exception(cause, stack_address[7] & 0x1FF);
+}
+
+//==============================================================================
+/**
+ * @brief  Function update statistics of flash cache (XIP). Function shall be
+ *         called every second, because hardware counters (32 bits, saturating)
+ *         are full after less than 1 minute.
+ */
+//==============================================================================
+void _cpuctl_update_xip_stat_from_ISR(void)
+{
+        u32_t hit = xip_ctrl_hw->ctr_hit;
+        u32_t acc = xip_ctrl_hw->ctr_acc;
+        xip_ctrl_hw->ctr_hit = 0; // any write clears counter
+        xip_ctrl_hw->ctr_acc = 0;
+
+        // counters are not read at the same time
+        xip_stat.access_1s = acc;
+        xip_stat.miss_1s = (acc > hit) ? (acc - hit) : 0;
+        xip_stat.access += xip_stat.access_1s;
+        xip_stat.miss += xip_stat.miss_1s;
+}
+
+//==============================================================================
+/**
+ * @brief  Function return statistics of flash cache (XIP).
+ *
+ * @param  stat         statistics
+ */
+//==============================================================================
+void _cpuctl_get_xip_stat(_cpuctl_xip_stat_t *stat)
+{
+        _critical_section_begin();
+        *stat = xip_stat;
+        _critical_section_end();
 }
 
 /*==============================================================================

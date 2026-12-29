@@ -148,6 +148,9 @@ void vApplicationTickHook(void)
         if (++sec_divider >= configTICK_RATE_HZ) {
                 sec_divider = 0;
                 _uptime_counter_sec++;
+#ifdef _CPUCTL_XIP_STAT
+                _cpuctl_update_xip_stat_from_ISR();
+#endif
 #if (__OS_MONITOR_CPU_LOAD__ > 0)
                 _calculate_CPU_load_from_IRQ();
 #endif

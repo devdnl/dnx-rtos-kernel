@@ -157,6 +157,7 @@ static int argtab_create(const char *str, u16_t *argc, char **argv[]);
 static void argtab_destroy(char **argv);
 static int find_program(const char *name, const _program_entry_t **prog);
 static int allocate_process_globals(_process_t *proc, size_t app_ctx_size, const _program_entry_t *usrprog);
+static _process_t *get_active_process(void);
 static int process_apply_attributes(_process_t *proc, const _process_attr_t *attr);
 static void process_get_stat(_process_t *proc, _process_stat_t *stat);
 static bool process_move_list(_process_t *proc, _process_t **list_from, _process_t **list_to);
@@ -205,14 +206,16 @@ static appset_table_t appset_base;
 /*==============================================================================
   Exported object definitions
 ==============================================================================*/
+#if _CPUCTL_CORE_NUM == 1
 /* error number */
-int _errno[_CPUCTL_CORE_NUM] = {ESUCC};
+int _errno = ESUCC;
 
 /* global variables */
-void *_global[_CPUCTL_CORE_NUM] = {NULL};
+void *_global = NULL;
 
 /* Application context */
-void *_app_ctx[_CPUCTL_CORE_NUM] = {NULL};
+void *_app_ctx = NULL;
+#endif
 
 /* CPU load calulcation */
 CPU_load_t CPU_load[_CPUCTL_CORE_NUM];
@@ -1589,7 +1592,7 @@ size_t _process_get_count(void)
 //==============================================================================
 _process_t *_process_get_active(void)
 {
-        return active_process[_cpuctl_get_cpu_id()];
+        return get_active_process();
 }
 
 //==============================================================================
@@ -1655,7 +1658,7 @@ int _process_get_priority(pid_t pid, int *prio)
         if (pid && prio) {
                 _kernel_scheduler_lock();
 
-                _process_t *active_proc = active_process[_cpuctl_get_cpu_id()];
+                _process_t *active_proc = get_active_process();
 
                 if (active_proc->pid == pid) {
                         *prio = _task_get_priority(active_proc->main_task.task);
@@ -1694,7 +1697,7 @@ int _process_get_container(pid_t pid, _process_t **process)
         if (pid && process) {
                 _kernel_scheduler_lock();
 
-                _process_t *active_proc = active_process[_cpuctl_get_cpu_id()];
+                _process_t *active_proc = get_active_process();
 
                 if (active_proc && (active_proc->pid == pid)) {
                         *process = active_proc;
@@ -1780,11 +1783,21 @@ tid_t _process_get_active_thread(_process_t *process, bool isr)
         }
 
         if (process == NULL) {
-                process = active_process[_cpuctl_get_cpu_id()];
+                process = get_active_process();
         }
 
         if (process) {
                 tid = process->curr_task;
+
+#if _CPUCTL_CORE_NUM > 1
+                /* threads of one process can work on many cores at the same time */
+                if (process == get_active_process()) {
+                        task_data_t *task_data = _task_get_storage_pointer(_THIS_TASK, STORAGE_IDX_TASK_DATA);
+                        if (task_data) {
+                                tid = task_data->id;
+                        }
+                }
+#endif
         }
 
         _assert(not process or (tid < process->max_threads));
@@ -1809,7 +1822,7 @@ pid_t _process_get_active_process_pid(void)
 
         _kernel_scheduler_lock();
 
-        _process_t *active_proc = active_process[_cpuctl_get_cpu_id()];
+        _process_t *active_proc = get_active_process();
 
         if (active_proc) {
                 pid = active_proc->pid;
@@ -2704,8 +2717,6 @@ int _get_average_CPU_load(_avg_CPU_load_t *avg)
 bool _process_is_consistent(bool isr)
 {
         bool sanity_ok = true;
-        u8_t cpuid = _cpuctl_get_cpu_id();
-
         if (not isr) {
                 _kernel_scheduler_lock();
         }
@@ -2727,7 +2738,7 @@ bool _process_is_consistent(bool isr)
                 goto end;
         }
 
-        sanity_ok = active_process[cpuid] ? _mm_is_object_in_heap(active_process[cpuid]) : true;
+        sanity_ok = get_active_process() ? _mm_is_object_in_heap(get_active_process()) : true;
         if (!sanity_ok) {
                 goto end;
         }
@@ -3871,8 +3882,6 @@ static int process_apply_attributes(_process_t *proc, const _process_attr_t *att
         int err = ESUCC;
 
         if (attr) {
-                u8_t cpuid = _cpuctl_get_cpu_id();
-
 #if __OS_ENABLE_PERMISSIONS__ == _YES_
                 /*
                  * Credentials and file mode creation mask of creator, other
@@ -3933,7 +3942,7 @@ static int process_apply_attributes(_process_t *proc, const _process_attr_t *att
                 for (size_t i = 0; i < ARRAY_SIZE(stdio); i++) {
                         if (stdio[i].fd >= 0) {
                                 res_header_t *res = NULL;
-                                _process_descriptor_get_resource(active_process[cpuid], stdio[i].fd, RES_TYPE_FILE,
+                                _process_descriptor_get_resource(get_active_process(), stdio[i].fd, RES_TYPE_FILE,
                                         &res);
 
                                 if (res and (res->type == RES_TYPE_FILE)) {
@@ -5022,6 +5031,75 @@ static int allocate_process_globals(_process_t *proc, size_t app_ctx_size, const
 
 //==============================================================================
 /**
+ * @brief  Function return process of the current thread.
+ *
+ * @note   Multicore CPU: thread can be moved to other core between read of the
+ *         core number and read of the table, so interrupts are masked.
+ *
+ * @return Process object or NULL (e.g. idle task).
+ */
+//==============================================================================
+static _process_t *get_active_process(void)
+{
+#if _CPUCTL_CORE_NUM > 1
+        UBaseType_t mask = portSET_INTERRUPT_MASK_FROM_ISR();
+        _process_t *proc = active_process[_cpuctl_get_cpu_id()];
+        portCLEAR_INTERRUPT_MASK_FROM_ISR(mask);
+        return proc;
+#else
+        return active_process[0];
+#endif
+}
+
+//==============================================================================
+/**
+ * @brief  Function set error number of the current thread.
+ *
+ * @param  err          error number
+ */
+//==============================================================================
+void _process_set_errno(int err)
+{
+#if _CPUCTL_CORE_NUM > 1
+        task_data_t *task_data = _task_get_storage_pointer(_THIS_TASK, STORAGE_IDX_TASK_DATA);
+        if (task_data) {
+                task_data->errnov = err;
+        }
+#else
+        _errno = err;
+#endif
+}
+
+//==============================================================================
+/**
+ * @brief  Function return references to variables of the current thread.
+ *
+ * @note   Multicore CPU: references do not depend on the core, because thread
+ *         can be moved to other core before they are used.
+ *
+ * @param  global       reference to global variables pointer
+ * @param  app_ctx      reference to application context pointer
+ * @param  errnov       reference to error number
+ */
+//==============================================================================
+void _process_get_runtime_context(void ***global, void ***app_ctx, int **errnov)
+{
+#if _CPUCTL_CORE_NUM > 1
+        _process_t *proc = _task_get_storage_pointer(_THIS_TASK, STORAGE_IDX_PROC);
+        task_data_t *task_data = _task_get_storage_pointer(_THIS_TASK, STORAGE_IDX_TASK_DATA);
+
+        *global = &proc->globals;
+        *app_ctx = &proc->app_ctx;
+        *errnov = &task_data->errnov;
+#else
+        *global = &_global;
+        *app_ctx = &_app_ctx;
+        *errnov = &_errno;
+#endif
+}
+
+//==============================================================================
+/**
  * @brief  Function copy task context to standard variables (stdin, stdout, stderr,
  *         global, errno). Function is called when this task is already switched.
  *         See FreeRTOSConfig.h file.
@@ -5044,14 +5122,16 @@ void _task_switched_in(void *task, void *proc, void *task_data)
 
         if (active_process[cpuid] && task_data && (active_process[cpuid]->header.type == RES_TYPE_PROCESS)) {
                 active_process[cpuid]->curr_task = cast(task_data_t *, task_data)->id;
-                _errno[cpuid] = cast(task_data_t *, task_data)->errnov;
-                _global[cpuid] = active_process[cpuid]->globals;
-                _app_ctx[cpuid] = active_process[cpuid]->app_ctx;
+#if _CPUCTL_CORE_NUM == 1
+                _errno = cast(task_data_t *, task_data)->errnov;
+                _global = active_process[cpuid]->globals;
+                _app_ctx = active_process[cpuid]->app_ctx;
 
         } else {
-                _global[cpuid] = NULL;
-                _app_ctx[cpuid] = NULL;
-                _errno[cpuid] = 0;
+                _global = NULL;
+                _app_ctx = NULL;
+                _errno = 0;
+#endif
         }
 }
 
@@ -5078,9 +5158,11 @@ void _task_switched_out(void *task, void *proc, void *task_data)
 #endif
 
         if (active_process[cpuid] && task_data && (active_process[cpuid]->header.type == RES_TYPE_PROCESS)) {
-                cast(task_data_t *, task_data)->errnov = _errno[cpuid];
-                active_process[cpuid]->globals = _global[cpuid];
-                active_process[cpuid]->app_ctx = _app_ctx[cpuid];
+#if _CPUCTL_CORE_NUM == 1
+                cast(task_data_t *, task_data)->errnov = _errno;
+                active_process[cpuid]->globals = _global;
+                active_process[cpuid]->app_ctx = _app_ctx;
+#endif
 
 #if (__OS_MONITOR_CPU_LOAD__ > 0)
                 u32_t dt = 0;

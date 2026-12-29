@@ -67,8 +67,7 @@ typedef struct {
         io_rw_32 *gpio_out_togl;
         const io_rw_32 *gpio_in;
         const GPIO_pin_in_port_conf_t *conf;
-        u32_t resets_mask;
-        u32_t resets_done_mask;
+        u32_t resets_mask; /* 0: port is not reset by the driver */
         u8_t pins_count;
 } GPIO_HW_t;
 
@@ -81,6 +80,7 @@ typedef struct {
 /*==============================================================================
   Local function prototypes
 ==============================================================================*/
+static void reset_port(u8_t port);
 static int pin_set(GPIO_hdl_t *hdl, u8_t port, u8_t pin);
 static int pin_clear(GPIO_hdl_t *hdl, u8_t port, u8_t pin);
 static int pin_toggle(GPIO_hdl_t *hdl, u8_t port, u8_t pin);
@@ -146,7 +146,6 @@ static const GPIO_HW_t GPIO_HW[] = {
                 .gpio_out_togl = &sio_hw->gpio_togl,
                 .gpio_in = &sio_hw->gpio_in,
                 .resets_mask = RESETS_RESET_IO_BANK0_BITS | RESETS_RESET_PADS_BANK0_BITS,
-                .resets_done_mask = RESETS_RESET_DONE_IO_BANK0_BITS | RESETS_RESET_DONE_PADS_BANK0_BITS,
                 .conf = BANK0_CONF,
                 .pins_count = ARRAY_SIZE(BANK0_CONF),
         },
@@ -159,12 +158,14 @@ static const GPIO_HW_t GPIO_HW[] = {
                 .gpio_out_clr = &sio_hw->gpio_hi_clr,
                 .gpio_out_togl = &sio_hw->gpio_hi_togl,
                 .gpio_in = &sio_hw->gpio_hi_in,
-                .resets_mask = RESETS_RESET_IO_QSPI_BITS | RESETS_RESET_PADS_QSPI_BITS,
-                .resets_done_mask = RESETS_RESET_DONE_IO_QSPI_BITS | RESETS_RESET_DONE_PADS_QSPI_BITS,
+                .resets_mask = 0, /* pins of flash memory used by running code (XIP) */
                 .conf = QSPI_CONF,
                 .pins_count = ARRAY_SIZE(QSPI_CONF),
         },
 };
+
+/* pad register of QSPI pin: IO registers order: SCLK, SS, SD0-SD3, pad registers: SCLK, SD0-SD3, SS */
+static const u8_t QSPI_PAD_IDX[] = {0, 5, 1, 2, 3, 4};
 
 /*==============================================================================
   Exported object definitions
@@ -190,7 +191,7 @@ API_MOD_INIT(GPIO, void **device_handle, u8_t major, u8_t minor, const char *con
 {
         UNUSED_ARG1(config);
 
-        if ((major > 2) or (minor != 0)) {
+        if ((major >= ARRAY_SIZE(GPIO_HW)) or (minor != 0)) {
                 return EINVAL;
         }
 
@@ -203,11 +204,7 @@ API_MOD_INIT(GPIO, void **device_handle, u8_t major, u8_t minor, const char *con
         hdl->major = major;
         hdl->minor = minor;
 
-        SET_BIT(resets_hw->reset, GPIO_HW[hdl->major].resets_mask);
-        CLEAR_BIT(resets_hw->reset, GPIO_HW[hdl->major].resets_mask);
-        while ((resets_hw->reset_done & GPIO_HW[hdl->major].resets_done_mask) == 0) {
-                sys_sleep_ms(1);
-        }
+        reset_port(hdl->major);
 
         for (size_t i = 0; i < GPIO_HW[hdl->major].pins_count; i++) {
                 pin_set_conf(hdl, &GPIO_HW[hdl->major].conf[i]);
@@ -229,11 +226,7 @@ API_MOD_RELEASE(GPIO, void *device_handle)
 {
         GPIO_hdl_t *hdl = device_handle;
 
-        SET_BIT(resets_hw->reset, GPIO_HW[hdl->major].resets_mask);
-        CLEAR_BIT(resets_hw->reset, GPIO_HW[hdl->major].resets_mask);
-        while ((resets_hw->reset_done & GPIO_HW[hdl->major].resets_done_mask) == 0) {
-                sys_sleep_ms(1);
-        }
+        reset_port(hdl->major);
 
         sys_free(&device_handle);
 
@@ -500,6 +493,26 @@ API_MOD_STAT(GPIO, void *device_handle, struct vfs_dev_stat *device_stat)
 
 //==============================================================================
 /**
+ * @brief  Reset registers of port (if port can be reset).
+ *
+ * @param  port         port major number
+ */
+//==============================================================================
+static void reset_port(u8_t port)
+{
+        u32_t mask = GPIO_HW[port].resets_mask;
+
+        if (mask) {
+                SET_BIT(resets_hw->reset, mask);
+                CLEAR_BIT(resets_hw->reset, mask);
+                while ((resets_hw->reset_done & mask) != mask) {
+                        sys_sleep_ms(1);
+                }
+        }
+}
+
+//==============================================================================
+/**
  * @brief  Set pin.
  *
  * @param  hdl          driver handle (can be NULL, load hdl automatically)
@@ -709,13 +722,16 @@ static int pin_set_conf(GPIO_hdl_t *hdl, const GPIO_pin_in_port_conf_t *conf)
                 gpio_ctrl = &io_bank0_hw->io[conf->pin.pin_idx].ctrl;
 
         } else {
-                pad_io = &pads_qspi_hw->io[conf->pin.pin_idx];
+                pad_io = &pads_qspi_hw->io[QSPI_PAD_IDX[conf->pin.pin_idx]];
                 gpio_ctrl = &io_qspi_hw->io[conf->pin.pin_idx].ctrl;
         }
 
+        /* registers are written once, without intermediate values: pins can be used by XIP */
+        u32_t pad = *pad_io;
+
         if (conf->mode == GPIO_pin_mode__output_OD) {
                 SET_BIT(hdl->OD, pin_mask);
-                SET_BIT(*pad_io, PADS_BANK0_GPIO0_IE_BITS);
+                SET_BIT(pad, PADS_BANK0_GPIO0_IE_BITS);
 
                 if (conf->state) {
                         *GPIO_HW[hdl->major].gpio_oe_clr = pin_mask;
@@ -727,7 +743,7 @@ static int pin_set_conf(GPIO_hdl_t *hdl, const GPIO_pin_in_port_conf_t *conf)
 
         } else if (conf->mode == GPIO_pin_mode__output_PP) {
                 CLEAR_BIT(hdl->OD, pin_mask);
-                SET_BIT(*pad_io, PADS_BANK0_GPIO0_IE_BITS);
+                SET_BIT(pad, PADS_BANK0_GPIO0_IE_BITS);
 
                 *GPIO_HW[hdl->major].gpio_oe_set = pin_mask;
 
@@ -740,45 +756,49 @@ static int pin_set_conf(GPIO_hdl_t *hdl, const GPIO_pin_in_port_conf_t *conf)
         } else if (conf->mode == GPIO_pin_mode__input) {
                 CLEAR_BIT(hdl->OD, pin_mask);
                 *GPIO_HW[hdl->major].gpio_oe_clr = pin_mask;
-                SET_BIT(*pad_io, PADS_BANK0_GPIO0_IE_BITS);
+                SET_BIT(pad, PADS_BANK0_GPIO0_IE_BITS);
 
         } else {
                 CLEAR_BIT(hdl->OD, pin_mask);
-                CLEAR_BIT(*pad_io, PADS_BANK0_GPIO0_IE_BITS);
+                CLEAR_BIT(pad, PADS_BANK0_GPIO0_IE_BITS);
                 *GPIO_HW[hdl->major].gpio_oe_clr = pin_mask;
         }
 
-        CLEAR_BIT(*pad_io, PADS_BANK0_GPIO0_DRIVE_BITS);
-        SET_BIT(*pad_io, (conf->drive_strength << PADS_BANK0_GPIO0_DRIVE_LSB) & PADS_BANK0_GPIO0_DRIVE_BITS);
+        CLEAR_BIT(pad, PADS_BANK0_GPIO0_DRIVE_BITS);
+        SET_BIT(pad, (conf->drive_strength << PADS_BANK0_GPIO0_DRIVE_LSB) & PADS_BANK0_GPIO0_DRIVE_BITS);
 
-        CLEAR_BIT(*pad_io, PADS_BANK0_GPIO0_SCHMITT_BITS);
-        SET_BIT(*pad_io, (conf->schmitt_input << PADS_BANK0_GPIO0_SCHMITT_LSB) & PADS_BANK0_GPIO0_SCHMITT_BITS);
+        CLEAR_BIT(pad, PADS_BANK0_GPIO0_SCHMITT_BITS);
+        SET_BIT(pad, (conf->schmitt_input << PADS_BANK0_GPIO0_SCHMITT_LSB) & PADS_BANK0_GPIO0_SCHMITT_BITS);
 
         if (conf->pull == GPIO_pin_pull_mode__bus_keeper) {
-                SET_BIT(*pad_io, PADS_BANK0_GPIO0_PUE_BITS);
-                SET_BIT(*pad_io, PADS_BANK0_GPIO0_PDE_BITS);
+                SET_BIT(pad, PADS_BANK0_GPIO0_PUE_BITS);
+                SET_BIT(pad, PADS_BANK0_GPIO0_PDE_BITS);
 
         } else if (conf->pull == GPIO_pin_pull_mode__pull_down) {
-                CLEAR_BIT(*pad_io, PADS_BANK0_GPIO0_PUE_BITS);
-                SET_BIT(*pad_io, PADS_BANK0_GPIO0_PDE_BITS);
+                CLEAR_BIT(pad, PADS_BANK0_GPIO0_PUE_BITS);
+                SET_BIT(pad, PADS_BANK0_GPIO0_PDE_BITS);
 
         } else if (conf->pull == GPIO_pin_pull_mode__pull_up) {
-                SET_BIT(*pad_io, PADS_BANK0_GPIO0_PUE_BITS);
-                CLEAR_BIT(*pad_io, PADS_BANK0_GPIO0_PDE_BITS);
+                SET_BIT(pad, PADS_BANK0_GPIO0_PUE_BITS);
+                CLEAR_BIT(pad, PADS_BANK0_GPIO0_PDE_BITS);
 
         } else {
-                CLEAR_BIT(*pad_io, PADS_BANK0_GPIO0_PUE_BITS);
-                CLEAR_BIT(*pad_io, PADS_BANK0_GPIO0_PDE_BITS);
+                CLEAR_BIT(pad, PADS_BANK0_GPIO0_PUE_BITS);
+                CLEAR_BIT(pad, PADS_BANK0_GPIO0_PDE_BITS);
         }
 
         if (conf->speed == GPIO_pin_speed__fast) {
-                SET_BIT(*pad_io, PADS_BANK0_GPIO10_SLEWFAST_BITS);
+                SET_BIT(pad, PADS_BANK0_GPIO10_SLEWFAST_BITS);
         } else {
-                CLEAR_BIT(*pad_io, PADS_BANK0_GPIO10_SLEWFAST_BITS);
+                CLEAR_BIT(pad, PADS_BANK0_GPIO10_SLEWFAST_BITS);
         }
 
-        CLEAR_BIT(*gpio_ctrl, IO_BANK0_GPIO0_CTRL_FUNCSEL_BITS);
-        SET_BIT(*gpio_ctrl, (conf->mux << IO_BANK0_GPIO0_CTRL_FUNCSEL_LSB) & IO_BANK0_GPIO0_CTRL_FUNCSEL_BITS);
+        u32_t ctrl = *gpio_ctrl;
+        CLEAR_BIT(ctrl, IO_BANK0_GPIO0_CTRL_FUNCSEL_BITS);
+        SET_BIT(ctrl, (conf->mux << IO_BANK0_GPIO0_CTRL_FUNCSEL_LSB) & IO_BANK0_GPIO0_CTRL_FUNCSEL_BITS);
+
+        *pad_io = pad;
+        *gpio_ctrl = ctrl;
 
         sys_critical_section_end();
 
@@ -824,7 +844,7 @@ static int pin_get_conf(GPIO_hdl_t *hdl, GPIO_pin_in_port_conf_t *conf)
                 gpio_ctrl = &io_bank0_hw->io[conf->pin.pin_idx].ctrl;
 
         } else {
-                pad_io = &pads_qspi_hw->io[conf->pin.pin_idx];
+                pad_io = &pads_qspi_hw->io[QSPI_PAD_IDX[conf->pin.pin_idx]];
                 gpio_ctrl = &io_qspi_hw->io[conf->pin.pin_idx].ctrl;
         }
 

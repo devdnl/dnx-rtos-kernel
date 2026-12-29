@@ -183,9 +183,11 @@ typedef struct {
 /*==============================================================================
   Exported object declarations
 ==============================================================================*/
-extern void *_global[_CPUCTL_CORE_NUM];
-extern int _errno[_CPUCTL_CORE_NUM];
-extern void *_app_ctx[_CPUCTL_CORE_NUM];
+#if _CPUCTL_CORE_NUM == 1
+extern void *_global;
+extern int _errno;
+extern void *_app_ctx;
+#endif
 extern CPU_load_t CPU_load[_CPUCTL_CORE_NUM];
 
 /*==============================================================================
@@ -239,6 +241,8 @@ extern int _process_thread_exit(int);
 extern int _process_thread_join(_process_t *, tid_t, int *, u32_t);
 extern bool _process_is_consistent(bool);
 extern void _process_get_syscall_context(_process_t **, tid_t *);
+extern void _process_set_errno(int err);
+extern void _process_get_runtime_context(void ***global, void ***app_ctx, int **errnov);
 extern void _process_enter_kernelspace(_process_t *, tid_t, u8_t);
 extern void _process_exit_kernelspace(_process_t *, tid_t);
 extern bool _process_is_kernelspace(_process_t *, tid_t, bool);

@@ -1058,6 +1058,29 @@ static size_t get_file_content(struct file_info *file, u8_t *buff, size_t size, 
                         "CPU cores : %u\n",
                         _CPUCTL_PLATFORM_NAME, _CPUCTL_VENDOR_NAME, _CPUCTL_CORE_NUM);
 
+#ifdef _CPUCTL_XIP_STAT
+                // constant length of lines: counters are changed between reads of file parts
+                _cpuctl_xip_stat_t xip;
+                _cpuctl_get_xip_stat(&xip);
+
+                u32_t hit = xip.access_1s
+                        ? cast(u32_t, (cast(u64_t, xip.access_1s - xip.miss_1s) * 10000) / xip.access_1s)
+                        : 0;
+
+                if (size) {
+                        buf_snprintf(buff, &size, &clen, &seek, "XIP access: %16llu\n", xip.access);
+                }
+                if (size) {
+                        buf_snprintf(buff, &size, &clen, &seek, "XIP miss  : %16llu\n", xip.miss);
+                }
+                if (size) {
+                        buf_snprintf(buff, &size, &clen, &seek, "XIP miss/s: %16lu\n", xip.miss_1s);
+                }
+                if (size) {
+                        buf_snprintf(buff, &size, &clen, &seek, "XIP hit 1s: %12lu.%02lu%%\n", hit / 100, hit % 100);
+                }
+#endif
+
                 kfile_t *pll;
                 if (sys_fopen(CLK_FILE_PATH, O_RDWR, 0, &pll) == ESUCC) {
 
