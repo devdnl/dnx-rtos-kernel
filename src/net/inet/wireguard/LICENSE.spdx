@@ -1,0 +1,6 @@
+# protocol implementation (sources are not modified); wg.c and wg_platform.c are based on its wireguardif.c
+PackageName: wireguard-lwip
+PackageVersion: cfba916
+PackageDownloadLocation: https://github.com/smartalock/wireguard-lwip
+PackageLicenseDeclared: BSD-3-Clause
+PackageCopyrightText: Copyright (c) 2021 Daniel Hope (www.floorsense.nz). All rights reserved.

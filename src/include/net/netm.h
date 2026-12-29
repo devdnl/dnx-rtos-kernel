@@ -335,6 +335,7 @@ typedef enum {
         NETM_INET_MODE__DHCP_START,  //!< Start DHCP client.
         NETM_INET_MODE__DHCP_INFORM, //!< Inform DHCP server.
         NETM_INET_MODE__DHCP_RENEW,  //!< Renew DHCP connection.
+        NETM_INET_MODE__WIREGUARD,   //!< Configure WireGuard (NETM_INET_wg_config_t).
 } NETM_INET_mode_t;
 
 /** INET configuration. */
@@ -344,6 +345,29 @@ typedef struct {
         NETM_INET_IPv4_t mask;    /*!< Network mask if static mode selected.*/
         NETM_INET_IPv4_t gateway; /*!< Gateway address if static mode selected.*/
 } NETM_INET_config_t;
+
+/** WireGuard peer (@ref NETM_INET_wg_config_t). */
+typedef struct {
+        u8_t public_key[32];      /*!< Public key of peer.*/
+        u8_t preshared_key[32];   /*!< Preshared key, zeros: not used.*/
+        NETM_INET_IPv4_t address; /*!< Address (network) of peer in the tunnel.*/
+        NETM_INET_IPv4_t mask;    /*!< Mask of address, one host: 255.255.255.255.*/
+} NETM_INET_wg_peer_t;
+
+/**
+ * WireGuard configuration: interface added with path "wireguard". Function
+ * ifup() can be called again for configured interface, sessions of peers that
+ * are not changed are kept.
+ */
+typedef struct {
+        NETM_INET_mode_t mode;            /*!< NETM_INET_MODE__WIREGUARD.*/
+        NETM_INET_IPv4_t address;         /*!< Address of this system in the tunnel.*/
+        NETM_INET_IPv4_t mask;            /*!< Mask of tunnel network.*/
+        u16_t listen_port;                /*!< UDP port.*/
+        u8_t private_key[32];             /*!< Private key of this system.*/
+        size_t peers_count;               /*!< Number of peers.*/
+        const NETM_INET_wg_peer_t *peers; /*!< Peers.*/
+} NETM_INET_wg_config_t;
 
 /** INET status. */
 typedef struct {
@@ -358,6 +382,32 @@ typedef struct {
         u64_t tx_packets;         /*!< Number of transmitted packets.*/
         u64_t rx_packets;         /*!< Number of received packets.*/
 } NETM_INET_status_t;
+
+/** Value of NETM_INET_wg_peer_status_t::handshake_age: peer was not connected. */
+#define NETM_INET_WG_NO_HANDSHAKE 0xFFFFFFFF
+
+/** WireGuard status of peer. */
+typedef struct {
+        u8_t public_key[32];           /*!< Public key of peer.*/
+        NETM_INET_IPv4_t address;      /*!< Address (network) of peer in the tunnel.*/
+        NETM_INET_IPv4_t mask;         /*!< Mask of address.*/
+        NETM_INET_sockaddr_t endpoint; /*!< Last known address of peer, 0: not known.*/
+        u32_t handshake_age;           /*!< Time from the last handshake [s].*/
+        u32_t rx_bytes;                /*!< Number of received bytes (encrypted).*/
+        u32_t tx_bytes;                /*!< Number of transmitted bytes (encrypted).*/
+} NETM_INET_wg_peer_status_t;
+
+/**
+ * WireGuard status. Read by ifstatus() with size: sizeof(NETM_INET_wg_status_t) +
+ * n * sizeof(NETM_INET_wg_peer_status_t).
+ */
+typedef struct {
+        NETM_INET_status_t inet;            /*!< Status of interface.*/
+        u8_t public_key[32];                /*!< Public key of this system.*/
+        u16_t listen_port;                  /*!< UDP port.*/
+        u16_t peers_count;                  /*!< Number of configured peers (can be bigger than n).*/
+        NETM_INET_wg_peer_status_t peers[]; /*!< Peers.*/
+} NETM_INET_wg_status_t;
 
 /*------------------------------------------------------------------------------
   SIPC NETWORK FAMILY

@@ -88,6 +88,19 @@ __ENABLE_TCPIP_HW_SOCKETS__=_NO_
 #*/
 
 #/*--
+# this:AddWidget("Combobox", "WireGuard: enable")
+# this:AddItem("Yes", "_YES_")
+# this:AddItem("No", "_NO_")
+# this:SetToolTip("WireGuard VPN: interface of the TCP/IP stack that receives connections of configured "..
+#                 "peers (e.g. phones). TCP/IP and the URANDOM driver must be enabled.")
+# this:AddExtraWidget("Submenu", "WireGuardConfigure", "WireGuard: configure", "network/wireguard_flags.h")
+#--*/
+#define __ENABLE_WIREGUARD__ _NO_
+#/*
+__ENABLE_WIREGUARD__=_NO_
+#*/
+
+#/*--
 # this:AddWidget("Combobox", "SIPC: enable")
 # this:AddItem("Yes", "_YES_")
 # this:AddItem("No", "_NO_")
@@ -124,6 +137,13 @@ __ENABLE_CANNET_STACK__=_NO_
 #else
 #include "tcpip_flags.h"
 #endif
+#endif
+
+#if __ENABLE_WIREGUARD__ == _YES_
+#if __ENABLE_TCPIP_HW_SOCKETS__ == _YES_
+#error "WireGuard needs lwIP: disable __ENABLE_WIREGUARD__ or __ENABLE_TCPIP_HW_SOCKETS__"
+#endif
+#include "wireguard_flags.h"
 #endif
 
 #if __ENABLE_SIPC_STACK__ == _YES_

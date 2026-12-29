@@ -83,6 +83,14 @@ edit the version in source files.
   (`IOCTL_ETHIF__SET_MULTICAST` of `class/ethif.h`: eth stm32fx/stm32h7,
   enc28j60; posix and w5500 pass them always) while any group except
   224.0.0.1 is joined.
+  WireGuard (`inet/wireguard`, `__ENABLE_WIREGUARD__`) is an interface of
+  `inet` without interface file (`if_path` "wireguard"): `wireguard.c` and
+  `src/lib/wgcrypto` are not modified sources of wireguard-lwip, `wg.c` is own.
+  One thread per interface owns the peers and does all cryptography; lwIP
+  callbacks (core locked) only put packets to its queue, so do not call
+  protocol functions from other threads (use `request()`). Only initiations of
+  peers are handled, packets not addressed to the interface are dropped in
+  both directions (no forwarding).
 - `src/usb/` — common part of USB drivers (USBD and USBH): `tinyusb/` (sources of
   the TinyUSB master branch, only used files, local changes: `tinyusb_dnx.patch`, updated by
   `tinyusb_update.sh`, revision in `tinyusb/LICENSE.spdx`), `tusb_config.h`,

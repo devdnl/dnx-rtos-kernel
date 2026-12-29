@@ -1391,6 +1391,7 @@
 		["__ENABLE_TCPIP_HW_SOCKETS__"]="_NO_";
 		["__ENABLE_TCPIP_STACK__"]="_YES_";
 		["__ENABLE_UDS_STACK__"]="_YES_";
+		["__ENABLE_WIREGUARD__"]="_YES_";
 	};
 	["config/network/sipc_flags.h"]={
 		["__NETWORK_SIPC_DEBUG_ON__"]="_NO_";
@@ -1479,7 +1480,7 @@
 		["__NETWORK_LWIP_NETIF_HOSTNAME__"]="1";
 		["__NETWORK_LWIP_NETIF_HWADDRHINT__"]="0";
 		["__NETWORK_LWIP_NETIF_LOOPBACK__"]="0";
-		["__NETWORK_LWIP_SINGLE_NETIF__"]="1";
+		["__NETWORK_LWIP_SINGLE_NETIF__"]="0";
 		["__NETWORK_LWIP_STATS__"]="0";
 		["__NETWORK_LWIP_TCPIP_TIMEOUT__"]="0";
 		["__NETWORK_LWIP_TCP_KEEPALIVE__"]="0";
@@ -1563,6 +1564,11 @@
 		["__NETWORK_UDS_DATAGRAM_BUFFERS_SIZE__"]="16";
 		["__NETWORK_UDS_DATAGRAM_MAX_SIZE__"]="1500";
 		["__NETWORK_UDS_DEBUG_ON__"]="_NO_";
+	};
+	["config/network/wireguard_flags.h"]={
+		["__WIREGUARD_MAX_PEERS__"]="4";
+		["__WIREGUARD_QUEUE_LENGTH__"]="8";
+		["__WIREGUARD_THREAD_STACKSIZE__"]="_STACK_SIZE_2K";
 	};
 	["config/os/os_flags.h"]={
 		["__HEAP_BLOCK_SIZE__"]="4";

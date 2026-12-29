@@ -41,6 +41,9 @@ Brief    Network management.
 #include "lwip/dns.h"
 #include "lwip/tcp.h"
 #include "netif/etharp.h"
+#if __ENABLE_WIREGUARD__ == _YES_
+#include "wg.h"
+#endif
 
 /*==============================================================================
   Local macros
@@ -102,6 +105,11 @@ static int sock_abort_check(INET_socket_t *inet_sock, bool rx);
 static int sliced_receive(INET_socket_t *inet_sock, struct netbuf **netbuf, struct netconn **new_conn);
 static void netconn_event(struct netconn *conn, enum netconn_evt evt, u16_t len);
 static int socket_init(INET_socket_t *inet_sock);
+#if __ENABLE_WIREGUARD__ == _YES_
+static int wireguard_ifinit(void **ctx);
+static int wireguard_ifup(inet_t *inet, const NETM_INET_wg_config_t *cfg, size_t cfg_size);
+static int wireguard_ifstatus(inet_t *inet, NETM_INET_wg_status_t *status, size_t status_size);
+#endif
 
 /*==============================================================================
   External function prototypes
@@ -606,6 +614,126 @@ static err_t igmp_mac_filter(struct netif *netif, const ip4_addr_t *group, enum 
 }
 #endif
 
+#if __ENABLE_WIREGUARD__ == _YES_
+//==============================================================================
+/**
+ * @brief  Function creates WireGuard interface (not configured).
+ *
+ * The interface is never the default one, packets are sent by it only to
+ * addresses of its network.
+ *
+ * @param  ctx          context
+ *
+ * @return One of @ref errno value.
+ */
+//==============================================================================
+static int wireguard_ifinit(void **ctx)
+{
+        int err = zalloc(offsetof(inet_t, frame), ctx);
+        if (err) {
+                return err;
+        }
+
+        inet_t *inet = *ctx;
+        inet->wireguard = true;
+
+        err = sys_mutex_create(KMTX_TYPE_RECURSIVE, &inet->access);
+        if (!err) {
+                core_lock();
+                if (netif_add(&inet->netif, const_cast(&ip_addr_any), const_cast(&ip_addr_any),
+                            const_cast(&ip_addr_any), inet, _wg_netif_init, tcpip_input)) {
+                        inet->netif_added = true;
+                } else {
+                        err = EIO;
+                }
+                core_unlock();
+        }
+
+        if (err) {
+                INET_ifdeinit(inet);
+                *ctx = NULL;
+        }
+
+        return err;
+}
+
+//==============================================================================
+/**
+ * @brief  Function configures WireGuard interface (configured interface too).
+ *
+ * @param  inet         inet instance
+ * @param  cfg          configuration
+ * @param  cfg_size     configuration size
+ *
+ * @return One of @ref errno value.
+ */
+//==============================================================================
+static int wireguard_ifup(inet_t *inet, const NETM_INET_wg_config_t *cfg, size_t cfg_size)
+{
+        if (not cfg or (cfg_size != sizeof(*cfg)) or (cfg->mode != NETM_INET_MODE__WIREGUARD)) {
+                return EINVAL;
+        }
+
+        int err = sys_mutex_lock(inet->access, ACCESS_TIMEOUT);
+        if (err) {
+                return err;
+        }
+
+        err = _wg_configure(inet, cfg);
+        if (!err) {
+                ip_addr_t addr, mask;
+                create_lwIP_addr(&addr, &cfg->address);
+                create_lwIP_addr(&mask, &cfg->mask);
+
+                if (not inet->configured) {
+                        clear_rx_tx_counters(inet);
+                }
+
+                core_lock();
+                netif_set_addr(&inet->netif, &addr, &mask, const_cast(&ip_addr_any));
+                netif_set_link_up(&inet->netif);
+                netif_set_up(&inet->netif);
+                core_unlock();
+
+                inet->configured = true;
+        }
+
+        sys_mutex_unlock(inet->access);
+
+        return err;
+}
+
+//==============================================================================
+/**
+ * @brief  Function reads status of WireGuard (peers).
+ *
+ * @param  inet         inet instance
+ * @param  status       status
+ * @param  status_size  status size
+ *
+ * @return One of @ref errno value.
+ */
+//==============================================================================
+static int wireguard_ifstatus(inet_t *inet, NETM_INET_wg_status_t *status, size_t status_size)
+{
+        size_t peers = (status_size - sizeof(*status)) / sizeof(status->peers[0]);
+
+        memset(status->public_key, 0, sizeof(status->public_key));
+        status->listen_port = 0;
+        status->peers_count = 0;
+
+        int err = sys_mutex_lock(inet->access, ACCESS_TIMEOUT);
+        if (!err) {
+                if (inet->configured) {
+                        err = _wg_get_status(inet, status, peers);
+                }
+                sys_mutex_unlock(inet->access);
+        }
+
+        return err;
+}
+#endif
+
 //==============================================================================
 /**
  * @brief  Function initialize network.
@@ -621,6 +749,12 @@ int INET_ifinit(void **ctx, const char *if_path)
                 tcpip_init(NULL, NULL);
                 tcp_initialized = true;
         }
+
+#if __ENABLE_WIREGUARD__ == _YES_
+        if (if_path and isstreq(if_path, WG_INTERFACE_PATH)) {
+                return wireguard_ifinit(ctx);
+        }
+#endif
 
         int err = zalloc(sizeof(inet_t), ctx);
         if (err) {
@@ -709,6 +843,10 @@ int INET_ifdeinit(void *ctx)
                 }
         }
 
+#if __ENABLE_WIREGUARD__ == _YES_
+        _wg_stop(inet);
+#endif
+
         if (inet->netif_added) {
                 core_lock();
                 {
@@ -753,6 +891,12 @@ int INET_ifdeinit(void *ctx)
 int INET_ifup(void *ctx, const NETM_INET_config_t *cfg, size_t cfg_size)
 {
         inet_t *inet = ctx;
+
+#if __ENABLE_WIREGUARD__ == _YES_
+        if (inet and inet->wireguard) {
+                return wireguard_ifup(inet, cast(const NETM_INET_wg_config_t *, cfg), cfg_size);
+        }
+#endif
 
         if (not inet or not cfg or (cfg_size != sizeof(*cfg))) {
                 return EINVAL;
@@ -826,6 +970,12 @@ int INET_ifdown(void *ctx)
                 }
                 core_unlock();
 
+#if __ENABLE_WIREGUARD__ == _YES_
+                if (inet->wireguard) {
+                        _wg_stop(inet);
+                }
+#endif
+
                 inet->configured = false;
                 status = ESUCC;
 
@@ -898,6 +1048,12 @@ int INET_ifstatus(void *ctx, NETM_INET_status_t *status, size_t status_size)
         }
 
         err = ESUCC;
+
+#if __ENABLE_WIREGUARD__ == _YES_
+        if (inet->wireguard and (status_size >= sizeof(NETM_INET_wg_status_t))) {
+                err = wireguard_ifstatus(inet, cast(NETM_INET_wg_status_t *, status), status_size);
+        }
+#endif
 
         return err;
 }

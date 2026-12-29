@@ -596,6 +596,10 @@ MODULE_SRC_EXCLUDE = src/drivers/drvctrl.c src/drivers/drvapi.c src/drivers/drvs
                      src/fs/appsetfs/%
 module_cflags      = $(if $(filter-out $(MODULE_SRC_EXCLUDE),$(filter src/drivers/% src/fs/%,$(1))),-D__DNX_MODULE__)
 
+# third party sources that are not modified: compiled without warnings
+NO_WARNINGS_SRC    = src/lib/wgcrypto/% src/net/inet/wireguard/wireguard.c
+warning_cflags     = $(if $(filter $(NO_WARNINGS_SRC),$(1)),-w)
+
 ####################################################################################################
 # progress of compilation (as in CMake): "[ NN%]" is the position of the object in the list of all
 # objects. The table of positions is created at the first use (only by make that compiles objects).
@@ -611,7 +615,7 @@ progress      = $(progress_init)$$(( $(or $(PROGRESS_$(1)),0) * 100 / $(PROGRESS
 $(OBJ_PATH)/%.$(OBJ_EXT) : %.$(C_EXT) $(THIS_MAKEFILE)
 	@$(PRINTF) '[%3d%%] Compiling: %s\n' $(call progress,$@) "$<"
 	@$(MKDIR) $(dir $@)
-	@$(CC) $(CFLAGS) $(call module_cflags,$<) $(SEARCHPATH) $< -o $@
+	@$(CC) $(CFLAGS) $(call module_cflags,$<) $(call warning_cflags,$<) $(SEARCHPATH) $< -o $@
 
 ####################################################################################################
 # rule used to compile object files that use host headers (POSIX simulator)

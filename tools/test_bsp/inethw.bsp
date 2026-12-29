@@ -1,5 +1,6 @@
 {
 	["config/network/network_flags.h"]={
 		["__ENABLE_TCPIP_HW_SOCKETS__"]="_YES_";
+		["__ENABLE_WIREGUARD__"]="_NO_";
 	};
 }

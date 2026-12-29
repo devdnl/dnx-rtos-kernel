@@ -52,6 +52,8 @@ extern "C" {
 /*==============================================================================
   Exported object types
 ==============================================================================*/
+struct wg;
+
 typedef struct {
         kmtx_t *access;
         ksem_t *thread_exit;
@@ -68,7 +70,9 @@ typedef struct {
         bool thread_run;
         bool netif_added;
         u16_t mcast_groups; //!< joined multicast groups (multicast frames passed by interface)
-        u8_t frame[1524];
+        bool wireguard;     //!< WireGuard interface (no interface file and thread)
+        struct wg *wg;      //!< WireGuard object (exists when interface is configured)
+        u8_t frame[1524];   //!< must be the last: not allocated for WireGuard
 } inet_t;
 
 /*==============================================================================

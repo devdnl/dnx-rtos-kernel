@@ -63,6 +63,20 @@ ifeq ($(_ENABLE_NETWORK_), _YES_)
       HDRLOC_CORE += net/inet/lwip/
       HDRLOC_CORE += net/inet/arch
       HDRLOC_CORE += net/inet
+
+      ifeq ($(__ENABLE_WIREGUARD__), _YES_)
+         CSRC_CORE   += lib/wgcrypto/crypto.c
+         CSRC_CORE   += lib/wgcrypto/crypto/refc/blake2s.c
+         CSRC_CORE   += lib/wgcrypto/crypto/refc/chacha20.c
+         CSRC_CORE   += lib/wgcrypto/crypto/refc/chacha20poly1305.c
+         CSRC_CORE   += lib/wgcrypto/crypto/refc/poly1305-donna.c
+         CSRC_CORE   += lib/wgcrypto/crypto/refc/x25519.c
+         CSRC_CORE   += net/inet/wireguard/wireguard.c
+         CSRC_CORE   += net/inet/wireguard/wg.c
+         CSRC_CORE   += net/inet/wireguard/wg_platform.c
+         HDRLOC_CORE += lib/wgcrypto
+         HDRLOC_CORE += net/inet/wireguard
+      endif
    endif
    endif
 

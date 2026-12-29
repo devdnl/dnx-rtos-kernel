@@ -1,0 +1,7 @@
+# ChaCha20-Poly1305, BLAKE2s and X25519 of wireguard-lwip (sources are not modified)
+PackageName: wireguard-lwip (cryptography)
+PackageVersion: cfba916
+PackageDownloadLocation: https://github.com/smartalock/wireguard-lwip
+PackageLicenseDeclared: BSD-3-Clause AND MIT
+PackageCopyrightText: Copyright (c) 2021 Daniel Hope (www.floorsense.nz). All rights reserved.
+PackageComment: X25519: Copyright (c) 2015-2016 Cryptography Research, Inc. (MIT); Poly1305: poly1305-donna (public domain or MIT)
