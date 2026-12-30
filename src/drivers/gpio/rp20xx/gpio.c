@@ -29,7 +29,7 @@
   Include files
 ==============================================================================*/
 #include "drivers/driver.h"
-#include "rpcm0/gpio_cfg.h"
+#include "rp20xx/gpio_cfg.h"
 #include "hardware/regs/io_bank0.h"
 #include "hardware/regs/resets.h"
 #include "hardware/regs/addressmap.h"

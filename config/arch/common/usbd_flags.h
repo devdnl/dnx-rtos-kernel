@@ -46,7 +46,7 @@ this:SetTitle("Home > Microcontroller > USBD", "The USBD module configuration.")
 ++*/
 
 /*--
-if uC.ARCH ~= "stm32f1" and uC.ARCH ~= "rpcm0" then
+if uC.ARCH ~= "stm32f1" and uC.ARCH ~= "rp20xx" then
     this:AddWidget("Combobox", "High speed")
     this:AddItem("Yes", "_YES_")
     this:AddItem("No", "_NO_")

@@ -44,7 +44,7 @@ Read never blocks. Output is suitable for keys, salts, nonces and passwords.
 
 \section drv-urandom-sup-arch Supported architectures
 \li stm32f1, stm32f3, stm32f4, stm32f7, stm32h7 (hardware source if RNG exists)
-\li rpcm0
+\li rp20xx
 \li posix
 
 \section drv-urandom-ddesc Details

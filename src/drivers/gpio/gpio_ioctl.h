@@ -35,7 +35,7 @@ Driver handles GPIO peripheral.
 \li stm32f4
 \li stm32f7
 \li stm32h7
-\li rpcm0
+\li rp20xx
 
 \section drv-gpio-ddesc Details
 \subsection drv-gpio-ddesc-num Meaning of major and minor numbers
@@ -638,7 +638,7 @@ typedef enum {
         GPIO_pin_mux__AF14_TIM24 = 15,
         GPIO_pin_mux__AF14_UART5 = 15,
         GPIO_pin_mux__AF15_EVENTOUT = 16,
-#elif defined(ARCH_rpcm0)
+#elif defined(ARCH_rp20xx)
         GPIO_pin_mux__XIP_SCK = 0,
         GPIO_pin_mux__XIP_CS = 0,
         GPIO_pin_mux__XIP_SD0 = 0,

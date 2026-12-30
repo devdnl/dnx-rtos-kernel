@@ -18,8 +18,8 @@ ifeq ($(__ENABLE_UART__), _YES_)
    else ifeq ($(TARGET), stm32h7)
       CSRC_ARCH   += drivers/uart/stm32fx/uart_lld.c
       CXXSRC_ARCH +=
-   else ifeq ($(TARGET), rpcm0)
-      CSRC_ARCH   += drivers/uart/rpcm0/uart_lld.c
+   else ifeq ($(TARGET), rp20xx)
+      CSRC_ARCH   += drivers/uart/rp20xx/uart_lld.c
       CXXSRC_ARCH +=
    else ifeq ($(TARGET), posix)
       CSRC_ARCH   += drivers/uart/posix/uart_lld.c

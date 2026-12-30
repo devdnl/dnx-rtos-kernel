@@ -42,7 +42,7 @@ can use all of them at the same time.
 \section drv-usbh-sup-arch Supported architectures
 \li stm32f1 (only STM32F105, STM32F107: OTG FS)
 \li stm32f4, stm32f7, stm32h7 (OTG FS, OTG HS)
-\li rpcm0 (RP2040, port `fs`)
+\li rp20xx (RP2040, port `fs`)
 \li posix (simulator, USB/IP protocol, option --usbip-attach)
 
 \section drv-usbh-ddesc Details

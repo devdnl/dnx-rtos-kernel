@@ -99,7 +99,7 @@ if this.state.gpio_menu == nil then
 
     for i = 1, #port do
         local gpio = port[i]
-        this:AddExtraWidget("Submenu", "HL_GPIO"..gpio, gpio, "arch/rpcm0/gpio_flags.h")
+        this:AddExtraWidget("Submenu", "HL_GPIO"..gpio, gpio, "arch/rp20xx/gpio_flags.h")
         this:SetEvent("clicked", "HL_GPIO"..gpio, function() OpenPortMenu(gpio, nil) end)
         this:SetEvent("BackClicked", function() ResetMenu() end)
     end
@@ -114,10 +114,10 @@ elseif this.state.gpio_menu[1] and (this.state.gpio_menu[2] == nil) then
 
     -- pin names given by user (values saved in file, flags of pins are
     -- defined after this script)
-    local names = this:GetFlagsList("arch/rpcm0/gpio_flags.h", "__GPIO_"..gpio.."_PIN_%d+_NAME__")
+    local names = this:GetFlagsList("arch/rp20xx/gpio_flags.h", "__GPIO_"..gpio.."_PIN_%d+_NAME__")
 
     for pin = 0, fntab[gpio].pinCount - 1 do
-        this:AddExtraWidget("Submenu", "HL_PIN"..pin, pin.." "..gpio.."."..pin, "arch/rpcm0/gpio_flags.h", names["__GPIO_"..gpio.."_PIN_"..pin.."_NAME__"])
+        this:AddExtraWidget("Submenu", "HL_PIN"..pin, pin.." "..gpio.."."..pin, "arch/rp20xx/gpio_flags.h", names["__GPIO_"..gpio.."_PIN_"..pin.."_NAME__"])
         this:SetEvent("clicked", "HL_PIN"..pin, function() OpenPortMenu(gpio, pin) end)
     end
 

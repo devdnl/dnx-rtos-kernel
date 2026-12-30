@@ -612,7 +612,7 @@
 #     uC.PERIPH["STM32H7B3ZIxxQ"]={"GPIO", "CLK", "AFM", "RTC", "DMA", "UART", "QSPI", "I2C", "SDMMC", "NVM", "EMI", "LTDC", "IRQ", "ADC", "USBD", "USBH"}
 # end
 #
-# if uC.ARCH == "rpcm0" then
+# if uC.ARCH == "rp20xx" then
 #     uC.AddPriorityItems = function(this, no_default)
 #         this:AddItem("Priority 0 (the highest)", "0")
 #         this:AddItem("Priority 1", "1")
@@ -701,11 +701,11 @@ include $(CONFIG_DIR)/arch/$(__CPU_ARCH__)/cpu_flags.h
 #include "stm32h7/spi_flags.h"
 #include "stm32h7/ltdc_flags.h"
 #include "stm32h7/sdmmc_flags.h"
-#elif (__CPU_ARCH__ == rpcm0)
-#include "rpcm0/cpu_flags.h"
-#include "rpcm0/clk_flags.h"
-#include "rpcm0/gpio_flags.h"
-#include "rpcm0/uart_flags.h"
+#elif (__CPU_ARCH__ == rp20xx)
+#include "rp20xx/cpu_flags.h"
+#include "rp20xx/clk_flags.h"
+#include "rp20xx/gpio_flags.h"
+#include "rp20xx/uart_flags.h"
 #elif (__CPU_ARCH__ == posix)
 #include "posix/cpu_flags.h"
 #include "posix/gpio_flags.h"

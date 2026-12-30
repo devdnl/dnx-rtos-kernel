@@ -42,12 +42,12 @@ Pins of channels are configured as analog inputs by the GPIO driver.
 \li stm32f4, stm32f7 (ADC1..3, 12/10/8/6 bits, channels 0..18),
 \li stm32h7 (ADC1..3, 16/14/12/10/8 bits, channels 0..19, hardware
     oversampling; STM32H72x/H73x: ADC1..2),
-\li rpcm0 (ADC0, 12 bits, channels 0..3: GPIO26..29),
+\li rp20xx (ADC0, 12 bits, channels 0..3: GPIO26..29),
 \li posix (ADC0..3, 12 bits, channels 0..15, voltages of channels set by the
     board model).
 
 Internal channels (@ref ADC_CHANNEL__TEMP, @ref ADC_CHANNEL__VREFINT) are
-available on: stm32f1/f3/f4/f7 ADC1, stm32h7 ADC3, rpcm0 (temperature
+available on: stm32f1/f3/f4/f7 ADC1, stm32h7 ADC3, rp20xx (temperature
 only), posix.
 
 \section drv-adc-ddesc Details

@@ -1,5 +1,5 @@
 SEARCH_DIR(.);
-SEARCH_DIR(src/cpu/rpcm0/ld);
+SEARCH_DIR(src/cpu/rp20xx/ld);
 
 MEMORY
 {

@@ -17,7 +17,7 @@ ifeq ($(__ENABLE_CLK__), _YES_)
    else ifeq ($(TARGET), stm32h7)
       CSRC_ARCH   += drivers/clk/$(TARGET)/clk.c
       CXXSRC_ARCH +=
-   else ifeq ($(TARGET), rpcm0)
+   else ifeq ($(TARGET), rp20xx)
       CSRC_ARCH   += drivers/clk/$(TARGET)/clk.c
       CXXSRC_ARCH +=
    else

@@ -30,7 +30,7 @@
 ==============================================================================*/
 #include "drivers/driver.h"
 #include "clk_ioctl.h"
-#include "rpcm0/misc/misc.h"
+#include "rp20xx/misc/misc.h"
 #include "lib/CMSIS/core_cm0plus.h"
 #include "hardware/regs/addressmap.h"
 #include "hardware/regs/clocks.h"

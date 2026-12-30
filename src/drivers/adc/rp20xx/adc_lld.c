@@ -27,7 +27,7 @@ Brief   Analog-digital converter, RP2040 (channels 0..3: GPIO26..29,
   Include files
 ==============================================================================*/
 #include "../adc.h"
-#include "rpcm0/misc/misc.h"
+#include "rp20xx/misc/misc.h"
 #include "hardware/regs/addressmap.h"
 #include "hardware/regs/adc.h"
 #include "hardware/regs/resets.h"

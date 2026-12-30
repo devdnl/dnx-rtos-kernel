@@ -59,7 +59,7 @@
 		["__TTY_TERM_COLS__"]="80";
 		["__TTY_TERM_ROWS__"]="24";
 	};
-	["config/arch/rpcm0/clk_flags.h"]={
+	["config/arch/rp20xx/clk_flags.h"]={
 		["__CLK_ADC_CLK_DIV__"]="1";
 		["__CLK_ADC_CLK_SRC__"]="_CLK_ADC_CLK_AUXSRC_PLL_USB";
 		["__CLK_GPCLK0_FREQ__"]="1000000";
@@ -97,7 +97,7 @@
 		["__CLK_USB_PLL_REFDIV__"]="1";
 		["__CLK_XOSC_ENABLE__"]="_YES_";
 	};
-	["config/arch/rpcm0/cpu_flags.h"]={
+	["config/arch/rp20xx/cpu_flags.h"]={
 		["__CPU_BOOT2_FILE__"]="boot2_w25q080.c";
 		["__CPU_DEFAULT_IRQ_PRIORITY__"]="2";
 		["__CPU_FAMILY__"]="_RP2040_";
@@ -115,7 +115,7 @@
 		["__CUSTOM_LD_SCRIPT__"]="_NO_";
 		["__LD_SCRIPT__"]="RPxx40";
 	};
-	["config/arch/rpcm0/gpio_flags.h"]={
+	["config/arch/rp20xx/gpio_flags.h"]={
 		["__GPIO_BANK0_PIN_0_AF__"]="2";
 		["__GPIO_BANK0_PIN_0_MODE__"]="_GPIO_MODE_PP";
 		["__GPIO_BANK0_PIN_0_NAME__"]="UART0_TX";
@@ -333,7 +333,7 @@
 		["__GPIO_QSPI_PIN_5_STATE__"]="0";
 		["__GPIO_QSPI_PIN_5_STRENGTH__"]="_GPIO_STRENGTH_12mA_SLEW_RATE_FAST";
 	};
-	["config/arch/rpcm0/uart_flags.h"]={
+	["config/arch/rp20xx/uart_flags.h"]={
 		["__UART_DEFAULT_BAUD__"]="115200";
 		["__UART_DEFAULT_PARITY__"]="UART_PARITY__OFF";
 		["__UART_DEFAULT_RX_ENABLE__"]="_YES_";
@@ -622,7 +622,7 @@
 		["__OS_TASK_SCHED_FREQ__"]="1000";
 	};
 	["config/project/project_flags.h"]={
-		["__CPU_ARCH__"]="rpcm0";
+		["__CPU_ARCH__"]="rp20xx";
 		["__CPU_OSC_FREQ__"]="12000000";
 		["__CPU_UART_TERM__"]="0";
 		["__PROJECT_NAME__"]="dnx";

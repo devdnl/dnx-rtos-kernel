@@ -1,9 +1,9 @@
 /*==============================================================================
-File     rpcm0_vectors.c
+File     rp20xx_vectors.c
 
 Author   Daniel Zorychta
 
-Brief    RPCM0 vectors.
+Brief    RP20xx vectors.
 
          Copyright (C) 2026 Daniel Zorychta <daniel.zorychta@gmail.com>
 

@@ -55,7 +55,7 @@ extern "C" {
 #define CFG_TUSB_MCU OPT_MCU_STM32F7
 #elif (__CPU_ARCH__ == stm32h7)
 #define CFG_TUSB_MCU OPT_MCU_STM32H7
-#elif (__CPU_ARCH__ == rpcm0)
+#elif (__CPU_ARCH__ == rp20xx)
 #define CFG_TUSB_MCU OPT_MCU_RP2040
 /* functions are not moved to RAM */
 #define __not_in_flash(group)
@@ -70,7 +70,7 @@ extern "C" {
 extern unsigned long _USB__get_core_clock(void);
 
 /* microcontrollers without high speed USB */
-#if (__CPU_ARCH__ == stm32f1) || (__CPU_ARCH__ == rpcm0)
+#if (__CPU_ARCH__ == stm32f1) || (__CPU_ARCH__ == rp20xx)
 #define USB_HAVE_HIGH_SPEED 0
 #else
 #define USB_HAVE_HIGH_SPEED 1

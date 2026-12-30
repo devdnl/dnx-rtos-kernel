@@ -58,7 +58,7 @@ The hardware requirements depends on the user's configuration.
 | `stm32f4`    | Cortex-M4F        | STM32F429                       |
 | `stm32f7`    | Cortex-M7         | STM32F746, STM32F756            |
 | `stm32h7`    | Cortex-M7         | STM32H747, STM32H753            |
-| `rpcm0`      | Cortex-M0+ (dual) | RP2040 (Raspberry Pi Pico)      |
+| `rp20xx`     | Cortex-M0+ (dual) | RP2040 (Raspberry Pi Pico)      |
 
 ## Drivers
 Architecture independent (`noarch`) drivers are available on every platform.
@@ -70,7 +70,7 @@ syntax in `IOCTL_DEVICE__CONFIGURE_STR` (`src/include/drivers/class/device/ioctl
 
 | Driver   | Description                          | Architectures |
 |----------|--------------------------------------|---------------|
-| ADC      | analog-digital converter             | stm32f1, stm32f3, stm32f4, stm32f7, stm32h7, rpcm0, posix |
+| ADC      | analog-digital converter             | stm32f1, stm32f3, stm32f4, stm32f7, stm32h7, rp20xx, posix |
 | AFM      | alternative function manager         | stm32f1, stm32f4, stm32f7, stm32h7 |
 | CAN      | CAN bus                              | stm32f1, stm32f3, stm32f4, stm32f7, stm32h7 |
 | CLK      | clock configuration                  | all |
@@ -93,7 +93,7 @@ syntax in `IOCTL_DEVICE__CONFIGURE_STR` (`src/include/drivers/class/device/ioctl
 | TIMENC   | timer based encoder                  | stm32f7 |
 | UART     | serial port                          | all |
 | USBD     | USB device: serial port (CDC ACM), HID, disks (mass storage) | stm32f1, stm32f4, stm32f7, stm32h7, posix |
-| USBH     | USB host: disks, serial, HID         | stm32f1 (F105, F107), stm32f4, stm32f7, stm32h7, rpcm0, posix |
+| USBH     | USB host: disks, serial, HID         | stm32f1 (F105, F107), stm32f4, stm32f7, stm32h7, rp20xx, posix |
 | WDG      | watchdog                             | stm32f1, stm32f4, stm32f7 |
 | CRYPT    | block device encryption (LUKS1)      | noarch |
 | CRYPTO   | /dev/crypto (cryptodev API): AES, SHA, HMAC | noarch; CRYP/HASH of stm32f4, stm32f7, stm32h7 |

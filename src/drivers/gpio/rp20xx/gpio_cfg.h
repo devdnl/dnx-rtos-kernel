@@ -30,7 +30,7 @@
 extern "C" {
 #endif
 
-#ifdef ARCH_rpcm0
+#ifdef ARCH_rp20xx
 
 /*==============================================================================
   Include files

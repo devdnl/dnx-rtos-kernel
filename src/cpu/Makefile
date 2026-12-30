@@ -60,20 +60,20 @@ HDRLOC_ARCH += cpu/stm32h7
 HDRLOC_ARCH += cpu/lib/CMSIS
 endif
 
-ifeq ($(TARGET), rpcm0)
-ASRC_ARCH   += cpu/rpcm0/cm0_startup.s
+ifeq ($(TARGET), rp20xx)
+ASRC_ARCH   += cpu/rp20xx/cm0_startup.s
 ifneq ($(__CPU_BOOT2_FILE__), none)
-    CSRC_ARCH   += cpu/rpcm0/boot_stage2/build/$(__CPU_BOOT2_FILE__)
+    CSRC_ARCH   += cpu/rp20xx/boot_stage2/build/$(__CPU_BOOT2_FILE__)
 endif
-CSRC_ARCH   += cpu/rpcm0/cpuctl.c
-CSRC_ARCH   += cpu/rpcm0/cm0_vectors.c
-CSRC_ARCH   += cpu/rpcm0/misc/misc.c
-HDRLOC_ARCH += cpu/rpcm0/hardware_regs/include
-HDRLOC_ARCH += cpu/rpcm0/hardware_structs/include
-HDRLOC_ARCH += cpu/rpcm0/pico_platform/include
-HDRLOC_ARCH += cpu/rpcm0
+CSRC_ARCH   += cpu/rp20xx/cpuctl.c
+CSRC_ARCH   += cpu/rp20xx/rp20xx_vectors.c
+CSRC_ARCH   += cpu/rp20xx/misc/misc.c
+HDRLOC_ARCH += cpu/rp20xx/hardware_regs/include
+HDRLOC_ARCH += cpu/rp20xx/hardware_structs/include
+HDRLOC_ARCH += cpu/rp20xx/pico_platform/include
+HDRLOC_ARCH += cpu/rp20xx
 HDRLOC_ARCH += cpu/lib/CMSIS
-GENERATOR   += $(SYS_CPU_LOC)/rpcm0/prepare.sh
+GENERATOR   += $(SYS_CPU_LOC)/rp20xx/prepare.sh
 endif
 
 ifeq ($(TARGET), posix)

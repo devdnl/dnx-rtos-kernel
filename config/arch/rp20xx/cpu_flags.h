@@ -214,7 +214,7 @@ __CPU_PREFFERED_FAST_RAM__="SRAM"
 #define _CPU_IRQ_RTOS_KERNEL_PRIORITY_  (__CPU_IRQ_RTOS_KERNEL_PRIORITY_VAL__ << 4)
 #define _CPU_IRQ_RTOS_APICALL_PRIORITY_ (__CPU_IRQ_RTOS_APICALL_PRIORITY_VAL__ << 4)
 #define _CPU_IRQ_SAFE_PRIORITY_         (__CPU_IRQ_RTOS_KERNEL_PRIORITY_VAL__)
-#define ARCH_rpcm0
+#define ARCH_rp20xx
 #/*
 CPUCONFIG_AFLAGS=-mcpu=cortex-m0plus -mthumb -ffast-math -fno-finite-math-only -fno-math-errno -mthumb-interwork
 CPUCONFIG_CFLAGS=-mcpu=cortex-m0plus -mthumb -ffast-math -fno-finite-math-only -fno-math-errno -mthumb-interwork
@@ -224,7 +224,7 @@ CPUCONFIG_LDFLAGS=-mcpu=cortex-m0plus -mthumb -mthumb-interwork -nostartfiles -W
 ifeq ($(__CUSTOM_LD_SCRIPT__), _YES_)
 CPUCONFIG_LDFLAGS += -T$(CONFIG_DIR)/$(__CUSTOM_LD_SCRIPT_FILE__)
 else
-CPUCONFIG_LDFLAGS += -T./src/cpu/rpcm0/ld/$(__LD_SCRIPT__)$(__CPU_LD_BOOT2__).ld
+CPUCONFIG_LDFLAGS += -T./src/cpu/rp20xx/ld/$(__LD_SCRIPT__)$(__CPU_LD_BOOT2__).ld
 endif
 
 #*/

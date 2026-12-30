@@ -39,8 +39,8 @@ extern "C" {
 /*==============================================================================
   Exported macros
 ==============================================================================*/
-/* interrupts are counted, not supported in simulator (no interrupts) and on rpcm0 (2 cores) */
-#if (__OS_MONITOR_IRQ__ > 0) && !defined(ARCH_posix) && !defined(ARCH_rpcm0)
+/* interrupts are counted, not supported in simulator (no interrupts) and on rp20xx (2 cores) */
+#if (__OS_MONITOR_IRQ__ > 0) && !defined(ARCH_posix) && !defined(ARCH_rp20xx)
 #define _KIRQ_STAT 1
 #else
 #define _KIRQ_STAT 0

@@ -27,7 +27,7 @@
   Include files
 ==============================================================================*/
 // clang-format off
-#include "rpcm0/cpuctl.h"
+#include "rp20xx/cpuctl.h"
 #include "config.h"
 #include "kernel/kpanic.h"
 #include "kernel/kwrapper.h"
