@@ -420,15 +420,19 @@ void _cpuctl_init_CPU_load_counter(void)
 u32_t _cpuctl_get_CPU_load_counter_delta(void)
 {
         static uint32_t last;
+        u32_t period = SysTick->LOAD + 1;
         bool ovf = SysTick->CTRL & SysTick_CTRL_COUNTFLAG_Msk;
-        u32_t now = SysTick->VAL;
+        u32_t val = SysTick->VAL;
 
-        u32_t delta;
-        if (ovf) {
-                delta = ((SysTick->LOAD + 1) - now) + last;
-        } else {
-                delta = last - now;
+        // time from the start of the current period (the flag is set when counter reaches 0)
+        u32_t now = val ? (period - val) : 0;
+
+        if (not ovf and (now < last)) {
+                // new period started between reads: this read clears the flag
+                ovf = SysTick->CTRL & SysTick_CTRL_COUNTFLAG_Msk;
         }
+
+        u32_t delta = now - last + (ovf ? period : 0);
 
         last = now;
 

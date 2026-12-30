@@ -270,10 +270,10 @@ typedef int (*thread_func_t)(void *arg);
 
 /** average CPU load */
 typedef struct {
-        u32_t avg1sec;  //!< average CPU laod within 1 second (1% = 10)
-        u32_t avg1min;  //!< average CPU load within 1 minute (1% = 10)
-        u32_t avg5min;  //!< average CPU load within 5 minutes (1% = 10)
-        u32_t avg15min; //!< average CPU load within 15 minutes (1% = 10)
+        u32_t avg1sec;  //!< average CPU load within last second (1% = 10)
+        u32_t avg1min;  //!< average CPU load of last minute (moving, 1% = 10)
+        u32_t avg5min;  //!< average CPU load of last 5 minutes (moving, 1% = 10)
+        u32_t avg15min; //!< average CPU load of last 15 minutes (moving, 1% = 10)
 } _avg_CPU_load_t;
 
 /**

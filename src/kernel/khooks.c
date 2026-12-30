@@ -72,7 +72,7 @@ static StackType_t uxIdleTaskStack[_CPUCTL_CORE_NUM][(__OS_TASK_MIN_STACK_DEPTH_
 ==============================================================================*/
 u32_t _uptime_counter_sec = 0;
 u64_t _tick_counter = 0;
-extern CPU_load_t CPU_load[_CPUCTL_CORE_NUM];
+extern u32_t CPU_time;
 
 /*==============================================================================
   Function definitions
@@ -141,8 +141,7 @@ void vApplicationTickHook(void)
         _tick_counter++;
 
 #if (__OS_MONITOR_CPU_LOAD__ > 0)
-        u8_t cpu_id = _cpuctl_get_cpu_id();
-        CPU_load[cpu_id].CPU_total_time += _cpuctl_get_CPU_load_counter_delta();
+        CPU_time += _cpuctl_get_CPU_load_counter_delta();
 #endif
 
         if (++sec_divider >= configTICK_RATE_HZ) {
@@ -203,6 +202,26 @@ void vApplicationGetPassiveIdleTaskMemory(StaticTask_t **ppxIdleTaskTCBBuffer, S
         Note that, as the array is necessarily of type StackType_t,
         configMINIMAL_STACK_SIZE is specified in words, not bytes. */
         *pulIdleTaskStackSize = ARRAY_SIZE(uxIdleTaskStack[cpu_id]);
+}
+
+//==============================================================================
+/**
+ * @brief Function check if selected task is an idle task (of any CPU core).
+ *
+ * @param task          task to check
+ *
+ * @return True for idle task, otherwise false.
+ */
+//==============================================================================
+bool _is_idle_task(const void *task)
+{
+        for (size_t i = 0; i < _CPUCTL_CORE_NUM; i++) {
+                if (task == &xIdleTaskTCB[i]) {
+                        return true;
+                }
+        }
+
+        return false;
 }
 
 //==============================================================================

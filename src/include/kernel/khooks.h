@@ -65,6 +65,7 @@ extern "C" {
 extern void vApplicationStackOverflowHook(TaskHandle_t pxTask, char *pcTaskName);
 extern void vApplicationTickHook(void);
 extern u32_t _get_uptime_counter(void);
+extern bool _is_idle_task(const void *task);
 
 #if __OS_ENABLE_SYS_ASSERT__ > 0
 extern void _assert_hook(bool assert, const char *msg);

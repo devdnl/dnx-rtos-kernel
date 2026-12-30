@@ -203,6 +203,9 @@ static shared_dchain_t shared_desctab;
 static u16_t shared_desc_tag;
 static appset_table_t appset_base;
 
+/* CPU load calculation */
+static CPU_load_t CPU_load[_CPUCTL_CORE_NUM];
+
 /*==============================================================================
   Exported object definitions
 ==============================================================================*/
@@ -217,8 +220,8 @@ void *_global = NULL;
 void *_app_ctx = NULL;
 #endif
 
-/* CPU load calulcation */
-CPU_load_t CPU_load[_CPUCTL_CORE_NUM];
+/* CPU time (modulo 2^32), common for all cores (changed by tick and context switch, on SMP under the ISR lock) */
+u32_t CPU_time;
 
 /*==============================================================================
   External object definitions
@@ -2607,17 +2610,100 @@ void _task_get_process_container_unprotected(task_t *taskhdl, _process_t **proc)
 
 //==============================================================================
 /**
- * @brief Function calculate general CPU load.
- *        Calculate are average values for 1/60, 1, 5, and 15 minutes.
+ * @brief  Function add CPU time measured since the last call to selected task.
+ *
+ * @param  cpuid        CPU core
+ * @param  task         task running on this core
+ * @param  proc         process container (can be NULL)
+ * @param  task_data    task data (can be NULL)
+ */
+//==============================================================================
+#if (__OS_MONITOR_CPU_LOAD__ > 0)
+static void account_CPU_time(u8_t cpuid, const void *task, const _process_t *proc, task_data_t *task_data)
+{
+        CPU_load_t *cpu_load = &CPU_load[cpuid];
+
+        u32_t dt = CPU_time - cpu_load->CPU_time_accounted;
+        cpu_load->CPU_time_accounted = CPU_time;
+
+        if (_is_idle_task(task)) {
+                cpu_load->idle_time += dt;
+
+        } else if (proc and task_data and (proc->header.type == RES_TYPE_PROCESS)) {
+                task_data->timecnt[cpuid] += dt;
+        }
+}
+#endif
+
+//==============================================================================
+/**
+ * @brief  Function calculate CPU load.
+ *
+ * @param  time         CPU time
+ * @param  permille     1/1000 of the total time
+ *
+ * @return CPU load (1% = 10).
+ */
+//==============================================================================
+static u32_t get_CPU_load(u32_t time, u32_t permille)
+{
+        return permille ? min((time + (permille / 2)) / permille, 1000U) : 0;
+}
+
+//==============================================================================
+/**
+ * @brief  Function update exponential moving average of CPU load. Average of all
+ *         values is calculated until selected number of seconds is measured.
+ *
+ * @param  avg          average (1% = 10 << 16)
+ * @param  load         CPU load in the last second (1% = 10)
+ * @param  seconds      number of measured seconds
+ * @param  period       period of average in seconds
+ *
+ * @return New average.
+ */
+//==============================================================================
+static u32_t update_CPU_load_avg(u32_t avg, u32_t load, u32_t seconds, u32_t period)
+{
+        i32_t diff = cast(i32_t, load << 16) - cast(i32_t, avg);
+
+        return avg + (diff / cast(i32_t, min(seconds, period)));
+}
+
+//==============================================================================
+/**
+ * @brief Function calculate CPU load of threads and general CPU load. General
+ *        CPU load is the time that is not used by the idle task, so it contains
+ *        also threads finished during the last second. Function is called at
+ *        each second from the tick interrupt.
  */
 //==============================================================================
 void _calculate_CPU_load_from_IRQ(void)
 {
+#if (__OS_MONITOR_CPU_LOAD__ > 0)
+        /*
+         * Time of the running task must be added here, because the task could be
+         * switched in at any time before (also in one of previous seconds).
+         * Other cores do not switch tasks now, because the tick holds the ISR
+         * lock.
+         */
+        for (size_t cpuid = 0; cpuid < _CPUCTL_CORE_NUM; cpuid++) {
+                task_t *task = _task_get_handle_of_core(cpuid);
+                if (task) {
+                        account_CPU_time(cpuid, task, _task_get_storage_pointer(task, STORAGE_IDX_PROC),
+                                _task_get_storage_pointer(task, STORAGE_IDX_TASK_DATA));
+                }
+        }
+#endif
+
         for (size_t cpuid = 0; cpuid < _CPUCTL_CORE_NUM; cpuid++) {
 
                 CPU_load_t *cpu_load = &CPU_load[cpuid];
 
-                cpu_load->avg_CPU_load_calc.avg1sec = 0;
+                u32_t total_time = CPU_time - cpu_load->CPU_time_second;
+                u32_t permille = total_time / 1000;
+
+                cpu_load->CPU_time_second += total_time;
 
                 foreach_process (proc, active_process_list) {
 
@@ -2628,50 +2714,30 @@ void _calculate_CPU_load_from_IRQ(void)
                                         task_data_t *td = chunk->task[i];
 
                                         if (td and td->task) {
-
-                                                u32_t total_time_permille = cpu_load->CPU_total_time / 1000;
-
-                                                u16_t cpu_load_per_core = total_time_permille
-                                                        ? (td->timecnt[cpuid] / total_time_permille)
-                                                        : 0;
-
-                                                td->CPU_load[cpuid] = cpu_load_per_core;
-
+                                                td->CPU_load[cpuid] = get_CPU_load(td->timecnt[cpuid], permille);
                                                 td->timecnt[cpuid] = 0;
 
-                                                cpu_load->avg_CPU_load_calc.avg1sec += td->CPU_load[cpuid];
-
-                                                td->syscalls_per_sec = td->syscalls_ctr;
-
-                                                td->syscalls_ctr = 0;
+                                                if (cpuid == 0) {
+                                                        td->syscalls_per_sec = td->syscalls_ctr;
+                                                        td->syscalls_ctr = 0;
+                                                }
                                         }
                                 }
                         }
                 }
 
-                cpu_load->CPU_total_time = 0;
+                u32_t load = get_CPU_load(total_time - min(cpu_load->idle_time, total_time), permille);
+                cpu_load->idle_time = 0;
 
-                // calculates average CPU load
-                cpu_load->avg_CPU_load_result.avg1sec = cpu_load->avg_CPU_load_calc.avg1sec;
-
-                cpu_load->avg_CPU_load_calc.avg1min += cpu_load->avg_CPU_load_result.avg1sec;
-                cpu_load->avg_CPU_load_calc.avg5min += cpu_load->avg_CPU_load_result.avg1sec;
-                cpu_load->avg_CPU_load_calc.avg15min += cpu_load->avg_CPU_load_result.avg1sec;
-
-                if (_uptime_counter_sec % 60 == 0) {
-                        cpu_load->avg_CPU_load_result.avg1min = cpu_load->avg_CPU_load_calc.avg1min / 60;
-                        cpu_load->avg_CPU_load_calc.avg1min = 0;
+                if (cpu_load->avg_seconds < 900) {
+                        cpu_load->avg_seconds++;
                 }
 
-                if (_uptime_counter_sec % 300 == 0) {
-                        cpu_load->avg_CPU_load_result.avg5min = cpu_load->avg_CPU_load_calc.avg5min / 300;
-                        cpu_load->avg_CPU_load_calc.avg5min = 0;
-                }
-
-                if (_uptime_counter_sec % 900 == 0) {
-                        cpu_load->avg_CPU_load_result.avg15min = cpu_load->avg_CPU_load_calc.avg15min / 900;
-                        cpu_load->avg_CPU_load_calc.avg15min = 0;
-                }
+                _avg_CPU_load_t *avg = &cpu_load->avg_CPU_load;
+                avg->avg1sec = load;
+                avg->avg1min = update_CPU_load_avg(avg->avg1min, load, cpu_load->avg_seconds, 60);
+                avg->avg5min = update_CPU_load_avg(avg->avg5min, load, cpu_load->avg_seconds, 300);
+                avg->avg15min = update_CPU_load_avg(avg->avg15min, load, cpu_load->avg_seconds, 900);
         }
 }
 
@@ -2693,10 +2759,10 @@ int _get_average_CPU_load(_avg_CPU_load_t *avg)
                 avg->avg15min = 0;
 
                 for (size_t i = 0; i < _CPUCTL_CORE_NUM; i++) {
-                        avg->avg1sec += CPU_load[i].avg_CPU_load_result.avg1sec;
-                        avg->avg1min += CPU_load[i].avg_CPU_load_result.avg1min;
-                        avg->avg5min += CPU_load[i].avg_CPU_load_result.avg5min;
-                        avg->avg15min += CPU_load[i].avg_CPU_load_result.avg15min;
+                        avg->avg1sec += CPU_load[i].avg_CPU_load.avg1sec;
+                        avg->avg1min += (CPU_load[i].avg_CPU_load.avg1min + 0x8000) >> 16;
+                        avg->avg5min += (CPU_load[i].avg_CPU_load.avg5min + 0x8000) >> 16;
+                        avg->avg15min += (CPU_load[i].avg_CPU_load.avg15min + 0x8000) >> 16;
                 }
 
                 return ESUCC;
@@ -5115,9 +5181,6 @@ void _task_switched_in(void *task, void *proc, void *task_data)
 
         u8_t cpuid = _cpuctl_get_cpu_id();
 
-#if (__OS_MONITOR_CPU_LOAD__ > 0)
-        CPU_load[cpuid].CPU_total_time_last = CPU_load[cpuid].CPU_total_time;
-#endif
         active_process[cpuid] = proc;
 
         if (active_process[cpuid] && task_data && (active_process[cpuid]->header.type == RES_TYPE_PROCESS)) {
@@ -5154,7 +5217,8 @@ void _task_switched_out(void *task, void *proc, void *task_data)
         u8_t cpuid = _cpuctl_get_cpu_id();
 
 #if (__OS_MONITOR_CPU_LOAD__ > 0)
-        CPU_load[cpuid].CPU_total_time += _cpuctl_get_CPU_load_counter_delta();
+        CPU_time += _cpuctl_get_CPU_load_counter_delta();
+        account_CPU_time(cpuid, task, active_process[cpuid], task_data);
 #endif
 
         if (active_process[cpuid] && task_data && (active_process[cpuid]->header.type == RES_TYPE_PROCESS)) {
@@ -5162,17 +5226,6 @@ void _task_switched_out(void *task, void *proc, void *task_data)
                 cast(task_data_t *, task_data)->errnov = _errno;
                 active_process[cpuid]->globals = _global;
                 active_process[cpuid]->app_ctx = _app_ctx;
-#endif
-
-#if (__OS_MONITOR_CPU_LOAD__ > 0)
-                u32_t dt = 0;
-                if (CPU_load[cpuid].CPU_total_time >= CPU_load[cpuid].CPU_total_time_last) {
-                        dt = CPU_load[cpuid].CPU_total_time - CPU_load[cpuid].CPU_total_time_last;
-                } else {
-                        dt = CPU_load[cpuid].CPU_total_time;
-                }
-
-                cast(task_data_t *, task_data)->timecnt[cpuid] += dt;
 #endif
         }
 }

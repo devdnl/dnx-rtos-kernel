@@ -174,10 +174,11 @@ typedef struct appset_table {
 } appset_table_t;
 
 typedef struct {
-        u32_t CPU_total_time_last;
-        u32_t CPU_total_time;
-        _avg_CPU_load_t avg_CPU_load_calc;
-        _avg_CPU_load_t avg_CPU_load_result;
+        u32_t CPU_time_accounted;     //!< CPU time already added to tasks
+        u32_t CPU_time_second;        //!< CPU time at the start of the current second
+        u32_t idle_time;              //!< time of idle task in the current second
+        _avg_CPU_load_t avg_CPU_load; //!< avg1sec: 1% = 10, others: 1% = 10 << 16
+        u16_t avg_seconds;            //!< number of measured seconds (limited to the longest average)
 } CPU_load_t;
 
 /*==============================================================================
@@ -188,7 +189,7 @@ extern void *_global;
 extern int _errno;
 extern void *_app_ctx;
 #endif
-extern CPU_load_t CPU_load[_CPUCTL_CORE_NUM];
+extern u32_t CPU_time;
 
 /*==============================================================================
   Exported function prototypes

@@ -159,6 +159,20 @@ static inline task_t *_task_get_handle(void)
 
 //==============================================================================
 /**
+ * @brief  Function return handle of the task running on selected CPU core.
+ *
+ * @param  cpuid        CPU core
+ *
+ * @return Task handle.
+ */
+//==============================================================================
+static inline task_t *_task_get_handle_of_core(u8_t cpuid)
+{
+        return xTaskGetCurrentTaskHandleForCore(cpuid);
+}
+
+//==============================================================================
+/**
  * @brief  Function return task storage pointer.
  *
  * @param  taskhdl      task handle (NULL for current task)

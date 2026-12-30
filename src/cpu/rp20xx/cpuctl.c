@@ -45,6 +45,7 @@
 #include "hardware/structs/psm.h"
 #include "hardware/structs/resets.h"
 #include "hardware/structs/xip.h"
+#include "hardware/structs/timer.h"
 // clang-format on
 
 /*==============================================================================
@@ -242,48 +243,43 @@ void _cpuctl_shutdown_system(void)
 
 //==============================================================================
 /**
- * @brief  Start counter used for CPU load measurement. Timer should be set
- *         to at least 1MHz and should not overflow until 1 second.
- *
- * @param  None
- *
- * @return None
+ * @brief  Start counter used for CPU load measurement: system timer (1 us)
+ *         common for both cores. The timer is clocked by the tick generator of
+ *         the watchdog, so function must be called after change of clk_ref.
  */
 //==============================================================================
 #if (__OS_MONITOR_CPU_LOAD__ > 0)
 void _cpuctl_init_CPU_load_counter(void)
 {
+        u32_t cycles = min(max(clocks__get_clk_ref_frequency() / 1000000, 1U), WATCHDOG_TICK_CYCLES_BITS);
+        watchdog_hw->tick = cycles | WATCHDOG_TICK_ENABLE_BITS;
+
+        // done only at the system start, the register is common for both cores
+        if (resets_hw->reset & RESETS_RESET_TIMER_BITS) {
+                CLEAR_BIT(resets_hw->reset, RESETS_RESET_TIMER_BITS);
+                while (not(resets_hw->reset_done & RESETS_RESET_TIMER_BITS)) {
+                }
+        }
 }
 #endif
 
 //==============================================================================
 /**
- * @brief  Function return value that was counted from last call of this function.
- *         This function must reset timer after read. Function is called from
- *         IRQs.
+ * @brief  Function return time from the last call of this function (on any
+ *         core). Function is called from tick and context switch, both hold the
+ *         ISR lock.
  *
- * @param  None
- *
- * @return Timer value for last read (time delta).
+ * @return Time in microseconds.
  */
 //==============================================================================
 #if (__OS_MONITOR_CPU_LOAD__ > 0)
 u32_t _cpuctl_get_CPU_load_counter_delta(void)
 {
-        static uint32_t last[_CPUCTL_CORE_NUM];
+        static u32_t last;
 
-        u8_t cpuid = _cpuctl_get_cpu_id();
-        bool ovf = SysTick->CTRL & SysTick_CTRL_COUNTFLAG_Msk;
-        u32_t now = SysTick->VAL;
-
-        u32_t delta;
-        if (ovf) {
-                delta = ((SysTick->LOAD + 1) - now) + last[cpuid];
-        } else {
-                delta = last[cpuid] - now;
-        }
-
-        last[cpuid] = now;
+        u32_t now = timer_hw->timerawl;
+        u32_t delta = now - last;
+        last = now;
 
         return delta;
 }
