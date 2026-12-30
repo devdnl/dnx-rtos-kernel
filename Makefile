@@ -481,9 +481,9 @@ endif
 
 ####################################################################################################
 # Table of interrupts (count, names) created from the vector table of the CPU port: interrupt
-# statistics (build/irqtab.h, kernel/kirqstat.c), not supported by posix and rp20xx
+# statistics (build/irqtab.h, kernel/kirqstat.c), not supported by posix
 ####################################################################################################
-IRQTAB_SRC = $(filter src/cpu/stm32%_vectors.c,$(_CSRC_ARCH))
+IRQTAB_SRC = $(filter src/cpu/stm32%_vectors.c src/cpu/rp20xx/%_vectors.c,$(_CSRC_ARCH))
 
 .PHONY : irqtab
 irqtab :

@@ -1106,8 +1106,11 @@ static size_t get_file_content(struct file_info *file, u8_t *buff, size_t size, 
                 int iterator = 0;
                 _irq_stat_t stat;
                 while ((size > 0) && (_irq_stat_next(&iterator, &stat) == ESUCC)) {
-                        buf_snprintf(buff, &size, &clen, &seek, "%3d: %10u %s\n", stat.num, cast(uint, stat.count),
-                                stat.name);
+                        buf_snprintf(buff, &size, &clen, &seek, "%3d:", stat.num);
+                        for (size_t core = 0; core < _CPUCTL_CORE_NUM; core++) {
+                                buf_snprintf(buff, &size, &clen, &seek, " %10u", cast(uint, stat.count[core]));
+                        }
+                        buf_snprintf(buff, &size, &clen, &seek, " %s\n", stat.name);
                 }
                 break;
         }

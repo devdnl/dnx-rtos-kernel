@@ -320,11 +320,12 @@ both the C preprocessor and make**:
   drivers can share one IRQ. Each handler checks flags of its own device; a
   driver must not disable the shared NVIC line on release. Without drvset
   and without `IRQ_SHARED` the dispatcher is not built (no cost).
-- Interrupt statistics (`src/kernel/kirqstat.c`, `__OS_MONITOR_IRQ__` 0/1/2, STM32 only): VTOR selects the
+- Interrupt statistics (`src/kernel/kirqstat.c`, `__OS_MONITOR_IRQ__` 0/1/2, not in the simulator): VTOR selects the
   second vector table, its interrupts (and SysTick) increment a counter and jump to the handler from the main
   table (`vectors`). Counters are read from `/proc/interrupts` (`<number>: <count> <name>`, only interrupts that
   occurred), values per second are calculated by programs (`irqstat`). Number and names of interrupts are
-  generated from the vector table (`tools/mkirqtab.py`, `build/irqtab.h`).
+  generated from the vector table (`tools/mkirqtab.py`, `build/irqtab.h`). Each CPU core has own counters
+  (one column of the file for each core).
 - Atomic operations of libc (futex, heap lock): `SYSCALL_ATOMICTAS` (fast
   path of `syscall()`, critical section) is built on CPUs without
   `__ARM_FEATURE_LDREX` (Cortex-M0+) or with `__DNX_ATOMIC_KERNEL__` in

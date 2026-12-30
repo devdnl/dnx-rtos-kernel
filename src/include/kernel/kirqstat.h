@@ -34,13 +34,14 @@ extern "C" {
   Include files
 ==============================================================================*/
 #include "config.h"
+#include "cpu/cpuctl.h"
 #include "lib/sys/types.h"
 
 /*==============================================================================
   Exported macros
 ==============================================================================*/
-/* interrupts are counted, not supported in simulator (no interrupts) and on rp20xx (2 cores) */
-#if (__OS_MONITOR_IRQ__ > 0) && !defined(ARCH_posix) && !defined(ARCH_rp20xx)
+/* interrupts are counted, not supported in simulator (no interrupts) */
+#if (__OS_MONITOR_IRQ__ > 0) && !defined(ARCH_posix)
 #define _KIRQ_STAT 1
 #else
 #define _KIRQ_STAT 0
@@ -50,9 +51,9 @@ extern "C" {
   Exported object types
 ==============================================================================*/
 typedef struct {
-        int num;          //!< interrupt number (as in CMSIS), -1: SysTick
-        u32_t count;      //!< number of interrupts since system start (modulo 2^32)
-        const char *name; //!< name, empty string if names are disabled
+        int num;                       //!< interrupt number (as in CMSIS), -1: SysTick
+        u32_t count[_CPUCTL_CORE_NUM]; //!< number of interrupts of each core since system start (modulo 2^32)
+        const char *name;              //!< name, empty string if names are disabled
 } _irq_stat_t;
 
 /*==============================================================================

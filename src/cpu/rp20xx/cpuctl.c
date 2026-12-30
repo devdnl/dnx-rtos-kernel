@@ -29,6 +29,7 @@
 // clang-format off
 #include "rp20xx/cpuctl.h"
 #include "config.h"
+#include "kernel/kirqstat.h"
 #include "kernel/kpanic.h"
 #include "kernel/kwrapper.h"
 #include "kernel/sysfunc.h"
@@ -169,6 +170,7 @@ static void set_safe_clock_configuration(void)
 void _cpuctl_init(void)
 {
         SCB->VTOR = (__CPU_VTOR_TAB_POSITION__ & 0x1FFFFF80UL);
+        _irq_stat_init();
 
         set_safe_clock_configuration();
 
