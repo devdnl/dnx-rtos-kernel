@@ -281,7 +281,11 @@ API_MOD_IOCTL(IRQ, void *device_handle, int request, void *arg)
         u8_t minor = cast(u32_t, device_handle);
         int err = EINVAL;
 
-        if (arg) {
+        if (request == IOCTL_IRQ__TRIGGER) { // request without argument
+                WRITE_REG(EXTI_SWIER, LINE(minor));
+                err = ESUCC;
+
+        } else if (arg) {
                 switch (request) {
                 case IOCTL_IRQ__CATCH: {
                         const u32_t *timeout = arg;
@@ -290,12 +294,6 @@ API_MOD_IOCTL(IRQ, void *device_handle, int request, void *arg)
                         } else {
                                 err = ENODEV;
                         }
-                        break;
-                }
-
-                case IOCTL_IRQ__TRIGGER: {
-                        WRITE_REG(EXTI_SWIER, LINE(minor));
-                        err = ESUCC;
                         break;
                 }
 

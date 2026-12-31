@@ -632,7 +632,7 @@
 #     end
 #
 #     uC.PERIPH["POSIX"]={"GPIO", "UART", "HOSTDISK", "RTC", "ETH", "I2C", "SPI", "LTDC", "ADC", "SDMMC",
-#                         "DCI", "WDG", "USBD", "USBH", "HOSTNET"}
+#                         "DCI", "WDG", "PWM", "IRQ", "USBD", "USBH", "HOSTNET"}
 # end
 #++*/
 

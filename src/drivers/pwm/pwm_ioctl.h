@@ -34,6 +34,8 @@ possible to use timer as e.g. counter or in other usages.
 \li stm32f3
 \li stm32f4
 \li stm32f7
+\li posix (simulator: PWM:0..PWM:13, channels 0..3, timer clock 72 MHz, settings
+    of channels are passed to the board script, `pwm.on_change()`)
 
 \section drv-pwm-ddesc Details
 \subsection drv-pwm-ddesc-num Meaning of major and minor numbers

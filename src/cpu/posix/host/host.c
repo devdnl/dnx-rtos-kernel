@@ -1659,6 +1659,67 @@ int _host_irq_counter(int irq, int line, uint32_t *count)
 
 //==============================================================================
 /**
+ * @brief  Trigger of an IRQ line (board model).
+ *
+ * @param  irq          IRQ controller number
+ * @param  line         IRQ line number
+ * @param  falling      falling edge of the connected pin is counted
+ * @param  rising       rising edge of the connected pin is counted
+ */
+//==============================================================================
+void _host_irq_configure(int irq, int line, bool falling, bool rising)
+{
+        if (host.board) {
+                lock();
+                _host_board_irq_configure(irq, line, falling, rising);
+                unlock();
+        }
+}
+
+//==============================================================================
+/**
+ * @brief  Port of the pin connected to an IRQ line selected by system (board
+ *         model).
+ *
+ * @param  irq          IRQ controller number
+ * @param  line         IRQ line number
+ * @param  port         port index, -1: pin connected by board script
+ *
+ * @return 0 on success, -1 if controller, line or port does not exist.
+ */
+//==============================================================================
+int _host_irq_connect(int irq, int line, int port)
+{
+        int r = 0;
+
+        if (host.board) {
+                lock();
+                r = _host_board_irq_connect(irq, line, port);
+                unlock();
+        }
+
+        return r;
+}
+
+//==============================================================================
+/**
+ * @brief  Software trigger of an IRQ line (board model).
+ *
+ * @param  irq          IRQ controller number
+ * @param  line         IRQ line number
+ */
+//==============================================================================
+void _host_irq_trigger(int irq, int line)
+{
+        if (host.board) {
+                lock();
+                _host_board_irq_trigger(irq, line);
+                unlock();
+        }
+}
+
+//==============================================================================
+/**
  * @brief  I2C master: START or repeated START condition (board model). Bus
  *         without board model has no devices (address is not acknowledged).
  *
@@ -1784,7 +1845,11 @@ void _host_i2c_stop(int bus)
 //==============================================================================
 bool _host_dci_is_available(int dci)
 {
-        return host.board && _host_board_dci_attached(dci);
+        lock();
+        bool attached = host.board && _host_board_dci_attached(dci);
+        unlock();
+
+        return attached;
 }
 
 //==============================================================================
@@ -1885,8 +1950,13 @@ bool _host_uart_is_available(int port)
 static bool uart_board(int port)
 {
         uart_type_t type = host.uart[port].type;
-        return host.board && ((type == UART_TYPE__BOARD) || (type == UART_TYPE__NONE)) &&
+
+        lock();
+        bool attached = host.board && ((type == UART_TYPE__BOARD) || (type == UART_TYPE__NONE)) &&
                 _host_board_uart_attached(port);
+        unlock();
+
+        return attached;
 }
 
 //==============================================================================
@@ -2125,7 +2195,11 @@ int _host_uart_write(int port, const void *buf, size_t len)
 //==============================================================================
 static bool eth_board(void)
 {
-        return host.board && _host_board_eth_attached();
+        lock();
+        bool attached = host.board && _host_board_eth_attached();
+        unlock();
+
+        return attached;
 }
 
 //==============================================================================
@@ -2202,7 +2276,10 @@ int _host_eth_read(void *buf, size_t len)
         }
 
         if (board) {
+                lock();
                 int n = _host_board_eth_output(buf, len);
+                unlock();
+
                 if (n > 0) {
                         if (host.tap_fd >= 0) {
                                 lock();
@@ -2222,11 +2299,11 @@ int _host_eth_read(void *buf, size_t len)
                 if ((n < 0) && ((errno == EAGAIN) || (errno == EINTR))) {
                         n = 0;
                 }
-                unlock();
 
                 if ((n > 0) && board) {
                         _host_board_eth_input(buf, (size_t)n);
                 }
+                unlock();
         }
 
         return n;
@@ -2271,7 +2348,9 @@ int _host_eth_write(const void *buf, size_t len)
         }
 
         if (board) {
+                lock();
                 _host_board_eth_input(buf, len);
+                unlock();
         }
 
         return n;

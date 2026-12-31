@@ -76,6 +76,7 @@ struct chip {
         tid_t thread;
         bool thread_run;
         bool irq;
+        u8_t irq_line; /* attached line (configuration can be changed before detach) */
         port_t *port[PORTS_MAX];
         u8_t poll_ms;
         u8_t buf[MAX310X_FIFO_SIZE];
@@ -712,6 +713,7 @@ static int chip_init(port_t *hdl)
                 err = _IRQ_DDI_attach(hdl->conf.irq_pin_idx, hdl->conf.irq_port_idx,
                         IRQ_CONFIG__TRIGGER_ON_FALLING_EDGE, irq_handler, chip);
                 chip->irq = !err;
+                chip->irq_line = hdl->conf.irq_pin_idx;
 #else
                 dev_dbg(hdl, "IRQ driver is not in the kernel");
                 err = ENOTSUP;
@@ -756,8 +758,7 @@ static void chip_stop(chip_t *chip)
 
 #if __ENABLE_IRQ__ > 0
         if (chip->irq) {
-                port_t *port0 = chip->port[0];
-                _IRQ_DDI_detach(port0->conf.irq_pin_idx);
+                _IRQ_DDI_detach(chip->irq_line);
                 chip->irq = false;
         }
 #endif

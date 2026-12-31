@@ -168,6 +168,15 @@ extern void _host_pwm_output(int pwm, int channel, bool enabled, uint32_t clock,
 /* IRQ (board model): number of pulses counted on line, result: 0 or -1 (no line) */
 extern int _host_irq_counter(int irq, int line, uint32_t *count);
 
+/* IRQ (board model): counted edges of the pin connected to line (none: line is disabled) */
+extern void _host_irq_configure(int irq, int line, bool falling, bool rising);
+
+/* IRQ (board model): port of pin connected to line, -1: selected by board script, result: 0 or -1 */
+extern int _host_irq_connect(int irq, int line, int port);
+
+/* IRQ (board model): software trigger of line */
+extern void _host_irq_trigger(int irq, int line);
+
 /* random data of host generator, result: 0 or -1 */
 extern int _host_random(void *buf, size_t len);
 

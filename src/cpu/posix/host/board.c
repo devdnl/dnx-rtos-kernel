@@ -105,6 +105,15 @@ typedef struct {
         uint32_t value;
 } pwm_channel_t;
 
+/* IRQ line (EXTI) */
+typedef struct {
+        uint32_t counter; /* pulses counted on line */
+        int port;         /* port of connected pin (pin number = line number) + 1, 0: not connected */
+        int sys_port;     /* port selected by system + 1 (driver interface), 0: not selected */
+        bool falling;     /* edges counted on line, none: line is disabled */
+        bool rising;
+} irq_line_t;
+
 typedef struct {
         event_type_t type;
         int port;
@@ -234,7 +243,7 @@ static struct {
         uint32_t drive_level[GPIO_PORTS]; /* levels of driven pins */
         uint32_t adc_uv[ADC_COUNT][ADC_CHANNELS]; /* voltages of ADC channels [uV] */
         pwm_channel_t pwm[PWM_COUNT][PWM_CHANNELS]; /* current settings of PWM channels */
-        uint32_t irq_counter[IRQ_COUNT][IRQ_LINES]; /* pulses counted on IRQ lines */
+        irq_line_t irq[IRQ_COUNT][IRQ_LINES];       /* IRQ lines */
         bool dci_attached[DCI_COUNT];     /* camera models attached to camera interfaces */
 
         pthread_mutex_t req_mtx;          /* one request at a time */
@@ -905,13 +914,28 @@ static const char PRELUDE[] =
         "    return n, line\n"
         "end\n"
         "\n"
-        "-- number of pulses counted on line (the board sets it, the system reads\n"
-        "-- it with IOCTL_IRQ__GET_COUNTER)\n"
+        "-- connect GPIO pin to line, nil: disconnect. As in EXTI of microcontrollers, a line\n"
+        "-- has one pin and its number is the number of the pin (line 3: PA3, PB3, ...). Edges\n"
+        "-- of the level seen by the system are counted according to the trigger set by the\n"
+        "-- system, no edge is counted when the line is disabled\n"
+        "function irq.connect(name, line, pin_name)\n"
+        "    local n, l = irq_args(name, line, 'irq.connect')\n"
+        "    if pin_name == nil then return B.irq_connect(n, l, nil) end\n"
+        "    local p, bit = pin(pin_name)\n"
+        "    if bit ~= l then\n"
+        "        error(string.format('irq.connect: pin %s cannot be connected to line %d (other number)',\n"
+        "                            pin_name, l), 2)\n"
+        "    end\n"
+        "    B.irq_connect(n, l, p)\n"
+        "end\n"
+        "\n"
+        "-- number of pulses counted on line (read by the system with IOCTL_IRQ__GET_COUNTER)\n"
         "function irq.counter(name, line)\n"
         "    local n, l = irq_args(name, line, 'irq.counter')\n"
         "    return B.irq_get_counter(n, l)\n"
         "end\n"
         "\n"
+        "-- set counter of line, e.g. pulses of a tachometer that are too fast for a pin\n"
         "function irq.set_counter(name, line, count)\n"
         "    local n, l = irq_args(name, line, 'irq.set_counter')\n"
         "    if math.type(count) ~= 'integer' or count < 0 or count > 4294967295 then\n"
@@ -1307,6 +1331,47 @@ static int l_log(lua_State *L)
 
 //==============================================================================
 /**
+ * @brief  Levels of port pins seen by the system (board.mtx is locked).
+ *
+ * @param  port         port
+ *
+ * @return Levels of pins.
+ */
+//==============================================================================
+static uint32_t port_level(int port)
+{
+        return (board.out_state[port] & ~board.drive_mask[port]) | (board.drive_level[port] & board.drive_mask[port]);
+}
+
+//==============================================================================
+/**
+ * @brief  Count edges of port pins connected to IRQ lines (board.mtx is locked).
+ *
+ * @param  port         port
+ * @param  before       levels of port pins before the change
+ */
+//==============================================================================
+static void count_edges(int port, uint32_t before)
+{
+        uint32_t now = port_level(port);
+        uint32_t changed = before ^ now;
+
+        for (int n = 0; changed && (n < IRQ_COUNT); n++) {
+                for (int i = 0; i < IRQ_LINES; i++) {
+                        irq_line_t *line = &board.irq[n][i];
+                        int connected = line->sys_port ? line->sys_port : line->port;
+
+                        if ((connected == port + 1) && (changed & (1UL << i))) {
+                                if ((now & (1UL << i)) ? line->rising : line->falling) {
+                                        line->counter++;
+                                }
+                        }
+                }
+        }
+}
+
+//==============================================================================
+/**
  * @brief  Lua: B.drive(port, pin, level|nil)
  */
 //==============================================================================
@@ -1320,6 +1385,7 @@ static int l_drive(lua_State *L)
         uint32_t mask = 1UL << pin;
 
         pthread_mutex_lock(&board.mtx);
+        uint32_t before = port_level(port);
         if (lua_isnil(L, 3)) {
                 board.drive_mask[port] &= ~mask;
         } else {
@@ -1330,6 +1396,7 @@ static int l_drive(lua_State *L)
                         board.drive_level[port] &= ~mask;
                 }
         }
+        count_edges(port, before);
         pthread_mutex_unlock(&board.mtx);
 
         return 0;
@@ -1350,8 +1417,7 @@ static int l_level(lua_State *L)
         uint32_t mask = 1UL << pin;
 
         pthread_mutex_lock(&board.mtx);
-        uint32_t state = (board.out_state[port] & ~board.drive_mask[port])
-                       | (board.drive_level[port] & board.drive_mask[port]);
+        uint32_t state = port_level(port);
         pthread_mutex_unlock(&board.mtx);
 
         lua_pushboolean(L, (state & mask) != 0);
@@ -2260,6 +2326,27 @@ static int l_pwm_get(lua_State *L)
 
 //==============================================================================
 /**
+ * @brief  Lua: B.irq_connect(irq, line, port|nil)
+ */
+//==============================================================================
+static int l_irq_connect(lua_State *L)
+{
+        lua_Integer n = luaL_checkinteger(L, 1);
+        lua_Integer line = luaL_checkinteger(L, 2);
+        lua_Integer port = luaL_optinteger(L, 3, -1);
+        luaL_argcheck(L, n >= 0 && n < IRQ_COUNT, 1, "invalid IRQ controller");
+        luaL_argcheck(L, line >= 0 && line < IRQ_LINES, 2, "invalid IRQ line");
+        luaL_argcheck(L, port >= -1 && port < GPIO_PORTS, 3, "invalid port");
+
+        pthread_mutex_lock(&board.mtx);
+        board.irq[n][line].port = (int)port + 1;
+        pthread_mutex_unlock(&board.mtx);
+
+        return 0;
+}
+
+//==============================================================================
+/**
  * @brief  Lua: B.irq_get_counter(irq, line) -> count
  */
 //==============================================================================
@@ -2271,7 +2358,7 @@ static int l_irq_get_counter(lua_State *L)
         luaL_argcheck(L, line >= 0 && line < IRQ_LINES, 2, "invalid IRQ line");
 
         pthread_mutex_lock(&board.mtx);
-        lua_Integer count = board.irq_counter[n][line];
+        lua_Integer count = board.irq[n][line].counter;
         pthread_mutex_unlock(&board.mtx);
 
         lua_pushinteger(L, count);
@@ -2293,7 +2380,7 @@ static int l_irq_set_counter(lua_State *L)
         luaL_argcheck(L, count >= 0 && count <= UINT32_MAX, 3, "invalid count");
 
         pthread_mutex_lock(&board.mtx);
-        board.irq_counter[n][line] = (uint32_t)count;
+        board.irq[n][line].counter = (uint32_t)count;
         pthread_mutex_unlock(&board.mtx);
 
         return 0;
@@ -2770,6 +2857,7 @@ static bool board_load(void)
                 {"adc_set", l_adc_set},
                 {"adc_get", l_adc_get},
                 {"pwm_get", l_pwm_get},
+                {"irq_connect", l_irq_connect},
                 {"irq_get_counter", l_irq_get_counter},
                 {"irq_set_counter", l_irq_set_counter},
                 {"eth_attach", l_eth_attach},
@@ -3474,7 +3562,9 @@ void _host_board_gpio_output(int port, uint32_t state, uint32_t changed)
 
         pthread_mutex_lock(&board.mtx);
 
+        uint32_t before = port_level(port);
         board.out_state[port] = state;
+        count_edges(port, before);
 
         queue_event(&(event_t){
                 .type = EVENT__GPIO_OUTPUT,
@@ -3537,7 +3627,7 @@ int _host_board_adc_read(int adc, int channel, uint32_t *uv)
 
 //==============================================================================
 /**
- * @brief  Number of pulses counted on an IRQ line set by board.
+ * @brief  Number of pulses counted on an IRQ line.
  *
  * @param  irq          IRQ controller number
  * @param  line         IRQ line number
@@ -3553,10 +3643,78 @@ int _host_board_irq_counter(int irq, int line, uint32_t *count)
         }
 
         pthread_mutex_lock(&board.mtx);
-        *count = board.irq_counter[irq][line];
+        *count = board.irq[irq][line].counter;
         pthread_mutex_unlock(&board.mtx);
 
         return 0;
+}
+
+//==============================================================================
+/**
+ * @brief  Trigger of an IRQ line: edges of the connected pin that are counted.
+ *
+ * @param  irq          IRQ controller number
+ * @param  line         IRQ line number
+ * @param  falling      falling edge is counted
+ * @param  rising       rising edge is counted
+ */
+//==============================================================================
+void _host_board_irq_configure(int irq, int line, bool falling, bool rising)
+{
+        if ((irq < 0) || (irq >= IRQ_COUNT) || (line < 0) || (line >= IRQ_LINES)) {
+                return;
+        }
+
+        pthread_mutex_lock(&board.mtx);
+        board.irq[irq][line].falling = falling;
+        board.irq[irq][line].rising = rising;
+        pthread_mutex_unlock(&board.mtx);
+}
+
+//==============================================================================
+/**
+ * @brief  Port of the pin connected to an IRQ line selected by system.
+ *
+ * @param  irq          IRQ controller number
+ * @param  line         IRQ line number
+ * @param  port         port index, -1: pin connected by board script
+ *
+ * @return 0 on success, -1 if controller, line or port does not exist.
+ */
+//==============================================================================
+int _host_board_irq_connect(int irq, int line, int port)
+{
+        if ((irq < 0) || (irq >= IRQ_COUNT) || (line < 0) || (line >= IRQ_LINES) || (port < -1) ||
+                (port >= GPIO_PORTS)) {
+                return -1;
+        }
+
+        pthread_mutex_lock(&board.mtx);
+        board.irq[irq][line].sys_port = port + 1;
+        pthread_mutex_unlock(&board.mtx);
+
+        return 0;
+}
+
+//==============================================================================
+/**
+ * @brief  Software trigger of an IRQ line (counted when the line is enabled).
+ *
+ * @param  irq          IRQ controller number
+ * @param  line         IRQ line number
+ */
+//==============================================================================
+void _host_board_irq_trigger(int irq, int line)
+{
+        if ((irq < 0) || (irq >= IRQ_COUNT) || (line < 0) || (line >= IRQ_LINES)) {
+                return;
+        }
+
+        pthread_mutex_lock(&board.mtx);
+        if (board.irq[irq][line].falling || board.irq[irq][line].rising) {
+                board.irq[irq][line].counter++;
+        }
+        pthread_mutex_unlock(&board.mtx);
 }
 
 //==============================================================================

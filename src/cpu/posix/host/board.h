@@ -50,7 +50,7 @@ extern "C" {
   Exported macros
 ==============================================================================*/
 /** version of board interface */
-#define _HOST_BOARD_INTERFACE_VERSION 10
+#define _HOST_BOARD_INTERFACE_VERSION 11
 
 /** I2C address flag: 10-bit address */
 #define _HOST_BOARD_I2C_ADDR_10BIT 0x8000
@@ -149,7 +149,8 @@ extern void _host_board_pwm_output(int pwm, int channel, bool enabled, uint32_t 
         uint32_t reload, uint32_t value);
 
 /**
- * @brief  Number of pulses counted on an IRQ line (set by board, e.g. tachometer).
+ * @brief  Number of pulses counted on an IRQ line: edges of connected pin selected
+ *         by the trigger or value set by board (e.g. tachometer).
  *
  * @param  irq          IRQ controller number (IRQ driver major, board script name "IRQ:<major>")
  * @param  line         IRQ line number (IRQ driver minor)
@@ -158,6 +159,36 @@ extern void _host_board_pwm_output(int pwm, int channel, bool enabled, uint32_t 
  * @return 0 on success, -1 if controller or line does not exist.
  */
 extern int _host_board_irq_counter(int irq, int line, uint32_t *count);
+
+/**
+ * @brief  Trigger of an IRQ line: edges of the connected pin that are counted.
+ *
+ * @param  irq          IRQ controller number
+ * @param  line         IRQ line number
+ * @param  falling      falling edge is counted
+ * @param  rising       rising edge is counted
+ */
+extern void _host_board_irq_configure(int irq, int line, bool falling, bool rising);
+
+/**
+ * @brief  Port of the pin connected to an IRQ line selected by system (driver
+ *         interface), it is used instead of the pin connected by board script.
+ *
+ * @param  irq          IRQ controller number
+ * @param  line         IRQ line number
+ * @param  port         port index, -1: pin connected by board script
+ *
+ * @return 0 on success, -1 if controller, line or port does not exist.
+ */
+extern int _host_board_irq_connect(int irq, int line, int port);
+
+/**
+ * @brief  Software trigger of an IRQ line (counted when the line is enabled).
+ *
+ * @param  irq          IRQ controller number
+ * @param  line         IRQ line number
+ */
+extern void _host_board_irq_trigger(int irq, int line);
 
 /**
  * @brief  I2C master: START or repeated START condition.

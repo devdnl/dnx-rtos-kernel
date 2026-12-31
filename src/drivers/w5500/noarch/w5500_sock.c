@@ -103,6 +103,7 @@ typedef struct {
 struct w5500_sockmode {
         ksem_t *sem; /* INTn pin */
         bool irq;
+        u8_t irq_line; /* attached line (configuration can be changed when the chip is stopped) */
         u8_t reserved;
         u32_t events;
         SOCKIF_address_t addr;
@@ -1614,15 +1615,14 @@ int _w5500_sock_chip_started(W5500_t *hdl)
 
         if (!err && hdl->conf.irq_pin_used && !sm->irq) {
 #if __ENABLE_IRQ__ > 0
-                err = sys_semaphore_create(1, 0, &sm->sem);
+                if (!sm->sem) {
+                        err = sys_semaphore_create(1, 0, &sm->sem);
+                }
                 if (!err) {
                         err = _IRQ_DDI_attach(hdl->conf.irq_pin_idx, hdl->conf.irq_port_idx,
                                 IRQ_CONFIG__TRIGGER_ON_FALLING_EDGE, irq_handler, hdl);
                         sm->irq = !err;
-                        if (err) {
-                                sys_semaphore_destroy(sm->sem);
-                                sm->sem = NULL;
-                        }
+                        sm->irq_line = hdl->conf.irq_pin_idx;
                 }
 #else
                 dev_dbg(hdl, "IRQ driver is not in the kernel");
@@ -1635,12 +1635,48 @@ int _w5500_sock_chip_started(W5500_t *hdl)
 
 //==============================================================================
 /**
+ * @brief  Function releases line of INTn pin.
+ * @param  hdl          driver handle
+ */
+//==============================================================================
+static void irq_detach(W5500_t *hdl)
+{
+#if __ENABLE_IRQ__ > 0
+        if (hdl->sm->irq) {
+                _IRQ_DDI_detach(hdl->sm->irq_line);
+                hdl->sm->irq = false;
+        }
+#else
+        UNUSED_ARG1(hdl);
+#endif
+}
+
+//==============================================================================
+/**
+ * @brief  Function releases memory of the socket mode.
+ * @param  hdl          driver handle
+ */
+//==============================================================================
+static void sockmode_free(W5500_t *hdl)
+{
+        irq_detach(hdl);
+
+        if (hdl->sm->sem) {
+                sys_semaphore_destroy(hdl->sm->sem);
+        }
+
+        sys_free(cast(void **, &hdl->sm));
+}
+
+//==============================================================================
+/**
  * @brief  Function handles stop of chip (called by _w5500_stop()).
  * @param  hdl          driver handle
  */
 //==============================================================================
 void _w5500_sock_chip_stopped(W5500_t *hdl)
 {
+        irq_detach(hdl);
         abort_connections(hdl);
 
         for (size_t i = 0; i < HANDLES; i++) {
@@ -1711,7 +1747,7 @@ static int sockmode_start(W5500_t *hdl)
                 }
 
                 if (err) {
-                        sys_free(cast(void **, &hdl->sm));
+                        sockmode_free(hdl);
                 }
         }
 
@@ -1729,15 +1765,7 @@ static int sockmode_stop(W5500_t *hdl)
 {
         int err = _w5500_stop(hdl);
         if (!err) {
-#if __ENABLE_IRQ__ > 0
-                if (hdl->sm->irq) {
-                        _IRQ_DDI_detach(hdl->conf.irq_pin_idx);
-                }
-#endif
-                if (hdl->sm->sem) {
-                        sys_semaphore_destroy(hdl->sm->sem);
-                }
-                sys_free(cast(void **, &hdl->sm));
+                sockmode_free(hdl);
         }
 
         return err;

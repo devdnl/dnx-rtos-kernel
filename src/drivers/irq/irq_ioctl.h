@@ -41,6 +41,8 @@ IRQ device and vice versa.
 \li stm32f4
 \li stm32f7
 \li stm32h7
+\li posix (simulator: IRQ:0, lines 0..15, GPIO pins are connected to lines by the
+    board script, `irq.connect()`)
 
 \section drv-irq-ddesc Details
 \subsection drv-irq-ddesc-num Meaning of major and minor numbers

@@ -1,7 +1,7 @@
 /*==============================================================================
 File    pwm.c
 
-Author  
+Author
 
 Brief   PWM driver, POSIX simulator (the signal is not generated: settings of
         channels are passed to the board model)
@@ -174,13 +174,13 @@ API_MOD_CLOSE(PWM, void *device_handle, bool force)
  * @param[in ]           count                  number of bytes to write
  * @param[in ][out]     *fpos                   file position
  * @param[out]          *wrcnt                  number of written bytes
- * @param[in ]           mdoe                   file access attributes
+ * @param[in ]           mode                   file access attributes
  *
  * @return One of errno value (errno.h).
  */
 //==============================================================================
 API_MOD_WRITE(PWM, void *device_handle, const u8_t *src, size_t count, fpos_t *fpos, size_t *wrcnt,
-        enum vfs_rd_mode mode)
+        enum vfs_wr_mode mode)
 {
         UNUSED_ARG1(mode);
 
@@ -209,12 +209,12 @@ API_MOD_WRITE(PWM, void *device_handle, const u8_t *src, size_t count, fpos_t *f
  * @param[in ]           count                  number of bytes to read
  * @param[in ][out]     *fpos                   file position
  * @param[out]          *rdcnt                  number of read bytes
- * @param[in ]           mdoe                   file access attributes
+ * @param[in ]           mode                   file access attributes
  *
  * @return One of errno value (errno.h).
  */
 //==============================================================================
-API_MOD_READ(PWM, void *device_handle, u8_t *dst, size_t count, fpos_t *fpos, size_t *rdcnt, enum vfs_wr_mode mode)
+API_MOD_READ(PWM, void *device_handle, u8_t *dst, size_t count, fpos_t *fpos, size_t *rdcnt, enum vfs_rd_mode mode)
 {
         UNUSED_ARG1(mode);
 

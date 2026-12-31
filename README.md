@@ -81,7 +81,7 @@ syntax in `IOCTL_DEVICE__CONFIGURE_STR` (`src/include/drivers/class/device/ioctl
 | ETH      | Ethernet MAC                         | stm32f1, stm32f4, stm32f7, stm32h7 |
 | GPIO     | general purpose I/O                  | all |
 | I2C      | I2C bus                              | stm32f1, stm32f3, stm32f4, stm32f7, stm32h7 |
-| IRQ      | external interrupts                  | stm32f1, stm32f3, stm32f4, stm32f7 |
+| IRQ      | external interrupts                  | stm32f1, stm32f3, stm32f4, stm32f7, stm32h7, posix |
 | LTDC     | LCD-TFT display controller           | stm32f7, stm32h7 |
 | NVM      | internal flash memory                | stm32f1, stm32f4, stm32f7, stm32h7 |
 | PWM      | pulse width modulation               | stm32f1, stm32f3, stm32f4, stm32f7, posix |
