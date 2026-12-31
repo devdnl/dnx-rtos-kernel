@@ -1610,6 +1610,55 @@ int _host_adc_read(int adc, int channel, uint32_t *uv)
 
 //==============================================================================
 /**
+ * @brief  Settings of PWM channel were changed by system (board model).
+ *
+ * @param  pwm          PWM timer number
+ * @param  channel      channel
+ * @param  enabled      channel is enabled
+ * @param  clock        timer clock [Hz]
+ * @param  prescaler    timer prescaler (1..65536)
+ * @param  reload       timer reload value (top)
+ * @param  value        PWM value
+ */
+//==============================================================================
+void _host_pwm_output(int pwm, int channel, bool enabled, uint32_t clock, uint32_t prescaler, uint32_t reload,
+        uint32_t value)
+{
+        if (host.board) {
+                lock();
+                _host_board_pwm_output(pwm, channel, enabled, clock, prescaler, reload, value);
+                unlock();
+        }
+}
+
+//==============================================================================
+/**
+ * @brief  Number of pulses counted on an IRQ line (board model). Without the
+ *         board model all lines count 0.
+ *
+ * @param  irq          IRQ controller number
+ * @param  line         IRQ line number
+ * @param  count        number of pulses counted on the line
+ *
+ * @return 0 on success, -1 if controller or line does not exist.
+ */
+//==============================================================================
+int _host_irq_counter(int irq, int line, uint32_t *count)
+{
+        *count = 0;
+
+        if (host.board) {
+                lock();
+                int r = _host_board_irq_counter(irq, line, count);
+                unlock();
+                return r;
+        }
+
+        return ((irq == 0) && (line >= 0) && (line < 16)) ? 0 : -1;
+}
+
+//==============================================================================
+/**
  * @brief  I2C master: START or repeated START condition (board model). Bus
  *         without board model has no devices (address is not acknowledged).
  *

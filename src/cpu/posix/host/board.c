@@ -59,6 +59,10 @@
 #define GPIO_PORTS      26  /* PA..PZ */
 #define ADC_COUNT       4   /* ADC:0..ADC:3 */
 #define ADC_CHANNELS    18  /* 0..15, 16: temperature sensor, 17: internal reference */
+#define PWM_COUNT       14  /* PWM:0..PWM:13 */
+#define PWM_CHANNELS    4
+#define IRQ_COUNT       1   /* IRQ:0 */
+#define IRQ_LINES       16  /* EXTI lines 0..15 */
 #define GPIO_PINS       32
 #define EVENT_QUEUE_LEN 1024
 #define I2C_BUSES       16
@@ -89,7 +93,17 @@ typedef enum {
         EVENT__PANEL_MESSAGE,
         EVENT__PANEL_DISCONNECT,
         EVENT__UART_CONFIG,
+        EVENT__PWM_OUTPUT,
 } event_type_t;
+
+/* settings of PWM channel */
+typedef struct {
+        bool enabled;
+        uint32_t clock;     /* timer clock [Hz] */
+        uint32_t prescaler; /* 1..65536 */
+        uint32_t reload;
+        uint32_t value;
+} pwm_channel_t;
 
 typedef struct {
         event_type_t type;
@@ -97,6 +111,8 @@ typedef struct {
         uint32_t state;
         uint32_t changed;
         char *text;             /* panel message (allocated) */
+        int channel;            /* PWM channel */
+        pwm_channel_t pwm;      /* settings of PWM channel */
 } event_t;
 
 typedef enum {
@@ -217,6 +233,8 @@ static struct {
         uint32_t drive_mask[GPIO_PORTS];  /* pins driven by board */
         uint32_t drive_level[GPIO_PORTS]; /* levels of driven pins */
         uint32_t adc_uv[ADC_COUNT][ADC_CHANNELS]; /* voltages of ADC channels [uV] */
+        pwm_channel_t pwm[PWM_COUNT][PWM_CHANNELS]; /* current settings of PWM channels */
+        uint32_t irq_counter[IRQ_COUNT][IRQ_LINES]; /* pulses counted on IRQ lines */
         bool dci_attached[DCI_COUNT];     /* camera models attached to camera interfaces */
 
         pthread_mutex_t req_mtx;          /* one request at a time */
@@ -233,6 +251,7 @@ static struct {
         int ref_panel_event;
         int ref_uart_event;
         int ref_eth_event;
+        int ref_pwm_event;
 
         pthread_mutex_t uart_mtx;         /* UART ports */
         uart_port_t uart[UART_PORTS];
@@ -826,6 +845,81 @@ static const char PRELUDE[] =
         "    adc.set(name, 'temp', 0.76 + 0.0025 * (celsius - 25))\n"
         "end\n"
         "\n"
+        "-- pwm -------------------------------------------------------------------\n"
+        "pwm = {}\n"
+        "\n"
+        "local pwm_handlers = {}\n"
+        "\n"
+        "-- 'PWM:<major>', channel number\n"
+        "local function pwm_args(name, ch, fn)\n"
+        "    local n = major_of('PWM', name, B.PWM_COUNT, 3)\n"
+        "    if math.type(ch) ~= 'integer' or ch < 0 or ch >= B.PWM_CHANNELS then\n"
+        "        error(fn .. ': invalid channel: ' .. tostring(ch), 3)\n"
+        "    end\n"
+        "    return n, ch\n"
+        "end\n"
+        "\n"
+        "-- settings of channel (arguments: result of B.pwm_get()): frequency [Hz], duty 0..1,\n"
+        "-- the timer does not count when reload is 0 (constant output level)\n"
+        "local function pwm_state(enabled, clock, prescaler, reload, value)\n"
+        "    local s = {enabled = enabled, frequency = 0, duty = 0,\n"
+        "               value = value, reload = reload, prescaler = prescaler}\n"
+        "    if enabled then\n"
+        "        if reload > 0 then s.frequency = clock / prescaler / (reload + 1) end\n"
+        "        s.duty = math.min(value / (reload + 1), 1)\n"
+        "    end\n"
+        "    return s\n"
+        "end\n"
+        "\n"
+        "-- current settings of channel\n"
+        "function pwm.get(name, ch)\n"
+        "    local n, c = pwm_args(name, ch, 'pwm.get')\n"
+        "    return pwm_state(B.pwm_get(n, c))\n"
+        "end\n"
+        "\n"
+        "-- call fn(state, name, channel) when system changes settings of channel\n"
+        "function pwm.on_change(name, ch, fn)\n"
+        "    assert(type(fn) == 'function', 'pwm.on_change: function expected')\n"
+        "    local n, c = pwm_args(name, ch, 'pwm.on_change')\n"
+        "    local key = n * B.PWM_CHANNELS + c\n"
+        "    pwm_handlers[key] = pwm_handlers[key] or {}\n"
+        "    table.insert(pwm_handlers[key], {fn = fn, name = name})\n"
+        "end\n"
+        "\n"
+        "local function pwm_event(n, ch, ...)\n"
+        "    local list = pwm_handlers[n * B.PWM_CHANNELS + ch]\n"
+        "    if list then\n"
+        "        for _, h in ipairs(list) do call(h.fn, pwm_state(...), h.name, ch) end\n"
+        "    end\n"
+        "end\n"
+        "\n"
+        "-- irq -------------------------------------------------------------------\n"
+        "irq = {}\n"
+        "\n"
+        "-- 'IRQ:<major>', line number (IRQ driver minor)\n"
+        "local function irq_args(name, line, fn)\n"
+        "    local n = major_of('IRQ', name, B.IRQ_COUNT, 3)\n"
+        "    if math.type(line) ~= 'integer' or line < 0 or line >= B.IRQ_LINES then\n"
+        "        error(fn .. ': invalid line: ' .. tostring(line), 3)\n"
+        "    end\n"
+        "    return n, line\n"
+        "end\n"
+        "\n"
+        "-- number of pulses counted on line (the board sets it, the system reads\n"
+        "-- it with IOCTL_IRQ__GET_COUNTER)\n"
+        "function irq.counter(name, line)\n"
+        "    local n, l = irq_args(name, line, 'irq.counter')\n"
+        "    return B.irq_get_counter(n, l)\n"
+        "end\n"
+        "\n"
+        "function irq.set_counter(name, line, count)\n"
+        "    local n, l = irq_args(name, line, 'irq.set_counter')\n"
+        "    if math.type(count) ~= 'integer' or count < 0 or count > 4294967295 then\n"
+        "        error('irq.set_counter: invalid count: ' .. tostring(count), 3)\n"
+        "    end\n"
+        "    B.irq_set_counter(n, l, count)\n"
+        "end\n"
+        "\n"
         "-- eth -------------------------------------------------------------------\n"
         "eth = {}\n"
         "\n"
@@ -1131,7 +1225,7 @@ static const char PRELUDE[] =
         "end\n"
         "\n"
         "return next_timeout, run_timers, gpio_event, i2c_request, run_exit, spi_request, panel_event, uart_event,\n"
-        "       eth_event, dci_request\n";
+        "       eth_event, dci_request, pwm_event\n";
 
 /*==============================================================================
   Function definitions
@@ -2127,6 +2221,86 @@ static int l_adc_get(lua_State *L)
 
 //==============================================================================
 /**
+ * @brief  Push settings of PWM channel: enabled, clock, prescaler, reload, value.
+ *
+ * @param  L            Lua state
+ * @param  ch           settings of channel
+ *
+ * @return Number of pushed values.
+ */
+//==============================================================================
+static int push_pwm(lua_State *L, const pwm_channel_t *ch)
+{
+        lua_pushboolean(L, ch->enabled);
+        lua_pushinteger(L, ch->clock);
+        lua_pushinteger(L, ch->prescaler);
+        lua_pushinteger(L, ch->reload);
+        lua_pushinteger(L, ch->value);
+        return 5;
+}
+
+//==============================================================================
+/**
+ * @brief  Lua: B.pwm_get(pwm, channel) -> enabled, clock, prescaler, reload, value
+ */
+//==============================================================================
+static int l_pwm_get(lua_State *L)
+{
+        lua_Integer n = luaL_checkinteger(L, 1);
+        lua_Integer ch = luaL_checkinteger(L, 2);
+        luaL_argcheck(L, n >= 0 && n < PWM_COUNT, 1, "invalid PWM");
+        luaL_argcheck(L, ch >= 0 && ch < PWM_CHANNELS, 2, "invalid channel");
+
+        pthread_mutex_lock(&board.mtx);
+        pwm_channel_t cfg = board.pwm[n][ch];
+        pthread_mutex_unlock(&board.mtx);
+
+        return push_pwm(L, &cfg);
+}
+
+//==============================================================================
+/**
+ * @brief  Lua: B.irq_get_counter(irq, line) -> count
+ */
+//==============================================================================
+static int l_irq_get_counter(lua_State *L)
+{
+        lua_Integer n = luaL_checkinteger(L, 1);
+        lua_Integer line = luaL_checkinteger(L, 2);
+        luaL_argcheck(L, n >= 0 && n < IRQ_COUNT, 1, "invalid IRQ controller");
+        luaL_argcheck(L, line >= 0 && line < IRQ_LINES, 2, "invalid IRQ line");
+
+        pthread_mutex_lock(&board.mtx);
+        lua_Integer count = board.irq_counter[n][line];
+        pthread_mutex_unlock(&board.mtx);
+
+        lua_pushinteger(L, count);
+        return 1;
+}
+
+//==============================================================================
+/**
+ * @brief  Lua: B.irq_set_counter(irq, line, count)
+ */
+//==============================================================================
+static int l_irq_set_counter(lua_State *L)
+{
+        lua_Integer n = luaL_checkinteger(L, 1);
+        lua_Integer line = luaL_checkinteger(L, 2);
+        lua_Integer count = luaL_checkinteger(L, 3);
+        luaL_argcheck(L, n >= 0 && n < IRQ_COUNT, 1, "invalid IRQ controller");
+        luaL_argcheck(L, line >= 0 && line < IRQ_LINES, 2, "invalid IRQ line");
+        luaL_argcheck(L, count >= 0 && count <= UINT32_MAX, 3, "invalid count");
+
+        pthread_mutex_lock(&board.mtx);
+        board.irq_counter[n][line] = (uint32_t)count;
+        pthread_mutex_unlock(&board.mtx);
+
+        return 0;
+}
+
+//==============================================================================
+/**
  * @brief  Lua: B.eth_attach() -- Ethernet model is attached
  */
 //==============================================================================
@@ -2595,6 +2769,9 @@ static bool board_load(void)
                 {"uart_pending", l_uart_pending},
                 {"adc_set", l_adc_set},
                 {"adc_get", l_adc_get},
+                {"pwm_get", l_pwm_get},
+                {"irq_get_counter", l_irq_get_counter},
+                {"irq_set_counter", l_irq_set_counter},
                 {"eth_attach", l_eth_attach},
                 {"eth_send", l_eth_send},
                 {"dci_attach", l_dci_attach},
@@ -2622,6 +2799,14 @@ static bool board_load(void)
         lua_setfield(L, -2, "DCI_COUNT");
         lua_pushinteger(L, ADC_CHANNELS);
         lua_setfield(L, -2, "ADC_CHANNELS");
+        lua_pushinteger(L, PWM_COUNT);
+        lua_setfield(L, -2, "PWM_COUNT");
+        lua_pushinteger(L, PWM_CHANNELS);
+        lua_setfield(L, -2, "PWM_CHANNELS");
+        lua_pushinteger(L, IRQ_COUNT);
+        lua_setfield(L, -2, "IRQ_COUNT");
+        lua_pushinteger(L, IRQ_LINES);
+        lua_setfield(L, -2, "IRQ_LINES");
         lua_pushinteger(L, _HOST_BOARD_SPI_LSB_FIRST);
         lua_setfield(L, -2, "SPI_LSB_FIRST");
         lua_pushinteger(L, _HOST_BOARD_I2C_ADDR_10BIT);
@@ -2631,11 +2816,12 @@ static bool board_load(void)
         lcd_metatable(L);
         lua_setfield(L, -2, "LCD_METHODS");
 
-        if (lua_pcall(L, 1, 10, 1) != LUA_OK) {
+        if (lua_pcall(L, 1, 11, 1) != LUA_OK) {
                 board_log(lua_tostring(L, -1));
                 return false;
         }
 
+        board.ref_pwm_event = luaL_ref(L, LUA_REGISTRYINDEX);
         board.ref_dci_request = luaL_ref(L, LUA_REGISTRYINDEX);
         board.ref_eth_event = luaL_ref(L, LUA_REGISTRYINDEX);
         board.ref_uart_event = luaL_ref(L, LUA_REGISTRYINDEX);
@@ -2783,6 +2969,12 @@ static void *board_thread(void *arg)
                                 lua_pushinteger(board.L, events[i].port);
                                 lua_pushnil(board.L);
                                 call_ref(board.ref_uart_event, 3, 0);
+                                break;
+
+                        case EVENT__PWM_OUTPUT:
+                                lua_pushinteger(board.L, events[i].port);
+                                lua_pushinteger(board.L, events[i].channel);
+                                call_ref(board.ref_pwm_event, 2 + push_pwm(board.L, &events[i].pwm), 0);
                                 break;
                         }
 
@@ -3341,6 +3533,75 @@ int _host_board_adc_read(int adc, int channel, uint32_t *uv)
         pthread_mutex_unlock(&board.mtx);
 
         return 0;
+}
+
+//==============================================================================
+/**
+ * @brief  Number of pulses counted on an IRQ line set by board.
+ *
+ * @param  irq          IRQ controller number
+ * @param  line         IRQ line number
+ * @param  count        number of pulses counted on the line
+ *
+ * @return 0 on success, -1 if controller or line does not exist.
+ */
+//==============================================================================
+int _host_board_irq_counter(int irq, int line, uint32_t *count)
+{
+        if ((irq < 0) || (irq >= IRQ_COUNT) || (line < 0) || (line >= IRQ_LINES)) {
+                return -1;
+        }
+
+        pthread_mutex_lock(&board.mtx);
+        *count = board.irq_counter[irq][line];
+        pthread_mutex_unlock(&board.mtx);
+
+        return 0;
+}
+
+//==============================================================================
+/**
+ * @brief  Settings of PWM channel were changed by system (event is queued when
+ *         settings differ from the current ones).
+ *
+ * @param  pwm          PWM timer number
+ * @param  channel      channel
+ * @param  enabled      channel is enabled
+ * @param  clock        timer clock [Hz]
+ * @param  prescaler    timer prescaler (1..65536)
+ * @param  reload       timer reload value (top)
+ * @param  value        PWM value
+ */
+//==============================================================================
+void _host_board_pwm_output(int pwm, int channel, bool enabled, uint32_t clock, uint32_t prescaler, uint32_t reload,
+        uint32_t value)
+{
+        if ((pwm < 0) || (pwm >= PWM_COUNT) || (channel < 0) || (channel >= PWM_CHANNELS)) {
+                return;
+        }
+
+        pthread_mutex_lock(&board.mtx);
+
+        pwm_channel_t *ch = &board.pwm[pwm][channel];
+
+        if ((ch->enabled != enabled) || (ch->clock != clock) || (ch->prescaler != prescaler) ||
+                (ch->reload != reload) || (ch->value != value)) {
+
+                ch->enabled = enabled;
+                ch->clock = clock;
+                ch->prescaler = prescaler;
+                ch->reload = reload;
+                ch->value = value;
+
+                queue_event(&(event_t) {
+                        .type = EVENT__PWM_OUTPUT,
+                        .port = pwm,
+                        .channel = channel,
+                        .pwm = *ch,
+                });
+        }
+
+        pthread_mutex_unlock(&board.mtx);
 }
 
 //==============================================================================

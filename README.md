@@ -84,7 +84,7 @@ syntax in `IOCTL_DEVICE__CONFIGURE_STR` (`src/include/drivers/class/device/ioctl
 | IRQ      | external interrupts                  | stm32f1, stm32f3, stm32f4, stm32f7 |
 | LTDC     | LCD-TFT display controller           | stm32f7, stm32h7 |
 | NVM      | internal flash memory                | stm32f1, stm32f4, stm32f7, stm32h7 |
-| PWM      | pulse width modulation               | stm32f1, stm32f3, stm32f4, stm32f7 |
+| PWM      | pulse width modulation               | stm32f1, stm32f3, stm32f4, stm32f7, posix |
 | QSPI     | Quad-SPI flash memory                | stm32f4, stm32h7 |
 | RTC      | real time clock                      | stm32f1, stm32f4, stm32f7, stm32h7 |
 | SDMMC    | SD card interface (SDIO)             | stm32f4, stm32f7, stm32h7 |

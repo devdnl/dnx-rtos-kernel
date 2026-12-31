@@ -161,6 +161,13 @@ extern uint32_t _host_gpio_input(int port, uint32_t *level);
 /* ADC (board model): voltage of channel [uV], result: 0 or -1 (no channel) */
 extern int _host_adc_read(int adc, int channel, uint32_t *uv);
 
+/* PWM (board model): settings of channel, output frequency: clock / prescaler / (reload + 1) */
+extern void _host_pwm_output(int pwm, int channel, bool enabled, uint32_t clock, uint32_t prescaler, uint32_t reload,
+        uint32_t value);
+
+/* IRQ (board model): number of pulses counted on line, result: 0 or -1 (no line) */
+extern int _host_irq_counter(int irq, int line, uint32_t *count);
+
 /* random data of host generator, result: 0 or -1 */
 extern int _host_random(void *buf, size_t len);
 

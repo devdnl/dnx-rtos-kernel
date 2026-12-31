@@ -50,7 +50,7 @@ extern "C" {
   Exported macros
 ==============================================================================*/
 /** version of board interface */
-#define _HOST_BOARD_INTERFACE_VERSION 8
+#define _HOST_BOARD_INTERFACE_VERSION 10
 
 /** I2C address flag: 10-bit address */
 #define _HOST_BOARD_I2C_ADDR_10BIT 0x8000
@@ -133,6 +133,31 @@ extern uint32_t _host_board_gpio_input(int port, uint32_t *level);
  * @return 0 on success, -1 if converter or channel does not exist.
  */
 extern int _host_board_adc_read(int adc, int channel, uint32_t *uv);
+
+/**
+ * @brief  Settings of PWM channel were changed by system.
+ *
+ * @param  pwm          PWM timer number (PWM driver major, board script name "PWM:<major>")
+ * @param  channel      channel (PWM driver minor)
+ * @param  enabled      channel is enabled
+ * @param  clock        timer clock [Hz]
+ * @param  prescaler    timer prescaler (1..65536)
+ * @param  reload       timer reload value (top)
+ * @param  value        PWM value (output is high for value of reload + 1 timer cycles)
+ */
+extern void _host_board_pwm_output(int pwm, int channel, bool enabled, uint32_t clock, uint32_t prescaler,
+        uint32_t reload, uint32_t value);
+
+/**
+ * @brief  Number of pulses counted on an IRQ line (set by board, e.g. tachometer).
+ *
+ * @param  irq          IRQ controller number (IRQ driver major, board script name "IRQ:<major>")
+ * @param  line         IRQ line number (IRQ driver minor)
+ * @param  count        number of pulses counted on the line
+ *
+ * @return 0 on success, -1 if controller or line does not exist.
+ */
+extern int _host_board_irq_counter(int irq, int line, uint32_t *count);
 
 /**
  * @brief  I2C master: START or repeated START condition.
