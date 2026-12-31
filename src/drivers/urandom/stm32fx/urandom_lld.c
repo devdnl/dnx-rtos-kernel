@@ -47,6 +47,15 @@ Brief   Random number generator: entropy source of STM32 (RNG peripheral or weak
 #define UID_SIZE     12
 #define REPEAT_LIMIT 4
 
+/* clock of the RNG: STM32F410 AHB1, others AHB2 */
+#if defined(RCC_AHB1ENR_RNGEN)
+#define RNG_CLOCK_REG RCC->AHB1ENR
+#define RNG_CLOCK_EN  RCC_AHB1ENR_RNGEN
+#else
+#define RNG_CLOCK_REG RCC->AHB2ENR
+#define RNG_CLOCK_EN  RCC_AHB2ENR_RNGEN
+#endif
+
 /*==============================================================================
   Local object types
 ==============================================================================*/
@@ -87,7 +96,7 @@ URANDOM_source_t _URANDOM_LLD__init(void)
                         source = URANDOM_SOURCE__HARDWARE;
                 } else {
                         RNG->CR = 0;
-                        CLEAR_BIT(RCC->AHB2ENR, RCC_AHB2ENR_RNGEN);
+                        CLEAR_BIT(RNG_CLOCK_REG, RNG_CLOCK_EN);
                 }
 #endif
         }
@@ -106,7 +115,7 @@ void _URANDOM_LLD__deinit(void)
 #if defined(RNG)
                 if (source == URANDOM_SOURCE__HARDWARE) {
                         RNG->CR = 0;
-                        CLEAR_BIT(RCC->AHB2ENR, RCC_AHB2ENR_RNGEN);
+                        CLEAR_BIT(RNG_CLOCK_REG, RNG_CLOCK_EN);
                 }
 #endif
         }
@@ -164,8 +173,8 @@ int _URANDOM_LLD__read(u8_t *dst, size_t len)
 //==============================================================================
 static bool rng_start(void)
 {
-        SET_BIT(RCC->AHB2ENR, RCC_AHB2ENR_RNGEN);
-        (void)READ_BIT(RCC->AHB2ENR, RCC_AHB2ENR_RNGEN);
+        SET_BIT(RNG_CLOCK_REG, RNG_CLOCK_EN);
+        (void)READ_BIT(RNG_CLOCK_REG, RNG_CLOCK_EN);
 
 #if defined(RCC_D2CCIP2R_RNGSEL) || defined(RCC_CDCCIP2R_RNGSEL)
 #if defined(RCC_D2CCIP2R_RNGSEL)

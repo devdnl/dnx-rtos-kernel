@@ -74,8 +74,8 @@ syntax in `IOCTL_DEVICE__CONFIGURE_STR` (`src/include/drivers/class/device/ioctl
 | AFM      | alternative function manager         | stm32f1, stm32f4, stm32f7, stm32h7 |
 | CAN      | CAN bus                              | stm32f1, stm32f3, stm32f4, stm32f7, stm32h7 |
 | CLK      | clock configuration                  | all |
-| CRC      | CRC calculation unit                 | stm32f1, stm32f4 |
-| DCI      | digital camera interface             | stm32f4 |
+| CRC      | CRC calculation unit                 | stm32f1, stm32f4, stm32f7, stm32h7, posix |
+| DCI      | digital camera interface             | stm32f4, stm32f7, stm32h7, posix |
 | DMA      | direct memory access                 | stm32f1, stm32f3, stm32f4, stm32f7, stm32h7 |
 | EMI      | external memory interface (SDRAM)    | stm32f4, stm32f7, stm32h7 |
 | ETH      | Ethernet MAC                         | stm32f1, stm32f4, stm32f7, stm32h7 |
@@ -84,8 +84,8 @@ syntax in `IOCTL_DEVICE__CONFIGURE_STR` (`src/include/drivers/class/device/ioctl
 | IRQ      | external interrupts                  | stm32f1, stm32f3, stm32f4, stm32f7, stm32h7, posix |
 | LTDC     | LCD-TFT display controller           | stm32f7, stm32h7 |
 | NVM      | internal flash memory                | stm32f1, stm32f4, stm32f7, stm32h7 |
-| PWM      | pulse width modulation               | stm32f1, stm32f3, stm32f4, stm32f7, posix |
-| QSPI     | Quad-SPI flash memory                | stm32f4, stm32h7 |
+| PWM      | pulse width modulation               | stm32f1, stm32f3, stm32f4, stm32f7, stm32h7, posix |
+| QSPI     | Quad-SPI flash memory                | stm32f4, stm32f7, stm32h7 |
 | RTC      | real time clock                      | stm32f1, stm32f4, stm32f7, stm32h7 |
 | SDMMC    | SD card interface (SDIO)             | stm32f4, stm32f7, stm32h7 |
 | SND      | sound interface (SAI)                | stm32f4 |
@@ -94,7 +94,7 @@ syntax in `IOCTL_DEVICE__CONFIGURE_STR` (`src/include/drivers/class/device/ioctl
 | UART     | serial port                          | all |
 | USBD     | USB device: serial port (CDC ACM), HID, disks (mass storage) | stm32f1, stm32f4, stm32f7, stm32h7, posix |
 | USBH     | USB host: disks, serial, HID         | stm32f1 (F105, F107), stm32f4, stm32f7, stm32h7, rp20xx, posix |
-| WDG      | watchdog                             | stm32f1, stm32f4, stm32f7 |
+| WDG      | watchdog                             | stm32f1, stm32f4, stm32f7, stm32h7, posix |
 | CRYPT    | block device encryption (LUKS1)      | noarch |
 | CRYPTO   | /dev/crypto (cryptodev API): AES, SHA, HMAC | noarch; CRYP/HASH of stm32f4, stm32f7, stm32h7 |
 | DHT11    | DHT11 humidity/temperature sensor    | noarch |

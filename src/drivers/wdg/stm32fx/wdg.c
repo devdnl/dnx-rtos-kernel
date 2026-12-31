@@ -31,13 +31,21 @@ Brief    Watchdog driver.
 
 #if defined(ARCH_stm32f1)
 #include "stm32f1/stm32f10x.h"
+#define DBGMCU_IWDG_REG  DBGMCU->CR
 #define DBGMCU_IWDG_STOP DBGMCU_CR_DBG_IWDG_STOP
 #elif defined(ARCH_stm32f4)
 #include "stm32f4/stm32f4xx.h"
+#define DBGMCU_IWDG_REG  DBGMCU->APB1FZ
 #define DBGMCU_IWDG_STOP DBGMCU_APB1_FZ_DBG_IWDG_STOP
 #elif defined(ARCH_stm32f7)
 #include "stm32f7/stm32f7xx.h"
+#define DBGMCU_IWDG_REG  DBGMCU->APB1FZ
 #define DBGMCU_IWDG_STOP DBGMCU_APB1_FZ_DBG_IWDG_STOP
+#elif defined(ARCH_stm32h7)
+#include "stm32h7/stm32h7xx.h"
+#define IWDG             IWDG1 /* watchdog of the Cortex-M7 core */
+#define DBGMCU_IWDG_REG  DBGMCU->APB4FZ1
+#define DBGMCU_IWDG_STOP DBGMCU_APB4FZ1_DBG_IWDG1
 #endif
 
 /*==============================================================================
@@ -329,7 +337,7 @@ static inline void configure_wdg(void)
         IWDG->RLR = reload;
 
         if (__WDG_DISABLE_ON_DEBUG__) {
-                SET_BIT(DBGMCU->CR, DBGMCU_IWDG_STOP);
+                SET_BIT(DBGMCU_IWDG_REG, DBGMCU_IWDG_STOP);
         }
 }
 

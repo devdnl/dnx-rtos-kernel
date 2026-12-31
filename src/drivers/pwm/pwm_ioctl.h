@@ -34,6 +34,7 @@ possible to use timer as e.g. counter or in other usages.
 \li stm32f3
 \li stm32f4
 \li stm32f7
+\li stm32h7
 \li posix (simulator: PWM:0..PWM:13, channels 0..3, timer clock 72 MHz, settings
     of channels are passed to the board script, `pwm.on_change()`)
 
@@ -41,7 +42,9 @@ possible to use timer as e.g. counter or in other usages.
 \subsection drv-pwm-ddesc-num Meaning of major and minor numbers
 Major number select timer peripheral. Minor number select channel number.
 @note In STM32Fx CPUs TIM1,2,... are accessible by major number 0,1,... . This
-same situation is in case of channels.
+same situation is in case of channels. In STM32H7 also TIM15, TIM16, TIM17 (major
+numbers 14, 15, 16) and in STM32H72x/H73x TIM23, TIM24 (major numbers 22, 23) are
+available.
 
 \subsubsection drv-pwm-ddesc-numres Numeration restrictions
 Major number limit depends on number of timers accessible in the microcontroller.

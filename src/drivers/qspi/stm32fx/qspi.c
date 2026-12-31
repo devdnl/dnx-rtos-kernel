@@ -29,7 +29,7 @@ Brief   Quad SPI
 ==============================================================================*/
 #include "drivers/driver.h"
 #include "../qspi_ioctl.h"
-#include "stm32f4xx_hal_qspi.h"
+#include "stm32fx/stm32fxxx_hal_qspi.h"
 
 /*==============================================================================
   Local macros
@@ -39,6 +39,20 @@ Brief   Quad SPI
 #define _QSPI_MODE_POLLING 0
 #define _QSPI_MODE_IRQ     1
 #define _QSPI_MODE_DMA     2
+
+/* reads are split into commands: DMA2 (F4, F7) is limited to 65535 items, timeout is counted for a command */
+#define READ_BLOCK_SIZE 32768
+
+/* name of the interrupt handler in the vector table */
+#if defined(ARCH_stm32h7)
+#define QSPI_IRQ_HANDLER QUADSPI_OCTOSPI1_IRQHandler
+#elif defined(ARCH_stm32f7)
+#define QSPI_IRQ_HANDLER QUADSPI_IRQHandler
+#elif defined(STM32F469xx) || defined(STM32F479xx)
+#define QSPI_IRQ_HANDLER SAI2_QUADSPI_IRQHandler
+#else
+#define QSPI_IRQ_HANDLER QUADSPI_DSI_IRQHandler
+#endif
 
 /*==============================================================================
   Local object types
@@ -70,7 +84,12 @@ static int qspi_exit_memory_mapped_mode(QSPI_block_t *hdl);
 static u32_t get_memory_size(QSPI_block_t *hdl);
 static int command_to_hal(const QSPI_command_t *command, QSPI_CommandTypeDef *hal_cmd);
 static int wait_for_memory_to_be_ready(QSPI_block_t *hdl, u32_t timeout);
-static int register_DMA_channel(QSPI_block_t *hdl);
+static void recover_after_error(void);
+#if (__QSPI_CFG_MODE__ != _QSPI_MODE_POLLING)
+static int transfer_data(const QSPI_command_t *command);
+static void prepare_wait(void);
+static int wait_for_end(u32_t timeout);
+#endif
 
 /*==============================================================================
   Local object
@@ -120,6 +139,7 @@ API_MOD_INIT(QSPI, void **device_handle, u8_t major, u8_t minor, const char *con
         QSPI_block_t *hdl = *device_handle;
         hdl->major = major;
         hdl->minor = minor;
+        QSPI.block[minor] = hdl;
 
         if (not QSPI.mutex) {
                 err = sys_mutex_create(KMTX_TYPE_RECURSIVE, &QSPI.mutex);
@@ -323,13 +343,19 @@ API_MOD_READ(QSPI, void *device_handle, u8_t *dst, size_t count, fpos_t *fpos, s
 
         QSPI_command_t cmd = *hdl->config.read_command;
         cmd.address = *fpos;
-        cmd.data = dst;
-        cmd.data_size = count;
         cmd.direction = QSPI_DIRECTION__READ;
 
-        err = qspi_command(hdl, &cmd);
-        if (not err) {
-                *rdctr = count;
+        while (not err and (count > 0)) {
+                cmd.data = dst;
+                cmd.data_size = min(count, READ_BLOCK_SIZE);
+
+                err = qspi_command(hdl, &cmd);
+                if (not err) {
+                        *rdctr += cmd.data_size;
+                        dst += cmd.data_size;
+                        cmd.address += cmd.data_size;
+                        count -= cmd.data_size;
+                }
         }
 
         sys_mutex_unlock(QSPI.mutex);
@@ -463,14 +489,11 @@ static void release_resources(QSPI_block_t *hdl)
         }
 
         if (not used) {
-                if (QSPI.hqspi.hdma) {
-                        _DMA_DDI_release(QSPI.hqspi.hdma->dmad);
-                        sys_free(cast(void **, QSPI.hqspi.hdma));
-                }
-
                 if (QSPI.hqspi.Instance) {
                         HAL_QSPI_DeInit(&QSPI.hqspi);
                 }
+
+                HAL_QSPI_DMA_Release(&QSPI.hqspi);
 
                 if (QSPI.mutex) {
                         sys_mutex_destroy(QSPI.mutex);
@@ -594,14 +617,17 @@ static int wait_for_memory_to_be_ready(QSPI_block_t *hdl, u32_t timeout)
 
 #if (__QSPI_CFG_MODE__ == _QSPI_MODE_POLLING)
         err = HAL_QSPI_AutoPolling(&QSPI.hqspi, &hal_cmd, &auto_polling_cfg, timeout);
+        if (err) {
+                recover_after_error();
+        }
 
 #elif (__QSPI_CFG_MODE__ == _QSPI_MODE_IRQ) || (__QSPI_CFG_MODE__ == _QSPI_MODE_DMA)
+        prepare_wait();
         err = HAL_QSPI_AutoPolling_IT(&QSPI.hqspi, &hal_cmd, &auto_polling_cfg);
-        if (not err) {
-                err = sys_semaphore_wait(QSPI.sem_xfer_complete, timeout);
-                if (err) {
-                        HAL_QSPI_Abort(&QSPI.hqspi);
-                }
+        if (err) {
+                recover_after_error();
+        } else {
+                err = wait_for_end(timeout);
         }
 #endif
 
@@ -610,63 +636,87 @@ static int wait_for_memory_to_be_ready(QSPI_block_t *hdl, u32_t timeout)
 
 //==============================================================================
 /**
- * @brief  Register DMA channel.
+ * @brief  Abort operation after error. The HAL leaves the peripheral busy after
+ *         timeout (state: error or ready), so the next command would fail.
+ */
+//==============================================================================
+static void recover_after_error(void)
+{
+        __HAL_QSPI_DISABLE_IT(&QSPI.hqspi, QSPI_IT_TO | QSPI_IT_SM | QSPI_IT_FT | QSPI_IT_TC | QSPI_IT_TE);
+
+        QSPI.hqspi.State = HAL_QSPI_STATE_BUSY;
+        HAL_QSPI_Abort(&QSPI.hqspi);
+}
+
+#if (__QSPI_CFG_MODE__ != _QSPI_MODE_POLLING)
+//==============================================================================
+/**
+ * @brief  Prepare driver to wait for end of operation. Function must be called
+ *         before start. End of the previous operation (after timeout) is ignored.
+ */
+//==============================================================================
+static void prepare_wait(void)
+{
+        sys_semaphore_wait(QSPI.sem_xfer_complete, 0);
+}
+
+//==============================================================================
+/**
+ * @brief  Wait for end of operation started in IRQ or DMA mode. The operation is
+ *         aborted on error.
  *
- * @param  hdl          device handle
+ * @param  timeout      timeout in milliseconds
  *
  * @return One of errno value.
  */
 //==============================================================================
-static int register_DMA_channel(QSPI_block_t *hdl)
+static int wait_for_end(u32_t timeout)
 {
-        UNUSED_ARG1(hdl);
+        int err = sys_semaphore_wait(QSPI.sem_xfer_complete, timeout);
 
-        QSPI_DMA_HandleTypeDef *dmah;
+        if (not err and (HAL_QSPI_GetError(&QSPI.hqspi) != HAL_QSPI_ERROR_NONE)) {
+                err = EIO;
+        }
 
-        int err = sys_zalloc(sizeof(*dmah), cast(void **, &dmah));
         if (err) {
-                return err;
+                recover_after_error();
         }
-
-        dmah->dmad = _DMA_DDI_reserve(_DMA_DDI_DMA2, 7);
-        if (!dmah->dmad) {
-                sys_free(cast(void **, &dmah));
-                return EBUSY;
-        }
-
-        // clang-format off
-        dmah->Config.user_ctx                     = &QSPI.hqspi;
-        dmah->Config.cb_finish                    = NULL;
-        dmah->Config.cb_half                      = NULL;
-        dmah->Config.cb_next                      = NULL;
-        dmah->Config.data_number                  = 0;
-        dmah->Config.peripheral_address           = cast(u32_t, &QSPI.hqspi.Instance->DR);
-        dmah->Config.memory_address[0]            = 0;
-        dmah->Config.memory_address[1]            = 0;
-        dmah->Config.IRQ_priority                 = __QSPI_CFG_IRQ_PRIORITY__;
-        dmah->Config.channel                      = 3;
-        dmah->Config.release                      = false;
-        dmah->Config.mode                         = _DMA_DDI_MODE_FIFO;
-        dmah->Config.fifo_threshold               = _DMA_DDI_FIFO_THRESHOLD_FULL;
-        dmah->Config.memory_burst                 = _DMA_DDI_MEMORY_BURST_SINGLE_TRANSFER;
-        dmah->Config.peripheral_burst             = _DMA_DDI_PERIPHERAL_BURST_SINGLE_TRANSFER;
-        dmah->Config.double_buffer_mode           = _DMA_DDI_DOUBLE_BUFFER_MODE_DISABLED;
-        dmah->Config.priority_level               = _DMA_DDI_PRIORITY_LEVEL_LOW;
-        dmah->Config.peripheral_increment_offset  = _DMA_DDI_PERIPHERAL_INCREMENT_OFFSET_ACCORDING_TO_PERIPHERAL_SIZE;
-        dmah->Config.memory_data_size             = _DMA_DDI_MEMORY_DATA_SIZE_BYTE;
-        dmah->Config.peripheral_data_size         = _DMA_DDI_PERIPHERAL_DATA_SIZE_BYTE;
-        dmah->Config.memory_address_increment     = _DMA_DDI_MEMORY_ADDRESS_POINTER_INCREMENTED;
-        dmah->Config.peripheral_address_increment = _DMA_DDI_PERIPHERAL_ADDRESS_POINTER_IS_FIXED;
-        dmah->Config.circular_mode                = _DMA_DDI_CIRCULAR_MODE_DISABLED;
-        dmah->Config.transfer_direction           = _DMA_DDI_TRANSFER_DIRECTION_MEMORY_TO_PERIPHERAL;
-        dmah->Config.flow_controller              = _DMA_DDI_FLOW_CONTROLLER_DMA;
-        // clang-format on
-
-        dmah->Parent = &QSPI.hqspi;
-        QSPI.hqspi.hdma = dmah;
 
         return err;
 }
+
+//==============================================================================
+/**
+ * @brief  Transfer data of the command in IRQ or DMA mode.
+ *
+ * @param  command      command (already sent to the peripheral)
+ *
+ * @return One of errno value.
+ */
+//==============================================================================
+static int transfer_data(const QSPI_command_t *command)
+{
+        bool read = (command->direction == QSPI_DIRECTION__READ);
+        int err = 0;
+
+        prepare_wait();
+
+        if (HAL_QSPI_DMA_IsUsable(&QSPI.hqspi, command->data, command->data_size)) {
+                err = read ? HAL_QSPI_Receive_DMA(&QSPI.hqspi, command->data)
+                           : HAL_QSPI_Transmit_DMA(&QSPI.hqspi, command->data);
+        } else {
+                err = read ? HAL_QSPI_Receive_IT(&QSPI.hqspi, command->data)
+                           : HAL_QSPI_Transmit_IT(&QSPI.hqspi, command->data);
+        }
+
+        if (err) {
+                recover_after_error();
+                return EIO;
+        }
+
+        return wait_for_end(__QSPI_CFG_TIMEOUT__);
+}
+#endif
 
 //==============================================================================
 /**
@@ -874,9 +924,7 @@ static int qspi_configure(QSPI_block_t *hdl, const QSPI_config_t *config)
         }
 
 #if (__QSPI_CFG_MODE__ == _QSPI_MODE_DMA)
-        if (not QSPI.hqspi.hdma) {
-                register_DMA_channel(hdl);
-        }
+        bool dma = HAL_QSPI_DMA_Reserve(&QSPI.hqspi);
 #endif
 
         if (not err) {
@@ -896,10 +944,10 @@ static int qspi_configure(QSPI_block_t *hdl, const QSPI_config_t *config)
                 dev_dbg(hdl, "using IRQ mode");
 
 #elif (__QSPI_CFG_MODE__ == _QSPI_MODE_DMA)
-                if (QSPI.hqspi.hdma) {
+                if (dma) {
                         dev_dbg(hdl, "using DMA mode");
                 } else {
-                        dev_dbg(hdl, "DMA channel busy - using IRQ mode");
+                        dev_dbg(hdl, "DMA not available - using IRQ mode");
                 }
 #else
 #error "Unknown driver mode!"
@@ -949,68 +997,24 @@ static int qspi_command(QSPI_block_t *hdl, const QSPI_command_t *command)
 
         err = HAL_QSPI_Command(&QSPI.hqspi, &hal_cmd, __QSPI_CFG_TIMEOUT__);
         if (err) {
+                recover_after_error();
                 return err;
         }
 
         if (command->data_size > 0) {
+#if (__QSPI_CFG_MODE__ == _QSPI_MODE_POLLING)
                 if (command->direction == QSPI_DIRECTION__READ) {
-#if (__QSPI_CFG_MODE__ == _QSPI_MODE_POLLING)
                         err = HAL_QSPI_Receive(&QSPI.hqspi, command->data, __QSPI_CFG_TIMEOUT__);
-
-#elif (__QSPI_CFG_MODE__ == _QSPI_MODE_IRQ)
-                        err = HAL_QSPI_Receive_IT(&QSPI.hqspi, command->data);
-                        if (not err) {
-                                err = sys_semaphore_wait(QSPI.sem_xfer_complete, __QSPI_CFG_TIMEOUT__);
-                                if (err) {
-                                        HAL_QSPI_Abort(&QSPI.hqspi);
-                                }
-                        }
-
-#elif (__QSPI_CFG_MODE__ == _QSPI_MODE_DMA)
-                        if (QSPI.hqspi.hdma) {
-                                err = HAL_QSPI_Receive_DMA(&QSPI.hqspi, command->data);
-                        } else {
-                                err = HAL_QSPI_Receive_IT(&QSPI.hqspi, command->data);
-                        }
-                        if (not err) {
-                                err = sys_semaphore_wait(QSPI.sem_xfer_complete, __QSPI_CFG_TIMEOUT__);
-                                if (err) {
-                                        HAL_QSPI_Abort(&QSPI.hqspi);
-                                }
-                        }
-#else
-#error "Unknown driver mode!"
-#endif
-
                 } else {
-#if (__QSPI_CFG_MODE__ == _QSPI_MODE_POLLING)
                         err = HAL_QSPI_Transmit(&QSPI.hqspi, command->data, __QSPI_CFG_TIMEOUT__);
-
-#elif (__QSPI_CFG_MODE__ == _QSPI_MODE_IRQ)
-                        err = HAL_QSPI_Transmit_IT(&QSPI.hqspi, command->data);
-                        if (not err) {
-                                err = sys_semaphore_wait(QSPI.sem_xfer_complete, __QSPI_CFG_TIMEOUT__);
-                                if (err) {
-                                        HAL_QSPI_Abort(&QSPI.hqspi);
-                                }
-                        }
-
-#elif (__QSPI_CFG_MODE__ == _QSPI_MODE_DMA)
-                        if (QSPI.hqspi.hdma) {
-                                err = HAL_QSPI_Transmit_DMA(&QSPI.hqspi, command->data);
-                        } else {
-                                err = HAL_QSPI_Transmit_IT(&QSPI.hqspi, command->data);
-                        }
-                        if (not err) {
-                                err = sys_semaphore_wait(QSPI.sem_xfer_complete, __QSPI_CFG_TIMEOUT__);
-                                if (err) {
-                                        HAL_QSPI_Abort(&QSPI.hqspi);
-                                }
-                        }
-#else
-#error "Unknown driver mode!"
-#endif
                 }
+
+                if (err) {
+                        recover_after_error();
+                }
+#else
+                err = transfer_data(command);
+#endif
         }
 
         return err;
@@ -1140,7 +1144,7 @@ void HAL_QSPI_TxCpltCallback(QSPI_HandleTypeDef *hqspi)
 
 //==============================================================================
 /**
- * @brief  Tx complete callback (IRQ & DMA).
+ * @brief  Status match callback (IRQ & DMA).
  *
  * @param  hqspi        QSPI instance
  */
@@ -1153,15 +1157,26 @@ void HAL_QSPI_StatusMatchCallback(QSPI_HandleTypeDef *hqspi)
 
 //==============================================================================
 /**
+ * @brief  Transfer error callback (IRQ & DMA).
+ *
+ * @param  hqspi        QSPI instance
+ */
+//==============================================================================
+void HAL_QSPI_ErrorCallback(QSPI_HandleTypeDef *hqspi)
+{
+        UNUSED(hqspi);
+        sys_semaphore_signal_from_ISR(QSPI.sem_xfer_complete, &QSPI.irq_yield);
+}
+
+//==============================================================================
+/**
  * @brief  QUADSPI interrupt.
  */
 //==============================================================================
-#if defined(STM32F469xx) || defined(STM32F479xx)
-void SAI2_QUADSPI_IRQHandler(void)
-#else
-void QUADSPI_DSI_IRQHandler(void)
-#endif
+void QSPI_IRQ_HANDLER(void)
 {
+        QSPI.irq_yield = false;
+
         HAL_QSPI_IRQHandler(&QSPI.hqspi);
 
         sys_thread_yield_from_ISR(QSPI.irq_yield);

@@ -29,7 +29,7 @@ Brief   Flexible Memory Controller
 Driver handles ...
 
 \section drv-emi-sup-arch Supported architectures
-\li stm32f4, stm32f7, stm32h7
+\li stm32f4 (only with FMC: STM32F42x, F43x, F446, F469, F479), stm32f7, stm32h7
 
 \section drv-emi-ddesc Details
 \subsection drv-emi-ddesc-num Meaning of major and minor numbers

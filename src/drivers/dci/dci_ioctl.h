@@ -30,6 +30,8 @@ Driver handles Digital Camera Interface.
 
 \section drv-dci-sup-arch Supported architectures
 \li stm32f4
+\li stm32f7
+\li stm32h7
 \li posix
 
 \section drv-dci-ddesc Details
@@ -38,7 +40,7 @@ Major number means peripheral number of camera interface (camera0, camera1, etc)
 Minor number should be set to 0.
 
 \subsubsection drv-dci-ddesc-numres Numeration restrictions
-The STM32F4 support only one camera interface, so major number is limited to 0.
+STM32 processors support only one camera interface, so major number is limited to 0.
 In the POSIX simulator the major number selects the camera model of the board
 (`DCI:<major>`, see sim-env/README.md), minor number has no meaning and should be
 set always to 0.
@@ -66,7 +68,7 @@ configuration.
 
 | Key          | Value  | Omitted       | Description |
 |--------------|--------|---------------|-------------|
-| `mem_region` | string | any region    | name of the memory region of the JPEG buffer (JPEG mode, DMA capable memory), stm32f4 only |
+| `mem_region` | string | any region    | name of the memory region of the JPEG buffer (JPEG mode, DMA capable memory), STM32 only |
 | `pattern`    | string | configuration | test image of the simulator: `bars`, `gray`, `grid`, POSIX simulator only |
 | `frame_time` | number | configuration | time of one frame in milliseconds (frame rate of the camera), POSIX simulator only |
 
@@ -96,9 +98,9 @@ keep up, e.g. because of the load of the bus of the external SDRAM) and
 synchronization errors are reported by `EIO`, so a damaged frame is never
 returned as a valid one.
 
-\subsubsection drv-dci-ddesc-read-sdram JPEG buffer in external SDRAM (stm32f4)
+\subsubsection drv-dci-ddesc-read-sdram JPEG buffer in external SDRAM (stm32f4, stm32f7, stm32h7)
 The buffer of the JPEG frame can be placed in the SDRAM: the memory port of the
-DMA2 has access to the FMC. The region is selected by the configuration string
+DMA has access to the FMC. The region is selected by the configuration string
 `mem_region=<name>` - the name of the heap region registered by the EMI driver
 (region of the type `HEAP`, regions `NOHEAP` are not allocated by the kernel).
 In the SDRAM the buffer can be bigger, up to 262140 bytes (the limit of the DMA

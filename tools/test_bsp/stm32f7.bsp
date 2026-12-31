@@ -4,10 +4,10 @@
 		["__ENABLE_AFM__"]="_YES_";
 		["__ENABLE_CAN__"]="_YES_";
 		["__ENABLE_CLK__"]="_YES_";
-		["__ENABLE_CRC__"]="_NO_";
+		["__ENABLE_CRC__"]="_YES_";
 		["__ENABLE_CRYPT__"]="_YES_";
 		["__ENABLE_CRYPTO__"]="_YES_";
-		["__ENABLE_DCI__"]="_NO_";
+		["__ENABLE_DCI__"]="_YES_";
 		["__ENABLE_DHT11__"]="_YES_";
 		["__ENABLE_DMA__"]="_YES_";
 		["__ENABLE_EMI__"]="_YES_";
@@ -29,7 +29,7 @@
 		["__ENABLE_ONEWIRE__"]="_YES_";
 		["__ENABLE_PART__"]="_YES_";
 		["__ENABLE_PWM__"]="_YES_";
-		["__ENABLE_QSPI__"]="_NO_";
+		["__ENABLE_QSPI__"]="_YES_";
 		["__ENABLE_RTC__"]="_YES_";
 		["__ENABLE_SDMMC__"]="_YES_";
 		["__ENABLE_SDSPI__"]="_YES_";
@@ -126,6 +126,14 @@
 		["__IRQ_LINE_7_MODE__"]="_IRQ_MODE_DISABLED";
 		["__IRQ_LINE_8_MODE__"]="_IRQ_MODE_DISABLED";
 		["__IRQ_LINE_9_MODE__"]="_IRQ_MODE_DISABLED";
+	};
+	["config/arch/common/qspi_flags.h"]={
+		["__QSPI_CFG_IRQ_PRIORITY__"]="__CPU_DEFAULT_IRQ_PRIORITY__";
+		["__QSPI_CFG_MMM_TIMEOUT_CYCLES__"]="128";
+		["__QSPI_CFG_MMM_TIMOUT_COUNTER__"]="QSPI_TIMEOUT_COUNTER_DISABLE";
+		["__QSPI_CFG_MODE__"]="_QSPI_MODE_DMA";
+		["__QSPI_CFG_POLLING_INTERVAL_CLKS__"]="128";
+		["__QSPI_CFG_TIMEOUT__"]="500";
 	};
 	["config/arch/common/usbd_flags.h"]={
 		["__USBD_CDC_PORTS__"]="2";
@@ -255,6 +263,33 @@
 		["__CUSTOM_LD_SCRIPT_FILE__"]="\"./config/custom_script.ld\"";
 		["__CUSTOM_LD_SCRIPT__"]="_NO_";
 		["__LD_SCRIPT__"]="STM32F76xxIxx";
+	};
+	["config/arch/stm32f7/dci_flags.h"]={
+		["__DCI_BYTES_PER_PIXEL__"]="2";
+		["__DCI_CAM_RES_X__"]="800";
+		["__DCI_CAM_RES_Y__"]="600";
+		["__DCI_CROP_HEIGHT__"]="1";
+		["__DCI_CROP_START_X__"]="0";
+		["__DCI_CROP_START_Y__"]="0";
+		["__DCI_CROP_WIDTH__"]="1";
+		["__DCI_CROP__"]="(0 << 2)";
+		["__DCI_EDM__"]="(0 << 10)";
+		["__DCI_ESS__"]="(0 << 4)";
+		["__DCI_FCRC__"]="(0 << 8)";
+		["__DCI_FEC__"]="0xFF";
+		["__DCI_FEU__"]="0xFF";
+		["__DCI_FSC__"]="0xFF";
+		["__DCI_FSU__"]="0xFF";
+		["__DCI_HSPOL__"]="(0 << 6)";
+		["__DCI_IRQ_PRIORITY__"]="12";
+		["__DCI_JPEG_TRANSFER_SIZE__"]="65536";
+		["__DCI_JPEG__"]="(0 << 3)";
+		["__DCI_LEC__"]="0xFF";
+		["__DCI_LEU__"]="0xFF";
+		["__DCI_LSC__"]="0xFF";
+		["__DCI_LSU__"]="0xFF";
+		["__DCI_PCKPOL__"]="(1 << 5)";
+		["__DCI_VSPOL__"]="(0 << 7)";
 	};
 	["config/arch/stm32f7/gpio_flags.h"]={
 		["__GPIO_PA_PIN_0_AF__"]="0";

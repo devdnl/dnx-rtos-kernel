@@ -30,6 +30,8 @@ Driver handles Quad SPI peripheral.
 
 \section drv-qspi-sup-arch Supported architectures
 \li stm32f4
+\li stm32f7
+\li stm32h7 (DMA mode uses a channel of the MDMA)
 
 \section drv-qspi-ddesc Details
 \subsection drv-qspi-ddesc-num Meaning of major and minor numbers
@@ -38,7 +40,7 @@ included in the peripheral. When dual-flash mode is enabled then is not possible
 to use blocks individually.
 
 \subsubsection drv-qspi-ddesc-numres Numeration restrictions
-In stm32f4 only 0 can be set as major number. Minor can be set from 0 to 1.
+Only 0 can be set as major number. Minor can be set from 0 to 1.
 
 \subsection drv-qspi-ddesc-init Driver initialization
 To initialize driver the following code can be used:

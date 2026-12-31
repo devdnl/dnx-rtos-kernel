@@ -30,8 +30,11 @@
 Driver handles CRC peripheral installed in the microcontroller.
 
 \section drv-crc-sup-arch Supported architectures
-\li STM32f1
-\li STM32f4
+\li stm32f1
+\li stm32f4
+\li stm32f7
+\li stm32h7
+\li posix (simulator, the same results as stm32f7 and stm32h7)
 
 \section drv-crc-ddesc Details
 \subsection drv-crc-ddesc-num Meaning of major and minor numbers
@@ -53,10 +56,17 @@ driver_release("CRC", 0, 0);
 
 \subsection drv-crc-ddesc-cfg Driver configuration
 Configuration is limited to selection of CRC polynomial and initial value.
-Those options can be not supported by all architectures.
+Those options are supported by stm32f7, stm32h7 and posix (32-bit polynomial, the least
+significant bit must be 1), other architectures return ENOTSUP. The default
+polynomial is 0x04C11DB7 and the initial value 0xFFFFFFFF. New values are used
+from the next write.
 
 \subsection drv-crc-ddesc-write Data write
-Data to the CRC device can be write as regular file.
+Data to the CRC device can be write as regular file. Calculation starts from the
+initial value at each write. Data are processed by 32-bit little-endian words
+(the most significant bit first). Bytes which do not fill the whole word are
+processed one by one by stm32f7, stm32h7 and posix, stm32f1 and stm32f4 process whole
+words only (smaller number of written bytes is returned).
 
 @code
 #include <stdio.h>
@@ -82,7 +92,7 @@ int_main(crc_ex, STACK_SIZE_2K, int argc, char *argv[])
 
             // read CRC
             fseek(dev, 0x0, SEEK_SET);
-            fread(global->CRC, sizeof(u32_t), 1, dev);
+            fread(&global->CRC, sizeof(u32_t), 1, dev);
 
             // close device
             fclose(dev);
@@ -122,7 +132,7 @@ int_main(crc_ex, STACK_SIZE_2K, int argc, char *argv[])
 
             // read CRC
             fseek(dev, 0x0, SEEK_SET);
-            fread(global->CRC, sizeof(u32_t), 1, dev);
+            fread(&global->CRC, sizeof(u32_t), 1, dev);
 
             // close device
             fclose(dev);

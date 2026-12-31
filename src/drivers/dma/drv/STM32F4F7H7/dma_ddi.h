@@ -354,28 +354,32 @@ typedef struct {
  -----------------------------------------------------------------------------*/
 typedef bool (*_MDMA_cb_t)(MDMA_Channel_TypeDef *stream, void *arg);
 
+/* hardware requests (trigger_selection) */
+#define _MDMA_DDI_TRIGGER_QUADSPI_FIFO_THRESHOLD    22
+#define _MDMA_DDI_TRIGGER_QUADSPI_TRANSFER_COMPLETE 23
+
 /*
  * MDMA configuration structure
  */
 typedef struct {
         void *user_ctx;
-        _MDMA_cb_t cb_channel_transfer_completed;
+        _MDMA_cb_t cb_channel_transfer_completed; /* called when channel is disabled: can start a new transfer */
         _MDMA_cb_t cb_block_transfer_completed;
         _MDMA_cb_t cb_block_transfer_repeat_completed;
         _MDMA_cb_t cb_buffer_transfer_completed;
-        _MDMA_cb_t cb_transfer_error;
+        _MDMA_cb_t cb_transfer_error; /* called when channel is disabled: can start a new transfer */
         u32_t source_address;
         u32_t destination_address;
-        u32_t buffer_transfer_length;
+        u32_t buffer_transfer_length; /* bytes per request (buffer transfer mode): 1-128 */
         u32_t link_address;
         u16_t block_repeat_destination_address_update;
         u16_t block_repeat_source_address_update;
-        u32_t block_repeat_count;
-        u32_t block_size;
+        u32_t block_repeat_count; /* 0: single block, max 4095 */
+        u32_t block_size;         /* bytes: 1-65536 */
         u32_t mask_address;
         u32_t mask_data;
         bool release;
-        u8_t trigger_selection;
+        u8_t trigger_selection; /* _MDMA_DDI_TRIGGER_... (hardware request mode) */
 
         enum {
                 _MDMA_DDI_SOFTWARE_REQUEST_DISABLE,
@@ -505,12 +509,12 @@ typedef struct {
         } block_repeat_source_address_update_mode :1;
 
         enum {
-                _MDMA_DDI_DESTINATION_BUS_SYSTEM_AXI,
+                _MDMA_DDI_DESTINATION_BUS_SYSTEM_AXI, /* bus of DTCM and ITCM is selected automatically */
                 _MDMA_DDI_DESTINATION_BUS_AHB_TCM
         } destination_bus :1;
 
         enum {
-                _MDMA_DDI_SOURCE_BUS_SYSTEM_AXI,
+                _MDMA_DDI_SOURCE_BUS_SYSTEM_AXI, /* bus of DTCM and ITCM is selected automatically */
                 _MDMA_DDI_SOURCE_BUS_AHB_TCM
         } source_bus :1;
 
@@ -642,6 +646,18 @@ extern void _MDMA_DDI_release(u32_t dmad);
  */
 //==============================================================================
 extern int _MDMA_DDI_transfer(u32_t dmad, _MDMA_DDI_config_t *config);
+
+//==============================================================================
+/**
+ * @brief Function abort configured transfer (callbacks are not called). Function
+ *        can be used in interrupt.
+ *
+ * @param dmad                  DMA descriptor.
+ *
+ * @return One of errno value.
+ */
+//==============================================================================
+extern int _MDMA_DDI_abort(u32_t dmad);
 
 //==============================================================================
 /**

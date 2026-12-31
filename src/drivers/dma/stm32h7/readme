@@ -1,2 +1,3 @@
-STM32H7 architecture use common STM32F4F7 driver in drv directory.
+STM32H7 architecture use common STM32F4F7H7 driver in drv directory (DMA1, DMA2).
+The MDMA controller is handled by mdma.c, interface: _MDMA_DDI_* in dma_ddi.h.
 Do not remove this directory due to build system compatibility.

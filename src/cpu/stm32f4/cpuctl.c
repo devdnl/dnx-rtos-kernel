@@ -200,9 +200,11 @@ void _cpuctl_init(void)
         if (CSR & RCC_CSR_PINRSTF) {
                 printk("  Pin reset");
         }
+#if defined(RCC_CSR_BORRSTF) /* not defined for STM32F412, STM32F413, STM32F423 */
         if (CSR & RCC_CSR_BORRSTF) {
                 printk("  BOR reset");
         }
+#endif
 #endif
 }
 

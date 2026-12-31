@@ -1,6 +1,6 @@
 /**
   ******************************************************************************
-  * @file    stm32h7xx_hal_qspi.c
+  * @file    stm32fxxx_hal_qspi.c
   * @author  MCD Application Team
   * @brief   QSPI HAL module driver.
   *          This file provides firmware functions to manage the following
@@ -225,7 +225,7 @@
   */
 
 /* Includes ------------------------------------------------------------------*/
-#include "stm32h7xx_hal_qspi.h"
+#include "stm32fxxx_hal_qspi.h"
 
 #if defined(QUADSPI)
 
@@ -255,6 +255,29 @@
 
 #define SystemCoreClock ((uint32_t)550000000UL)
 
+/* [dnx RTOS] smaller transfers are done by using interrupts (size of the FIFO) */
+#define QSPI_DMA_MIN_TRANSFER_SIZE 32U
+
+/* [dnx RTOS] STM32H7: the MDMA is used, limit of a single block, bigger transfers are split.
+   STM32F4, STM32F7: the DMA2 is used, limit of the transfer. */
+#if defined(ARCH_stm32h7)
+#define QSPI_DMA_MAX_BLOCK_SIZE 65536U
+#else
+#define QSPI_DMA_MAX_BLOCK_SIZE 65535U
+#define QSPI_DMA_STREAM         7
+#define QSPI_DMA_CHANNEL        3
+#endif
+
+/* [dnx RTOS] STM32F4, STM32F7: extra data can be written to the FIFO at the end of a read
+   transfer, the peripheral stays busy (workaround of the original HAL) */
+#if defined(ARCH_stm32h7)
+#define QSPI_CLEAR_BUSY_IT(hqspi)
+#define QSPI_CLEAR_BUSY(hqspi) HAL_OK
+#else
+#define QSPI_CLEAR_BUSY_IT(hqspi) HAL_QSPI_Abort_IT(hqspi)
+#define QSPI_CLEAR_BUSY(hqspi)    HAL_QSPI_Abort(hqspi)
+#endif
+
 /* Private macro -------------------------------------------------------------*/
 /** @defgroup QSPI_Private_Macros QSPI Private Macros
   * @{
@@ -270,10 +293,8 @@
 /* Private variables ---------------------------------------------------------*/
 
 /* Private function prototypes -----------------------------------------------*/
-// [dnx RTOS] static void QSPI_DMARxCplt(MDMA_HandleTypeDef *hmdma);
-// [dnx RTOS] static void QSPI_DMATxCplt(MDMA_HandleTypeDef *hmdma);
-// [dnx RTOS] static void QSPI_DMAError(MDMA_HandleTypeDef *hmdma);
-// [dnx RTOS] static void QSPI_DMAAbortCplt(MDMA_HandleTypeDef *hmdma);
+static HAL_StatusTypeDef QSPI_DMA_start(QSPI_HandleTypeDef *hqspi, uint32_t addr_reg); // [dnx RTOS]
+static HAL_StatusTypeDef QSPI_DMA_abort(QSPI_HandleTypeDef *hqspi);                    // [dnx RTOS]
 static HAL_StatusTypeDef QSPI_WaitFlagStateUntilTimeout(QSPI_HandleTypeDef *hqspi, uint32_t Flag, FlagStatus State, uint32_t Tickstart, uint32_t Timeout);
 static void QSPI_Config(QSPI_HandleTypeDef *hqspi, QSPI_CommandTypeDef *cmd, uint32_t FunctionalMode);
 
@@ -576,9 +597,12 @@ void HAL_QSPI_IRQHandler(QSPI_HandleTypeDef *hqspi)
         CLEAR_BIT(hqspi->Instance->CR, QUADSPI_CR_DMAEN);
 
         /* Disable the MDMA channel */
-        // [dnx RTOS] __HAL_MDMA_DISABLE(hqspi->hmdma);
+        // [dnx RTOS] channel is already disabled by the DMA driver
       }
 
+
+      /* Clear Busy bit */
+      QSPI_CLEAR_BUSY_IT(hqspi); // [dnx RTOS]
 
       /* Change state of QSPI */
       hqspi->State = HAL_QSPI_STATE_READY;
@@ -599,7 +623,7 @@ void HAL_QSPI_IRQHandler(QSPI_HandleTypeDef *hqspi)
         CLEAR_BIT(hqspi->Instance->CR, QUADSPI_CR_DMAEN);
 
         /* Disable the MDMA channel */
-        // [dnx RTOS] __HAL_MDMA_DISABLE(hqspi->hmdma);
+        // [dnx RTOS] channel is already disabled by the DMA driver
       }
       else
       {
@@ -621,6 +645,9 @@ void HAL_QSPI_IRQHandler(QSPI_HandleTypeDef *hqspi)
         }
       }
 
+
+      /* Workaround - Extra data written in the FIFO at the end of a read transfer */
+      QSPI_CLEAR_BUSY_IT(hqspi); // [dnx RTOS]
 
       /* Change state of QSPI */
       hqspi->State = HAL_QSPI_STATE_READY;
@@ -724,23 +751,25 @@ void HAL_QSPI_IRQHandler(QSPI_HandleTypeDef *hqspi)
       CLEAR_BIT(hqspi->Instance->CR, QUADSPI_CR_DMAEN);
 
       /* Disable the MDMA channel */
-      // [dnx RTOS] hqspi->hmdma->XferAbortCallback = QSPI_DMAAbortCplt;
-      // [dnx RTOS] if (HAL_MDMA_Abort_IT(hqspi->hmdma) != HAL_OK)
-      if (false) // [dnx RTOS]
+      // [dnx RTOS] abort is synchronous
+      if (QSPI_DMA_abort(hqspi) != HAL_OK)
       {
         /* Set error code to DMA */
         hqspi->ErrorCode |= HAL_QSPI_ERROR_DMA;
-
-        /* Change state of QSPI */
-        hqspi->State = HAL_QSPI_STATE_READY;
-
-        /* Error callback */
-#if (USE_HAL_QSPI_REGISTER_CALLBACKS == 1)
-        hqspi->ErrorCallback(hqspi);
-#else
-        HAL_QSPI_ErrorCallback(hqspi);
-#endif
       }
+
+      hqspi->RxXferCount = 0U;
+      hqspi->TxXferCount = 0U;
+
+      /* Change state of QSPI */
+      hqspi->State = HAL_QSPI_STATE_READY;
+
+      /* Error callback */
+#if (USE_HAL_QSPI_REGISTER_CALLBACKS == 1)
+      hqspi->ErrorCallback(hqspi);
+#else
+      HAL_QSPI_ErrorCallback(hqspi);
+#endif
     }
     else
     {
@@ -1024,6 +1053,8 @@ HAL_StatusTypeDef HAL_QSPI_Transmit(QSPI_HandleTypeDef *hqspi, uint8_t *pData, u
           /* Clear Transfer Complete bit */
           __HAL_QSPI_CLEAR_FLAG(hqspi, QSPI_FLAG_TC);
 
+          /* Clear Busy bit (extra data in the FIFO) */
+          status = QSPI_CLEAR_BUSY(hqspi); // [dnx RTOS]
         }
       }
 
@@ -1111,6 +1142,8 @@ HAL_StatusTypeDef HAL_QSPI_Receive(QSPI_HandleTypeDef *hqspi, uint8_t *pData, ui
           /* Clear Transfer Complete bit */
           __HAL_QSPI_CLEAR_FLAG(hqspi, QSPI_FLAG_TC);
 
+          /* Clear Busy bit (extra data in the FIFO) */
+          status = QSPI_CLEAR_BUSY(hqspi); // [dnx RTOS]
         }
       }
 
@@ -1267,112 +1300,59 @@ HAL_StatusTypeDef HAL_QSPI_Receive_IT(QSPI_HandleTypeDef *hqspi, uint8_t *pData)
   */
 HAL_StatusTypeDef HAL_QSPI_Transmit_DMA(QSPI_HandleTypeDef *hqspi, uint8_t *pData)
 {
-  UNUSED_ARG1(pData);
-  hqspi->ErrorCode = HAL_QSPI_ERROR_DMA;
-  return HAL_ERROR;
+  HAL_StatusTypeDef status = HAL_OK;
+  uint32_t data_size = (READ_REG(hqspi->Instance->DLR) + 1U);
 
-  //HAL_StatusTypeDef status = HAL_OK;
-  //uint32_t data_size = (READ_REG(hqspi->Instance->DLR) + 1U);
-  //
-  ///* Process locked */
-  //__HAL_LOCK(hqspi);
-  //
-  //if(hqspi->State == HAL_QSPI_STATE_READY)
-  //{
-  //  /* Clear the error code */
-  //  hqspi->ErrorCode = HAL_QSPI_ERROR_NONE;
-  //
-  //  if(pData != NULL )
-  //  {
-  //    /* Configure counters of the handle */
-  //    hqspi->TxXferCount = data_size;
-  //
-  //      /* Update state */
-  //      hqspi->State = HAL_QSPI_STATE_BUSY_INDIRECT_TX;
-  //
-  //      /* Clear interrupt */
-  //      __HAL_QSPI_CLEAR_FLAG(hqspi, (QSPI_FLAG_TE | QSPI_FLAG_TC));
-  //
-  //      /* Configure size and pointer of the handle */
-  //      hqspi->TxXferSize = hqspi->TxXferCount;
-  //      hqspi->pTxBuffPtr = pData;
-  //
-  //      /* Configure QSPI: CCR register with functional mode as indirect write */
-  //      MODIFY_REG(hqspi->Instance->CCR, QUADSPI_CCR_FMODE, QSPI_FUNCTIONAL_MODE_INDIRECT_WRITE);
-  //
-  //      /* Set the QSPI MDMA transfer complete callback */
-  //      hqspi->hmdma->XferCpltCallback = QSPI_DMATxCplt;
-  //
-  //      /* Set the MDMA error callback */
-  //      hqspi->hmdma->XferErrorCallback = QSPI_DMAError;
-  //
-  //      /* Clear the MDMA abort callback */
-  //      hqspi->hmdma->XferAbortCallback = NULL;
-  //
-  //      /* In Transmit mode , the MDMA destination is the QSPI DR register : Force the MDMA Destination Increment to disable */
-  //      MODIFY_REG(hqspi->hmdma->Instance->CTCR, (MDMA_CTCR_DINC | MDMA_CTCR_DINCOS) ,MDMA_DEST_INC_DISABLE);
-  //
-  //      /* Update MDMA configuration with the correct SourceInc field for Write operation */
-  //      if (hqspi->hmdma->Init.SourceDataSize == MDMA_SRC_DATASIZE_BYTE)
-  //      {
-  //        MODIFY_REG(hqspi->hmdma->Instance->CTCR, (MDMA_CTCR_SINC | MDMA_CTCR_SINCOS) , MDMA_SRC_INC_BYTE);
-  //      }
-  //      else if (hqspi->hmdma->Init.SourceDataSize == MDMA_SRC_DATASIZE_HALFWORD)
-  //      {
-  //        MODIFY_REG(hqspi->hmdma->Instance->CTCR, (MDMA_CTCR_SINC | MDMA_CTCR_SINCOS) , MDMA_SRC_INC_HALFWORD);
-  //      }
-  //      else if (hqspi->hmdma->Init.SourceDataSize == MDMA_SRC_DATASIZE_WORD)
-  //      {
-  //        MODIFY_REG(hqspi->hmdma->Instance->CTCR, (MDMA_CTCR_SINC | MDMA_CTCR_SINCOS) , MDMA_SRC_INC_WORD);
-  //      }
-  //      else
-  //      {
-  //        /* in case of incorrect source data size */
-  //        hqspi->ErrorCode |= HAL_QSPI_ERROR_DMA;
-  //        status = HAL_ERROR;
-  //      }
-  //
-  //      /* Enable the QSPI transmit MDMA */
-  //      if (HAL_MDMA_Start_IT(hqspi->hmdma, (uint32_t)pData, (uint32_t)&hqspi->Instance->DR, hqspi->TxXferSize, 1) == HAL_OK)
-  //      {
-  //        /* Process unlocked */
-  //        __HAL_UNLOCK(hqspi);
-  //
-  //        /* Enable the QSPI transfer error Interrupt */
-  //        __HAL_QSPI_ENABLE_IT(hqspi, QSPI_IT_TE);
-  //
-  //        /* Enable using MDMA by setting DMAEN, note that DMAEN bit is "reserved"
-  //           but no impact on H7 HW and it minimize the cost in the footprint */
-  //        SET_BIT(hqspi->Instance->CR, QUADSPI_CR_DMAEN);
-  //      }
-  //      else
-  //      {
-  //        status = HAL_ERROR;
-  //        hqspi->ErrorCode |= HAL_QSPI_ERROR_DMA;
-  //        hqspi->State = HAL_QSPI_STATE_READY;
-  //
-  //        /* Process unlocked */
-  //        __HAL_UNLOCK(hqspi);
-  //      }
-  //  }
-  //  else
-  //  {
-  //    hqspi->ErrorCode |= HAL_QSPI_ERROR_INVALID_PARAM;
-  //    status = HAL_ERROR;
-  //
-  //    /* Process unlocked */
-  //    __HAL_UNLOCK(hqspi);
-  //  }
-  //}
-  //else
-  //{
-  //  status = HAL_BUSY;
-  //
-  //  /* Process unlocked */
-  //  __HAL_UNLOCK(hqspi);
-  //}
-  //
-  //return status;
+  /* Process locked */
+  __HAL_LOCK(hqspi);
+
+  if(hqspi->State == HAL_QSPI_STATE_READY)
+  {
+    /* Clear the error code */
+    hqspi->ErrorCode = HAL_QSPI_ERROR_NONE;
+
+    if(pData != NULL )
+    {
+      /* Update state */
+      hqspi->State = HAL_QSPI_STATE_BUSY_INDIRECT_TX;
+
+      /* Clear interrupt */
+      __HAL_QSPI_CLEAR_FLAG(hqspi, (QSPI_FLAG_TE | QSPI_FLAG_TC));
+
+      /* Configure counters, size and pointer of the handle */
+      hqspi->TxXferCount = data_size;
+      hqspi->TxXferSize = data_size;
+      hqspi->pTxBuffPtr = pData;
+
+      /* Process unlocked */
+      __HAL_UNLOCK(hqspi);
+
+      /* [dnx RTOS] Start transfer of the peripheral and of the DMA */
+      status = QSPI_DMA_start(hqspi, 0U);
+      if (status != HAL_OK)
+      {
+        /* [dnx RTOS] state is not changed: the transfer must be aborted by HAL_QSPI_Abort() */
+        hqspi->ErrorCode |= HAL_QSPI_ERROR_DMA;
+      }
+    }
+    else
+    {
+      hqspi->ErrorCode |= HAL_QSPI_ERROR_INVALID_PARAM;
+      status = HAL_ERROR;
+
+      /* Process unlocked */
+      __HAL_UNLOCK(hqspi);
+    }
+  }
+  else
+  {
+    status = HAL_BUSY;
+
+    /* Process unlocked */
+    __HAL_UNLOCK(hqspi);
+  }
+
+  return status;
 }
 
 /**
@@ -1384,114 +1364,60 @@ HAL_StatusTypeDef HAL_QSPI_Transmit_DMA(QSPI_HandleTypeDef *hqspi, uint8_t *pDat
   */
 HAL_StatusTypeDef HAL_QSPI_Receive_DMA(QSPI_HandleTypeDef *hqspi, uint8_t *pData)
 {
-  UNUSED_ARG1(pData);
-  hqspi->ErrorCode = HAL_QSPI_ERROR_DMA;
-  return HAL_ERROR;
+  HAL_StatusTypeDef status = HAL_OK;
+  uint32_t addr_reg = READ_REG(hqspi->Instance->AR);
+  uint32_t data_size = (READ_REG(hqspi->Instance->DLR) + 1U);
 
-  //HAL_StatusTypeDef status = HAL_OK;
-  //uint32_t addr_reg = READ_REG(hqspi->Instance->AR);
-  //uint32_t data_size = (READ_REG(hqspi->Instance->DLR) + 1U);
-  //
-  ///* Process locked */
-  //__HAL_LOCK(hqspi);
-  //
-  //if(hqspi->State == HAL_QSPI_STATE_READY)
-  //{
-  //  /* Clear the error code */
-  //  hqspi->ErrorCode = HAL_QSPI_ERROR_NONE;
-  //
-  //  if(pData != NULL )
-  //  {
-  //    /* Configure counters of the handle */
-  //    hqspi->RxXferCount = data_size;
-  //      /* Update state */
-  //      hqspi->State = HAL_QSPI_STATE_BUSY_INDIRECT_RX;
-  //
-  //      /* Clear interrupt */
-  //      __HAL_QSPI_CLEAR_FLAG(hqspi, (QSPI_FLAG_TE | QSPI_FLAG_TC));
-  //
-  //      /* Configure size and pointer of the handle */
-  //      hqspi->RxXferSize = hqspi->RxXferCount;
-  //      hqspi->pRxBuffPtr = pData;
-  //
-  //      /* Set the QSPI MDMA transfer complete callback */
-  //      hqspi->hmdma->XferCpltCallback = QSPI_DMARxCplt;
-  //
-  //      /* Set the MDMA error callback */
-  //      hqspi->hmdma->XferErrorCallback = QSPI_DMAError;
-  //
-  //      /* Clear the MDMA abort callback */
-  //      hqspi->hmdma->XferAbortCallback = NULL;
-  //
-  //    /* In Receive mode , the MDMA source is the QSPI DR register : Force the MDMA Source Increment to disable */
-  //    MODIFY_REG(hqspi->hmdma->Instance->CTCR, (MDMA_CTCR_SINC | MDMA_CTCR_SINCOS) , MDMA_SRC_INC_DISABLE);
-  //
-  //    /* Update MDMA configuration with the correct DestinationInc field for read operation */
-  //    if (hqspi->hmdma->Init.DestDataSize == MDMA_DEST_DATASIZE_BYTE)
-  //    {
-  //      MODIFY_REG(hqspi->hmdma->Instance->CTCR, (MDMA_CTCR_DINC | MDMA_CTCR_DINCOS) , MDMA_DEST_INC_BYTE);
-  //    }
-  //    else if (hqspi->hmdma->Init.DestDataSize == MDMA_DEST_DATASIZE_HALFWORD)
-  //    {
-  //      MODIFY_REG(hqspi->hmdma->Instance->CTCR, (MDMA_CTCR_DINC | MDMA_CTCR_DINCOS) , MDMA_DEST_INC_HALFWORD);
-  //    }
-  //    else if (hqspi->hmdma->Init.DestDataSize == MDMA_DEST_DATASIZE_WORD)
-  //    {
-  //      MODIFY_REG(hqspi->hmdma->Instance->CTCR, (MDMA_CTCR_DINC | MDMA_CTCR_DINCOS) , MDMA_DEST_INC_WORD);
-  //    }
-  //    else
-  //    {
-  //     /* in case of incorrect destination data size */
-  //      hqspi->ErrorCode |= HAL_QSPI_ERROR_DMA;
-  //      status = HAL_ERROR;
-  //    }
-  //        /* Configure QSPI: CCR register with functional as indirect read */
-  //        MODIFY_REG(hqspi->Instance->CCR, QUADSPI_CCR_FMODE, QSPI_FUNCTIONAL_MODE_INDIRECT_READ);
-  //
-  //        /* Start the transfer by re-writing the address in AR register */
-  //        WRITE_REG(hqspi->Instance->AR, addr_reg);
-  //
-  //      /* Enable the MDMA */
-  //      if (HAL_MDMA_Start_IT(hqspi->hmdma, (uint32_t)&hqspi->Instance->DR, (uint32_t)pData, hqspi->RxXferSize, 1) == HAL_OK)
-  //      {
-  //        /* Process unlocked */
-  //        __HAL_UNLOCK(hqspi);
-  //
-  //        /* Enable the QSPI transfer error Interrupt */
-  //        __HAL_QSPI_ENABLE_IT(hqspi, QSPI_IT_TE);
-  //
-  //        /* Enable using MDMA by setting DMAEN, note that DMAEN bit is "reserved"
-  //           but no impact on H7 HW and it minimize the cost in the footprint */
-  //        SET_BIT(hqspi->Instance->CR, QUADSPI_CR_DMAEN);
-  //      }
-  //      else
-  //      {
-  //        status = HAL_ERROR;
-  //        hqspi->ErrorCode |= HAL_QSPI_ERROR_DMA;
-  //        hqspi->State = HAL_QSPI_STATE_READY;
-  //
-  //        /* Process unlocked */
-  //        __HAL_UNLOCK(hqspi);
-  //      }
-  //  }
-  //  else
-  //  {
-  //    hqspi->ErrorCode |= HAL_QSPI_ERROR_INVALID_PARAM;
-  //    status = HAL_ERROR;
-  //
-  //    /* Process unlocked */
-  //    __HAL_UNLOCK(hqspi);
-  //  }
-  //}
-  //else
-  //{
-  //  status = HAL_BUSY;
-  //
-  //  /* Process unlocked */
-  //  __HAL_UNLOCK(hqspi);
-  //}
-  //
-  //return status;
+  /* Process locked */
+  __HAL_LOCK(hqspi);
+
+  if(hqspi->State == HAL_QSPI_STATE_READY)
+  {
+    /* Clear the error code */
+    hqspi->ErrorCode = HAL_QSPI_ERROR_NONE;
+
+    if(pData != NULL )
+    {
+      /* Update state */
+      hqspi->State = HAL_QSPI_STATE_BUSY_INDIRECT_RX;
+
+      /* Clear interrupt */
+      __HAL_QSPI_CLEAR_FLAG(hqspi, (QSPI_FLAG_TE | QSPI_FLAG_TC));
+
+      /* Configure counters, size and pointer of the handle */
+      hqspi->RxXferCount = data_size;
+      hqspi->RxXferSize = data_size;
+      hqspi->pRxBuffPtr = pData;
+
+      /* Process unlocked */
+      __HAL_UNLOCK(hqspi);
+
+      /* [dnx RTOS] Start transfer of the peripheral and of the DMA */
+      status = QSPI_DMA_start(hqspi, addr_reg);
+      if (status != HAL_OK)
+      {
+        /* [dnx RTOS] state is not changed: the transfer must be aborted by HAL_QSPI_Abort() */
+        hqspi->ErrorCode |= HAL_QSPI_ERROR_DMA;
+      }
+    }
+    else
+    {
+      hqspi->ErrorCode |= HAL_QSPI_ERROR_INVALID_PARAM;
+      status = HAL_ERROR;
+
+      /* Process unlocked */
+      __HAL_UNLOCK(hqspi);
+    }
+  }
+  else
+  {
+    status = HAL_BUSY;
+
+    /* Process unlocked */
+    __HAL_UNLOCK(hqspi);
+  }
+
+  return status;
 }
 
 /**
@@ -2180,7 +2106,7 @@ HAL_StatusTypeDef HAL_QSPI_Abort(QSPI_HandleTypeDef *hqspi)
       CLEAR_BIT(hqspi->Instance->CR, QUADSPI_CR_DMAEN);
 
       /* Abort MDMA */
-      status = HAL_OK;// [dnx RTOS] HAL_MDMA_Abort(hqspi->hmdma);
+      status = QSPI_DMA_abort(hqspi); // [dnx RTOS]
       if(status != HAL_OK)
       {
         hqspi->ErrorCode |= HAL_QSPI_ERROR_DMA;
@@ -2250,39 +2176,29 @@ HAL_StatusTypeDef HAL_QSPI_Abort_IT(QSPI_HandleTypeDef *hqspi)
       CLEAR_BIT(hqspi->Instance->CR, QUADSPI_CR_DMAEN);
 
       /* Abort MDMA channel */
-      // [dnx RTOS] hqspi->hmdma->XferAbortCallback = QSPI_DMAAbortCplt;
-      // [dnx RTOS] if (HAL_MDMA_Abort_IT(hqspi->hmdma) != HAL_OK)
-      if (false)// [dnx RTOS]
+      // [dnx RTOS] abort is synchronous
+      if (QSPI_DMA_abort(hqspi) != HAL_OK)
       {
-        /* Change state of QSPI */
-        hqspi->State = HAL_QSPI_STATE_READY;
-
-        /* Abort Complete callback */
-#if (USE_HAL_QSPI_REGISTER_CALLBACKS == 1)
-        hqspi->AbortCpltCallback(hqspi);
-#else
-        HAL_QSPI_AbortCpltCallback(hqspi);
-#endif
+        hqspi->ErrorCode |= HAL_QSPI_ERROR_DMA;
+        status = HAL_ERROR;
       }
+    }
+
+    if (__HAL_QSPI_GET_FLAG(hqspi, QSPI_FLAG_BUSY) != RESET)
+    {
+      /* Clear interrupt */
+      __HAL_QSPI_CLEAR_FLAG(hqspi, QSPI_FLAG_TC);
+
+      /* Enable the QSPI Transfer Complete Interrupt */
+      __HAL_QSPI_ENABLE_IT(hqspi, QSPI_IT_TC);
+
+      /* Configure QSPI: CR register with Abort request */
+      SET_BIT(hqspi->Instance->CR, QUADSPI_CR_ABORT);
     }
     else
     {
-      if (__HAL_QSPI_GET_FLAG(hqspi, QSPI_FLAG_BUSY) != RESET)
-      {
-        /* Clear interrupt */
-        __HAL_QSPI_CLEAR_FLAG(hqspi, QSPI_FLAG_TC);
-
-        /* Enable the QSPI Transfer Complete Interrupt */
-        __HAL_QSPI_ENABLE_IT(hqspi, QSPI_IT_TC);
-
-        /* Configure QSPI: CR register with Abort request */
-        SET_BIT(hqspi->Instance->CR, QUADSPI_CR_ABORT);
-      }
-      else
-      {
-        /* Change state of QSPI */
-        hqspi->State = HAL_QSPI_STATE_READY;
-      }
+      /* Change state of QSPI */
+      hqspi->State = HAL_QSPI_STATE_READY;
     }
   }
   return status;
@@ -2389,98 +2305,418 @@ HAL_StatusTypeDef HAL_QSPI_SetFlashID(QSPI_HandleTypeDef *hqspi, uint32_t FlashI
   * @{
   */
 
+/* [dnx RTOS] DMA support ----------------------------------------------------*/
 /**
-  * @brief  DMA QSPI receive process complete callback.
-  * @param  hmdma MDMA handle
+  * @brief  [dnx RTOS] DMA transfer error (DMA interrupt). The QSPI is still busy,
+  *         so the transfer must be aborted by HAL_QSPI_Abort().
+  * @param  hqspi QSPI handle
   * @retval None
   */
-// [dnx RTOS]
-//static void QSPI_DMARxCplt(MDMA_HandleTypeDef *hmdma)
-//{
-//  QSPI_HandleTypeDef* hqspi = (QSPI_HandleTypeDef*)(hmdma->Parent);
-//  hqspi->RxXferCount = 0U;
-//
-//  /* Enable the QSPI transfer complete Interrupt */
-//  __HAL_QSPI_ENABLE_IT(hqspi, QSPI_IT_TC);
-//}
+static void QSPI_DMA_error(QSPI_HandleTypeDef *hqspi)
+{
+  __HAL_QSPI_DISABLE_IT(hqspi, (QSPI_IT_FT | QSPI_IT_TC | QSPI_IT_TE));
+  hqspi->ErrorCode |= HAL_QSPI_ERROR_DMA;
+
+#if (USE_HAL_QSPI_REGISTER_CALLBACKS == 1)
+  hqspi->ErrorCallback(hqspi);
+#else
+  HAL_QSPI_ErrorCallback(hqspi);
+#endif
+}
+
+#if !(__ENABLE_DMA__ > 0)
+/* DMA module is disabled: DMA can't be reserved, interrupts are used */
+bool HAL_QSPI_DMA_Reserve(QSPI_HandleTypeDef *hqspi)
+{
+  UNUSED_ARG1(hqspi);
+  return false;
+}
+
+void HAL_QSPI_DMA_Release(QSPI_HandleTypeDef *hqspi)
+{
+  UNUSED_ARG1(hqspi);
+}
+
+static HAL_StatusTypeDef QSPI_DMA_start(QSPI_HandleTypeDef *hqspi, uint32_t addr_reg)
+{
+  UNUSED_ARG1(addr_reg);
+  QSPI_DMA_error(hqspi);
+  return HAL_ERROR;
+}
+
+static HAL_StatusTypeDef QSPI_DMA_abort(QSPI_HandleTypeDef *hqspi)
+{
+  UNUSED_ARG1(hqspi);
+  return HAL_OK;
+}
+
+#elif defined(ARCH_stm32h7)
+/**
+  * @brief  [dnx RTOS] Reserve MDMA channel.
+  * @param  hqspi QSPI handle
+  * @retval true if channel is reserved
+  */
+bool HAL_QSPI_DMA_Reserve(QSPI_HandleTypeDef *hqspi)
+{
+  if (hqspi->dmad == 0U)
+  {
+    hqspi->dmad = _MDMA_DDI_reserve();
+  }
+
+  return hqspi->dmad != 0U;
+}
 
 /**
-  * @brief  DMA QSPI transmit process complete callback.
-  * @param  hmdma MDMA handle
+  * @brief  [dnx RTOS] Release MDMA channel.
+  * @param  hqspi QSPI handle
   * @retval None
   */
-// [dnx RTOS]
-//static void QSPI_DMATxCplt(MDMA_HandleTypeDef *hmdma)
-//{
-//  QSPI_HandleTypeDef* hqspi = (QSPI_HandleTypeDef*)(hmdma->Parent);
-//  hqspi->TxXferCount = 0U;
-//
-//  /* Enable the QSPI transfer complete Interrupt */
-//  __HAL_QSPI_ENABLE_IT(hqspi, QSPI_IT_TC);
-//}
+void HAL_QSPI_DMA_Release(QSPI_HandleTypeDef *hqspi)
+{
+  if (hqspi->dmad != 0U)
+  {
+    _MDMA_DDI_release(hqspi->dmad);
+    hqspi->dmad = 0U;
+  }
+}
 
 /**
-  * @brief  DMA QSPI communication error callback.
-  * @param  hmdma MDMA handle
-  * @retval None
+  * @brief  [dnx RTOS] MDMA transfer error (MDMA interrupt).
+  * @param  channel  MDMA channel
+  * @param  user_ctx QSPI handle
+  * @retval true if yield is required
   */
-// [dnx RTOS]
-//static void QSPI_DMAError(MDMA_HandleTypeDef *hmdma)
-//{
-//  QSPI_HandleTypeDef* hqspi = ( QSPI_HandleTypeDef* )(hmdma->Parent);
-//
-//  hqspi->RxXferCount = 0U;
-//  hqspi->TxXferCount = 0U;
-//  hqspi->ErrorCode   |= HAL_QSPI_ERROR_DMA;
-//
-//  /* Disable using MDMA by clearing DMAEN, note that DMAEN bit is "reserved"
-//     but no impact on H7 HW and it minimize the cost in the footprint */
-//  CLEAR_BIT(hqspi->Instance->CR, QUADSPI_CR_DMAEN);
-//
-//  /* Abort the QSPI */
-//  (void)HAL_QSPI_Abort_IT(hqspi);
-//
-//}
+static bool QSPI_MDMA_error(MDMA_Channel_TypeDef *channel, void *user_ctx)
+{
+  UNUSED_ARG1(channel);
+  QSPI_DMA_error(user_ctx);
+  return true;
+}
+
+static HAL_StatusTypeDef QSPI_MDMA_start_block(QSPI_HandleTypeDef *hqspi);
 
 /**
-  * @brief  MDMA QSPI abort complete callback.
-  * @param  hmdma MDMA handle
+  * @brief  [dnx RTOS] MDMA block finished (MDMA interrupt).
+  * @param  channel  MDMA channel
+  * @param  user_ctx QSPI handle
+  * @retval true if yield is required
+  */
+static bool QSPI_MDMA_block_finished(MDMA_Channel_TypeDef *channel, void *user_ctx)
+{
+  QSPI_HandleTypeDef *hqspi = user_ctx;
+  u32_t count = (hqspi->State == HAL_QSPI_STATE_BUSY_INDIRECT_RX) ? hqspi->RxXferCount : hqspi->TxXferCount;
+
+  if (count == 0U)
+  {
+    /* Enable the QSPI transfer complete Interrupt */
+    __HAL_QSPI_ENABLE_IT(hqspi, QSPI_IT_TC);
+    return false;
+  }
+
+  return (QSPI_MDMA_start_block(hqspi) == HAL_OK) ? false : QSPI_MDMA_error(channel, user_ctx);
+}
+
+/**
+  * @brief  [dnx RTOS] Start MDMA transfer of the next data block. Size of the block
+  *         is limited by the MDMA. Words are used for aligned buffer, the rest of
+  *         data (1-3 bytes) is transferred as a separate block.
+  * @param  hqspi QSPI handle
+  * @retval HAL status
+  */
+static HAL_StatusTypeDef QSPI_MDMA_start_block(QSPI_HandleTypeDef *hqspi)
+{
+  bool rx = (hqspi->State == HAL_QSPI_STATE_BUSY_INDIRECT_RX);
+  u32_t data_reg = (u32_t)&hqspi->Instance->DR;
+  u32_t buffer = (u32_t)(rx ? hqspi->pRxBuffPtr : hqspi->pTxBuffPtr);
+  u32_t size = rx ? hqspi->RxXferCount : hqspi->TxXferCount;
+  bool words = ((buffer % sizeof(u32_t)) == 0) && (size >= sizeof(u32_t));
+
+  if (size > QSPI_DMA_MAX_BLOCK_SIZE)
+  {
+    size = QSPI_DMA_MAX_BLOCK_SIZE;
+  }
+
+  if (words)
+  {
+    size -= size % sizeof(u32_t);
+  }
+
+  _MDMA_DDI_config_t config = {0};
+  config.user_ctx                      = hqspi;
+  config.cb_channel_transfer_completed = QSPI_MDMA_block_finished;
+  config.cb_transfer_error             = QSPI_MDMA_error;
+  config.source_address                = rx ? data_reg : buffer;
+  config.destination_address           = rx ? buffer : data_reg;
+  config.block_size                    = size;
+  config.buffer_transfer_length        = hqspi->Init.FifoThreshold;
+  config.trigger_selection             = _MDMA_DDI_TRIGGER_QUADSPI_FIFO_THRESHOLD;
+  config.trigger_mode                  = _MDMA_DDI_TRIGGER_MODE_BUFFER_TRANSFER;
+  config.request_mode                  = _MDMA_DDI_REQUEST_MODE_HARDWARE;
+  config.priority_level                = _MDMA_DDI_PRIORITY_LEVEL_MEDIUM;
+
+  if (words)
+  {
+    config.source_data_size                  = _MDMA_DDI_SOURCE_DATA_SIZE_WORD;
+    config.source_increment_offset_size      = _MDMA_DDI_SOURCE_INCREMENT_OFFSET_WORD;
+    config.destination_data_size             = _MDMA_DDI_DESTINATION_DATA_SIZE_WORD;
+    config.destination_increment_offset_size = _MDMA_DDI_DESTINATION_INCREMENT_OFFSET_WORD;
+  }
+
+  if (rx)
+  {
+    config.destination_address_pointer_mode = _MDMA_DDI_DESTINATION_ADDRESS_PONTER_INCREMENTED;
+  }
+  else
+  {
+    config.source_address_pointer_mode = _MDMA_DDI_SOURCE_ADDRESS_PONTER_INCREMENTED;
+  }
+
+  /* counters are updated before start, the end of block interrupt uses them */
+  if (rx)
+  {
+    hqspi->pRxBuffPtr  += size;
+    hqspi->RxXferCount -= size;
+  }
+  else
+  {
+    hqspi->pTxBuffPtr  += size;
+    hqspi->TxXferCount -= size;
+  }
+
+  return (_MDMA_DDI_transfer(hqspi->dmad, &config) == ESUCC) ? HAL_OK : HAL_ERROR;
+}
+
+/**
+  * @brief  [dnx RTOS] Start transfer of the peripheral and of the DMA. Pointer, counter
+  *         and state of the handle must be already set.
+  * @param  hqspi    QSPI handle
+  * @param  addr_reg value of AR register (read)
+  * @retval HAL status
+  */
+static HAL_StatusTypeDef QSPI_DMA_start(QSPI_HandleTypeDef *hqspi, uint32_t addr_reg)
+{
+  if (hqspi->State == HAL_QSPI_STATE_BUSY_INDIRECT_RX)
+  {
+    /* Configure QSPI: CCR register with functional as indirect read */
+    MODIFY_REG(hqspi->Instance->CCR, QUADSPI_CCR_FMODE, QSPI_FUNCTIONAL_MODE_INDIRECT_READ);
+
+    /* Start the transfer by re-writing the address in AR register */
+    WRITE_REG(hqspi->Instance->AR, addr_reg);
+  }
+  else
+  {
+    /* Configure QSPI: CCR register with functional mode as indirect write */
+    MODIFY_REG(hqspi->Instance->CCR, QUADSPI_CCR_FMODE, QSPI_FUNCTIONAL_MODE_INDIRECT_WRITE);
+  }
+
+  /* DMAEN bit is "reserved" but no impact on H7 HW, it is used as a flag of the DMA mode */
+  SET_BIT(hqspi->Instance->CR, QUADSPI_CR_DMAEN);
+
+  /* First block */
+  HAL_StatusTypeDef status = QSPI_MDMA_start_block(hqspi);
+  if (status == HAL_OK)
+  {
+    /* The transfer error interrupt is enabled after start, because error aborts the MDMA. The
+       register is also modified by the MDMA interrupt (transfer complete interrupt). */
+    sys_critical_section_begin();
+    __HAL_QSPI_ENABLE_IT(hqspi, QSPI_IT_TE);
+    sys_critical_section_end();
+  }
+
+  return status;
+}
+
+/**
+  * @brief  [dnx RTOS] Abort DMA transfer (synchronous).
+  * @param  hqspi QSPI handle
+  * @retval HAL status
+  */
+static HAL_StatusTypeDef QSPI_DMA_abort(QSPI_HandleTypeDef *hqspi)
+{
+  return (_MDMA_DDI_abort(hqspi->dmad) == ESUCC) ? HAL_OK : HAL_ERROR;
+}
+
+#else /* STM32F4, STM32F7 */
+/**
+  * @brief  [dnx RTOS] Reserve DMA stream.
+  * @param  hqspi QSPI handle
+  * @retval true if stream is reserved
+  */
+bool HAL_QSPI_DMA_Reserve(QSPI_HandleTypeDef *hqspi)
+{
+  if (hqspi->dmad == 0U)
+  {
+    hqspi->dmad = _DMA_DDI_reserve(_DMA_DDI_DMA2, QSPI_DMA_STREAM);
+  }
+
+  return hqspi->dmad != 0U;
+}
+
+/**
+  * @brief  [dnx RTOS] Release DMA stream.
+  * @param  hqspi QSPI handle
   * @retval None
   */
-// [dnx RTOS]
-//static void QSPI_DMAAbortCplt(MDMA_HandleTypeDef *hmdma)
-//{
-//  QSPI_HandleTypeDef* hqspi = ( QSPI_HandleTypeDef* )(hmdma->Parent);
-//
-//  hqspi->RxXferCount = 0U;
-//  hqspi->TxXferCount = 0U;
-//
-//  if(hqspi->State == HAL_QSPI_STATE_ABORT)
-//  {
-//    /* MDMA Abort called by QSPI abort */
-//    /* Clear interrupt */
-//    __HAL_QSPI_CLEAR_FLAG(hqspi, QSPI_FLAG_TC);
-//
-//    /* Enable the QSPI Transfer Complete Interrupt */
-//    __HAL_QSPI_ENABLE_IT(hqspi, QSPI_IT_TC);
-//
-//    /* Configure QSPI: CR register with Abort request */
-//    SET_BIT(hqspi->Instance->CR, QUADSPI_CR_ABORT);
-//  }
-//  else
-//  {
-//    /* MDMA Abort called due to a transfer error interrupt */
-//    /* Change state of QSPI */
-//    hqspi->State = HAL_QSPI_STATE_READY;
-//
-//    /* Error callback */
-//#if (USE_HAL_QSPI_REGISTER_CALLBACKS == 1)
-//    hqspi->ErrorCallback(hqspi);
-//#else
-//    HAL_QSPI_ErrorCallback(hqspi);
-//#endif
-//  }
-//}
+void HAL_QSPI_DMA_Release(QSPI_HandleTypeDef *hqspi)
+{
+  if (hqspi->dmad != 0U)
+  {
+    _DMA_DDI_release(hqspi->dmad);
+    hqspi->dmad = 0U;
+  }
+}
+
+/**
+  * @brief  [dnx RTOS] DMA transfer finished (DMA interrupt).
+  * @param  stream DMA stream
+  * @param  SR     DMA status
+  * @param  arg    QSPI handle
+  * @retval true if yield is required
+  */
+static bool QSPI_DMA_finished(DMA_Stream_TypeDef *stream, u8_t SR, void *arg)
+{
+  UNUSED_ARG1(stream);
+
+  QSPI_HandleTypeDef *hqspi = arg;
+
+  /* error of the DMA FIFO is ignored */
+  if (SR & (DMA_LISR_DMEIF0 | DMA_LISR_TEIF0))
+  {
+    QSPI_DMA_error(hqspi);
+    return true;
+  }
+
+  hqspi->RxXferCount = 0U;
+  hqspi->TxXferCount = 0U;
+
+  /* Enable the QSPI transfer complete Interrupt */
+  __HAL_QSPI_ENABLE_IT(hqspi, QSPI_IT_TC);
+
+  return false;
+}
+
+/**
+  * @brief  [dnx RTOS] Start transfer of the peripheral and of the DMA. Pointer, counter
+  *         and state of the handle must be already set.
+  * @param  hqspi    QSPI handle
+  * @param  addr_reg value of AR register (read)
+  * @retval HAL status
+  */
+static HAL_StatusTypeDef QSPI_DMA_start(QSPI_HandleTypeDef *hqspi, uint32_t addr_reg)
+{
+  bool rx = (hqspi->State == HAL_QSPI_STATE_BUSY_INDIRECT_RX);
+  u32_t data_reg = (u32_t)&hqspi->Instance->DR;
+  u32_t buffer = (u32_t)(rx ? hqspi->pRxBuffPtr : hqspi->pTxBuffPtr);
+
+  _DMA_DDI_config_t config = {0};
+  config.user_ctx                    = hqspi;
+  config.cb_finish                   = QSPI_DMA_finished;
+  config.data_number                 = rx ? hqspi->RxXferCount : hqspi->TxXferCount;
+  config.IRQ_priority                = __QSPI_CFG_IRQ_PRIORITY__;
+  config.channel                     = QSPI_DMA_CHANNEL;
+  config.mode                        = _DMA_DDI_MODE_FIFO;
+  config.fifo_threshold              = _DMA_DDI_FIFO_THRESHOLD_FULL;
+  config.memory_burst                = _DMA_DDI_MEMORY_BURST_SINGLE_TRANSFER;
+  config.peripheral_burst            = _DMA_DDI_PERIPHERAL_BURST_SINGLE_TRANSFER;
+  config.double_buffer_mode          = _DMA_DDI_DOUBLE_BUFFER_MODE_DISABLED;
+  config.priority_level              = _DMA_DDI_PRIORITY_LEVEL_LOW;
+  config.peripheral_increment_offset = _DMA_DDI_PERIPHERAL_INCREMENT_OFFSET_ACCORDING_TO_PERIPHERAL_SIZE;
+  config.memory_data_size            = _DMA_DDI_MEMORY_DATA_SIZE_BYTE;
+  config.peripheral_data_size        = _DMA_DDI_PERIPHERAL_DATA_SIZE_BYTE;
+  config.circular_mode               = _DMA_DDI_CIRCULAR_MODE_DISABLED;
+  config.flow_controller             = _DMA_DDI_FLOW_CONTROLLER_DMA;
+
+#if defined (QSPI1_V2_1L)
+  /* Bug "ES0305 section 2.1.8 In some specific cases, DMA2 data corruption occurs when managing
+     AHB and APB2 peripherals in a concurrent way" Workaround Implementation:
+     Change the following configuration of DMA peripheral
+       - Buffer is set as peripheral (incremented), data register is set as memory (fixed)
+       - Set opposite DMA direction
+       - 4 Extra words (32-bits) are added for read operation to guarantee
+         the last data is transferred from DMA FIFO to RAM memory
+     NOTE: this bug fix was not tested on real device. */
+  config.peripheral_address           = buffer;
+  config.peripheral_address_increment = _DMA_DDI_PERIPHERAL_ADDRESS_POINTER_INCREMENTED;
+  config.memory_address[0]            = data_reg;
+  config.memory_address_increment     = _DMA_DDI_MEMORY_ADDRESS_POINTER_IS_FIXED;
+  config.transfer_direction           = rx ? _DMA_DDI_TRANSFER_DIRECTION_MEMORY_TO_PERIPHERAL
+                                           : _DMA_DDI_TRANSFER_DIRECTION_PERIPHERAL_TO_MEMORY;
+#else
+  config.peripheral_address           = data_reg;
+  config.peripheral_address_increment = _DMA_DDI_PERIPHERAL_ADDRESS_POINTER_IS_FIXED;
+  config.memory_address[0]            = buffer;
+  config.memory_address_increment     = _DMA_DDI_MEMORY_ADDRESS_POINTER_INCREMENTED;
+  config.transfer_direction           = rx ? _DMA_DDI_TRANSFER_DIRECTION_PERIPHERAL_TO_MEMORY
+                                           : _DMA_DDI_TRANSFER_DIRECTION_MEMORY_TO_PERIPHERAL;
+#endif
+
+  if (rx)
+  {
+#if defined (QSPI1_V2_1L)
+    WRITE_REG(hqspi->Instance->DLR, (hqspi->RxXferCount - 1U + 16U));
+#endif
+
+    /* Configure QSPI: CCR register with functional as indirect read */
+    MODIFY_REG(hqspi->Instance->CCR, QUADSPI_CCR_FMODE, QSPI_FUNCTIONAL_MODE_INDIRECT_READ);
+
+    /* Start the transfer by re-writing the address in AR register */
+    WRITE_REG(hqspi->Instance->AR, addr_reg);
+  }
+  else
+  {
+    /* Configure QSPI: CCR register with functional mode as indirect write */
+    MODIFY_REG(hqspi->Instance->CCR, QUADSPI_CCR_FMODE, QSPI_FUNCTIONAL_MODE_INDIRECT_WRITE);
+  }
+
+  if (_DMA_DDI_transfer(hqspi->dmad, &config) != ESUCC)
+  {
+    return HAL_ERROR;
+  }
+
+  /* DMA requests are enabled when the stream is ready. The register is also modified by the DMA
+     interrupt (transfer complete interrupt). */
+  sys_critical_section_begin();
+  __HAL_QSPI_ENABLE_IT(hqspi, QSPI_IT_TE);
+  SET_BIT(hqspi->Instance->CR, QUADSPI_CR_DMAEN);
+  sys_critical_section_end();
+
+  return HAL_OK;
+}
+
+/**
+  * @brief  [dnx RTOS] Abort DMA transfer (synchronous).
+  * @param  hqspi QSPI handle
+  * @retval HAL status
+  */
+static HAL_StatusTypeDef QSPI_DMA_abort(QSPI_HandleTypeDef *hqspi)
+{
+  _DMA_DDI_abort(hqspi->dmad);
+  return HAL_OK;
+}
+#endif
+
+/**
+  * @brief  [dnx RTOS] Check if transfer can be done by the DMA. Otherwise interrupts must
+  *         be used.
+  * @param  hqspi QSPI handle
+  * @param  pData buffer
+  * @param  Size  buffer size
+  * @retval true if DMA can be used
+  */
+bool HAL_QSPI_DMA_IsUsable(const QSPI_HandleTypeDef *hqspi, const void *pData, uint32_t Size)
+{
+  if ((hqspi->dmad == 0U) || (Size < QSPI_DMA_MIN_TRANSFER_SIZE))
+  {
+    return false;
+  }
+
+#if defined(ARCH_stm32h7)
+  UNUSED_ARG1(pData);
+  return true; /* the MDMA has access to all memories, big transfer is split into blocks */
+#else
+  return (Size <= QSPI_DMA_MAX_BLOCK_SIZE) && drv_mem_is_dma_capable(pData);
+#endif
+}
 
 /**
   * @brief  Wait for a flag state until timeout.

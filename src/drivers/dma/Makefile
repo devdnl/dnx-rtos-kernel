@@ -16,6 +16,7 @@ ifeq ($(__ENABLE_DMA__), _YES_)
         CXXSRC_ARCH += 
     else ifeq ($(TARGET), stm32h7)
         CSRC_ARCH   += drivers/dma/drv/STM32F4F7H7/dma.c
+        CSRC_ARCH   += drivers/dma/stm32h7/mdma.c
         CXXSRC_ARCH += 
     else
         UNSUPPORTED_MODULES += DMA

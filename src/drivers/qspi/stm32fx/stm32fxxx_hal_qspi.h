@@ -1,12 +1,12 @@
 /**
   ******************************************************************************
-  * @file    stm32f4xx_hal_qspi.h
+  * @file    stm32fxxx_hal_qspi.h
   * @author  MCD Application Team
   * @brief   Header file of QSPI HAL module.
   ******************************************************************************
   * @attention
   *
-  * Copyright (c) 2016 STMicroelectronics.
+  * Copyright (c) 2017 STMicroelectronics.
   * All rights reserved.
   *
   * This software is licensed under terms that can be found in the LICENSE file
@@ -17,19 +17,19 @@
   */
 
 /* Define to prevent recursive inclusion -------------------------------------*/
-#ifndef STM32F4xx_HAL_QSPI_H
-#define STM32F4xx_HAL_QSPI_H
+#ifndef STM32FXXX_HAL_QSPI_H
+#define STM32FXXX_HAL_QSPI_H
 
 #ifdef __cplusplus
  extern "C" {
 #endif
 
 /* Includes ------------------------------------------------------------------*/
-#include "stm32f4xx_hal_qspi_def.h"
+#include "stm32fxxx_hal_qspi_def.h"
 
 #if defined(QUADSPI)
 
-/** @addtogroup STM32F4xx_HAL_Driver
+/** @addtogroup STM32H7xx_HAL_Driver
   * @{
   */
 
@@ -87,21 +87,6 @@ typedef enum
 }HAL_QSPI_StateTypeDef;
 
 /**
-  * @brief  DMA handle Structure definition
-  */
-typedef struct __QSPI_DMA_HandleTypeDef
-{
-  u32_t             dmad;                                                             /*!< DMA descriptor                 */
-  _DMA_DDI_config_t Config;                                                           /*!< DMA configuration              */
-  u32_t             Status;                                                           /*!< Status flags                   */
-  void              *Parent;                                                          /*!< Parent object state            */
-  void              (* XferCpltCallback)( struct __QSPI_DMA_HandleTypeDef * hdma);    /*!< DMA transfer complete callback */
-  void              (* XferErrorCallback)( struct __QSPI_DMA_HandleTypeDef * hdma);   /*!< DMA transfer error callback    */
-  void              (* XferAbortCallback)( struct __QSPI_DMA_HandleTypeDef * hdma);   /*!< DMA transfer abort callback    */
-  __IO uint32_t     ErrorCode;                                                        /*!< DMA Error code                 */
-} QSPI_DMA_HandleTypeDef;
-
-/**
   * @brief  QSPI Handle Structure definition
   */
 #if (USE_HAL_QSPI_REGISTER_CALLBACKS == 1)
@@ -118,7 +103,7 @@ typedef struct
   uint8_t                    *pRxBuffPtr;      /* Pointer to QSPI Rx transfer Buffer */
   __IO uint32_t              RxXferSize;       /* QSPI Rx Transfer size              */
   __IO uint32_t              RxXferCount;      /* QSPI Rx Transfer Counter           */
-  QSPI_DMA_HandleTypeDef     *hdma;            /* QSPI Rx/Tx DMA Handle parameters   */
+  uint32_t                   dmad;             /* [dnx RTOS] descriptor of DMA stream or MDMA channel (0: not reserved) */
   __IO HAL_LockTypeDef       Lock;             /* Locking object                     */
   __IO HAL_QSPI_StateTypeDef State;            /* QSPI communication state           */
   __IO uint32_t              ErrorCode;        /* QSPI Error code                    */
@@ -130,8 +115,6 @@ typedef struct
   void (* CmdCpltCallback)      (struct __QSPI_HandleTypeDef *hqspi);
   void (* RxCpltCallback)       (struct __QSPI_HandleTypeDef *hqspi);
   void (* TxCpltCallback)       (struct __QSPI_HandleTypeDef *hqspi);
-  void (* RxHalfCpltCallback)   (struct __QSPI_HandleTypeDef *hqspi);
-  void (* TxHalfCpltCallback)   (struct __QSPI_HandleTypeDef *hqspi);
   void (* StatusMatchCallback)  (struct __QSPI_HandleTypeDef *hqspi);
   void (* TimeOutCallback)      (struct __QSPI_HandleTypeDef *hqspi);
 
@@ -219,8 +202,6 @@ typedef enum
   HAL_QSPI_CMD_CPLT_CB_ID       = 0x03U,  /*!< QSPI Command Complete Callback ID */
   HAL_QSPI_RX_CPLT_CB_ID        = 0x04U,  /*!< QSPI Rx Complete Callback ID      */
   HAL_QSPI_TX_CPLT_CB_ID        = 0x05U,  /*!< QSPI Tx Complete Callback ID      */
-  HAL_QSPI_RX_HALF_CPLT_CB_ID   = 0x06U,  /*!< QSPI Rx Half Complete Callback ID */
-  HAL_QSPI_TX_HALF_CPLT_CB_ID   = 0x07U,  /*!< QSPI Tx Half Complete Callback ID */
   HAL_QSPI_STATUS_MATCH_CB_ID   = 0x08U,  /*!< QSPI Status Match Callback ID     */
   HAL_QSPI_TIMEOUT_CB_ID        = 0x09U,  /*!< QSPI Timeout Callback ID          */
 
@@ -600,6 +581,11 @@ HAL_StatusTypeDef     HAL_QSPI_Receive_IT   (QSPI_HandleTypeDef *hqspi, uint8_t 
 HAL_StatusTypeDef     HAL_QSPI_Transmit_DMA (QSPI_HandleTypeDef *hqspi, uint8_t *pData);
 HAL_StatusTypeDef     HAL_QSPI_Receive_DMA  (QSPI_HandleTypeDef *hqspi, uint8_t *pData);
 
+/* [dnx RTOS] DMA channel of the driver */
+bool                  HAL_QSPI_DMA_Reserve      (QSPI_HandleTypeDef *hqspi);
+void                  HAL_QSPI_DMA_Release      (QSPI_HandleTypeDef *hqspi);
+bool                  HAL_QSPI_DMA_IsUsable     (const QSPI_HandleTypeDef *hqspi, const void *pData, uint32_t Size);
+
 /* QSPI status flag polling mode */
 HAL_StatusTypeDef     HAL_QSPI_AutoPolling   (QSPI_HandleTypeDef *hqspi, QSPI_CommandTypeDef *cmd, QSPI_AutoPollingTypeDef *cfg, uint32_t Timeout);
 HAL_StatusTypeDef     HAL_QSPI_AutoPolling_IT(QSPI_HandleTypeDef *hqspi, QSPI_CommandTypeDef *cmd, QSPI_AutoPollingTypeDef *cfg);
@@ -616,8 +602,6 @@ void                  HAL_QSPI_FifoThresholdCallback(QSPI_HandleTypeDef *hqspi);
 void                  HAL_QSPI_CmdCpltCallback      (QSPI_HandleTypeDef *hqspi);
 void                  HAL_QSPI_RxCpltCallback       (QSPI_HandleTypeDef *hqspi);
 void                  HAL_QSPI_TxCpltCallback       (QSPI_HandleTypeDef *hqspi);
-void                  HAL_QSPI_RxHalfCpltCallback   (QSPI_HandleTypeDef *hqspi);
-void                  HAL_QSPI_TxHalfCpltCallback   (QSPI_HandleTypeDef *hqspi);
 
 /* QSPI status flag polling mode */
 void                  HAL_QSPI_StatusMatchCallback  (QSPI_HandleTypeDef *hqspi);
@@ -638,13 +622,13 @@ HAL_StatusTypeDef     HAL_QSPI_UnRegisterCallback   (QSPI_HandleTypeDef *hqspi, 
   * @{
   */
 /* Peripheral Control and State functions  ************************************/
-HAL_QSPI_StateTypeDef HAL_QSPI_GetState        (QSPI_HandleTypeDef *hqspi);
-uint32_t              HAL_QSPI_GetError        (QSPI_HandleTypeDef *hqspi);
+HAL_QSPI_StateTypeDef HAL_QSPI_GetState        (const QSPI_HandleTypeDef *hqspi);
+uint32_t              HAL_QSPI_GetError        (const QSPI_HandleTypeDef *hqspi);
 HAL_StatusTypeDef     HAL_QSPI_Abort           (QSPI_HandleTypeDef *hqspi);
 HAL_StatusTypeDef     HAL_QSPI_Abort_IT        (QSPI_HandleTypeDef *hqspi);
 void                  HAL_QSPI_SetTimeout      (QSPI_HandleTypeDef *hqspi, uint32_t Timeout);
 HAL_StatusTypeDef     HAL_QSPI_SetFifoThreshold(QSPI_HandleTypeDef *hqspi, uint32_t Threshold);
-uint32_t              HAL_QSPI_GetFifoThreshold(QSPI_HandleTypeDef *hqspi);
+uint32_t              HAL_QSPI_GetFifoThreshold(const QSPI_HandleTypeDef *hqspi);
 HAL_StatusTypeDef     HAL_QSPI_SetFlashID      (QSPI_HandleTypeDef *hqspi, uint32_t FlashID);
 /**
   * @}
@@ -762,4 +746,4 @@ HAL_StatusTypeDef     HAL_QSPI_SetFlashID      (QSPI_HandleTypeDef *hqspi, uint3
 }
 #endif
 
-#endif /* STM32F4xx_HAL_QSPI_H */
+#endif /* STM32FXXX_HAL_QSPI_H */

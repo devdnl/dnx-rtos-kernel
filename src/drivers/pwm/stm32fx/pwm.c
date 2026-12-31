@@ -41,11 +41,29 @@ Brief   PWM driver
 #elif defined(ARCH_stm32f7)
 #include "stm32f7/lib/stm32f7xx_ll_rcc.h"
 #include "stm32f7/stm32f7xx.h"
+#elif defined(ARCH_stm32h7)
+#include "stm32h7/lib/stm32h7xx_ll_rcc.h"
+#include "stm32h7/stm32h7xx.h"
 #endif
 
 /*==============================================================================
   Local macros
 ==============================================================================*/
+#if defined(ARCH_stm32h7)
+#define TIM_APB1ENR         RCC->APB1LENR
+#define RCC_APB1ENR_TIM2EN  RCC_APB1LENR_TIM2EN
+#define RCC_APB1ENR_TIM3EN  RCC_APB1LENR_TIM3EN
+#define RCC_APB1ENR_TIM4EN  RCC_APB1LENR_TIM4EN
+#define RCC_APB1ENR_TIM5EN  RCC_APB1LENR_TIM5EN
+#define RCC_APB1ENR_TIM6EN  RCC_APB1LENR_TIM6EN
+#define RCC_APB1ENR_TIM7EN  RCC_APB1LENR_TIM7EN
+#define RCC_APB1ENR_TIM12EN RCC_APB1LENR_TIM12EN
+#define RCC_APB1ENR_TIM13EN RCC_APB1LENR_TIM13EN
+#define RCC_APB1ENR_TIM14EN RCC_APB1LENR_TIM14EN
+#else
+#define TIM_APB1ENR RCC->APB1ENR
+#endif
+
 #define TIM_NULL {.reg = NULL, .APBENR = NULL, .APBENR_TIMEN = 0}
 
 /*==============================================================================
@@ -81,32 +99,32 @@ static const TIM_addr_t TIM[] = {
         TIM_NULL,
 #endif
 #ifdef RCC_APB1ENR_TIM2EN
-        {.reg = TIM2, .APBENR = &RCC->APB1ENR, .APBENR_TIMEN = RCC_APB1ENR_TIM2EN},
+        {.reg = TIM2, .APBENR = &TIM_APB1ENR, .APBENR_TIMEN = RCC_APB1ENR_TIM2EN},
 #else
         TIM_NULL,
 #endif
 #ifdef RCC_APB1ENR_TIM3EN
-        {.reg = TIM3, .APBENR = &RCC->APB1ENR, .APBENR_TIMEN = RCC_APB1ENR_TIM3EN},
+        {.reg = TIM3, .APBENR = &TIM_APB1ENR, .APBENR_TIMEN = RCC_APB1ENR_TIM3EN},
 #else
         TIM_NULL,
 #endif
 #ifdef RCC_APB1ENR_TIM4EN
-        {.reg = TIM4, .APBENR = &RCC->APB1ENR, .APBENR_TIMEN = RCC_APB1ENR_TIM4EN},
+        {.reg = TIM4, .APBENR = &TIM_APB1ENR, .APBENR_TIMEN = RCC_APB1ENR_TIM4EN},
 #else
         TIM_NULL,
 #endif
 #ifdef RCC_APB1ENR_TIM5EN
-        {.reg = TIM5, .APBENR = &RCC->APB1ENR, .APBENR_TIMEN = RCC_APB1ENR_TIM5EN},
+        {.reg = TIM5, .APBENR = &TIM_APB1ENR, .APBENR_TIMEN = RCC_APB1ENR_TIM5EN},
 #else
         TIM_NULL,
 #endif
 #ifdef RCC_APB1ENR_TIM6EN
-        {.reg = TIM6, .APBENR = &RCC->APB1ENR, .APBENR_TIMEN = RCC_APB1ENR_TIM6EN},
+        {.reg = TIM6, .APBENR = &TIM_APB1ENR, .APBENR_TIMEN = RCC_APB1ENR_TIM6EN},
 #else
         TIM_NULL,
 #endif
 #ifdef RCC_APB1ENR_TIM7EN
-        {.reg = TIM7, .APBENR = &RCC->APB1ENR, .APBENR_TIMEN = RCC_APB1ENR_TIM7EN},
+        {.reg = TIM7, .APBENR = &TIM_APB1ENR, .APBENR_TIMEN = RCC_APB1ENR_TIM7EN},
 #else
         TIM_NULL,
 #endif
@@ -131,19 +149,28 @@ static const TIM_addr_t TIM[] = {
         TIM_NULL,
 #endif
 #ifdef RCC_APB1ENR_TIM12EN
-        {.reg = TIM12, .APBENR = &RCC->APB1ENR, .APBENR_TIMEN = RCC_APB1ENR_TIM12EN},
+        {.reg = TIM12, .APBENR = &TIM_APB1ENR, .APBENR_TIMEN = RCC_APB1ENR_TIM12EN},
 #else
         TIM_NULL,
 #endif
 #ifdef RCC_APB1ENR_TIM13EN
-        {.reg = TIM13, .APBENR = &RCC->APB1ENR, .APBENR_TIMEN = RCC_APB1ENR_TIM13EN},
+        {.reg = TIM13, .APBENR = &TIM_APB1ENR, .APBENR_TIMEN = RCC_APB1ENR_TIM13EN},
 #else
         TIM_NULL,
 #endif
 #ifdef RCC_APB1ENR_TIM14EN
-        {.reg = TIM14, .APBENR = &RCC->APB1ENR, .APBENR_TIMEN = RCC_APB1ENR_TIM14EN},
+        {.reg = TIM14, .APBENR = &TIM_APB1ENR, .APBENR_TIMEN = RCC_APB1ENR_TIM14EN},
 #else
         TIM_NULL,
+#endif
+#if defined(ARCH_stm32h7)
+        {.reg = TIM15, .APBENR = &RCC->APB2ENR, .APBENR_TIMEN = RCC_APB2ENR_TIM15EN},
+        {.reg = TIM16, .APBENR = &RCC->APB2ENR, .APBENR_TIMEN = RCC_APB2ENR_TIM16EN},
+        {.reg = TIM17, .APBENR = &RCC->APB2ENR, .APBENR_TIMEN = RCC_APB2ENR_TIM17EN},
+#ifdef RCC_APB1HENR_TIM23EN
+        [22] = {.reg = TIM23, .APBENR = &RCC->APB1HENR, .APBENR_TIMEN = RCC_APB1HENR_TIM23EN},
+        [23] = {.reg = TIM24, .APBENR = &RCC->APB1HENR, .APBENR_TIMEN = RCC_APB1HENR_TIM24EN},
+#endif
 #endif
 };
 
@@ -180,6 +207,7 @@ API_MOD_INIT(PWM, void **device_handle, u8_t major, u8_t minor, const char *conf
                         hdl->channel = minor;
 
                         SET_BIT(*TIM[hdl->timer].APBENR, TIM[hdl->timer].APBENR_TIMEN);
+                        (void)READ_BIT(*TIM[hdl->timer].APBENR, TIM[hdl->timer].APBENR_TIMEN); /* clock enable delay */
 
                         switch (hdl->channel) {
                         case 0:
@@ -437,14 +465,20 @@ API_MOD_IOCTL(PWM, void *device_handle, int request, void *arg)
                 if (arg) {
                         const PWM_auto_adjust_t *adj = arg;
 
-                        u32_t freq = get_timer_frequency(hdl);
-                        u32_t pre = (freq / (adj->reload + 1) / adj->frequency);
+                        err = EINVAL;
 
-                        TIM[hdl->timer].reg->ARR = adj->reload;
-                        TIM[hdl->timer].reg->PSC = pre > 0 ? pre - 1 : pre;
-                        TIM[hdl->timer].reg->CNT = 0;
+                        if (adj->frequency > 0) {
+                                u32_t freq = get_timer_frequency(hdl);
+                                u32_t pre = (freq / (adj->reload + 1) / adj->frequency);
 
-                        err = ESUCC;
+                                if (pre <= UINT16_MAX + 1) {
+                                        TIM[hdl->timer].reg->ARR = adj->reload;
+                                        TIM[hdl->timer].reg->PSC = pre > 0 ? pre - 1 : pre;
+                                        TIM[hdl->timer].reg->CNT = 0;
+
+                                        err = ESUCC;
+                                }
+                        }
 
                 } else {
                         err = EINVAL;
@@ -574,15 +608,19 @@ static u32_t get_timer_frequency(PWM_t *hdl)
         LL_RCC_ClocksTypeDef freq;
         LL_RCC_GetSystemClocksFreq(&freq);
 
-        if (TIM[hdl->timer].APBENR == &RCC->APB1ENR) {
+        /*
+         * Timer clock is equal to the bus clock when the prescaler of the bus is 1,
+         * otherwise it is 2 times higher (TIMPRE bit is not used by the system).
+         */
+        if (TIM[hdl->timer].APBENR != &RCC->APB2ENR) {
 
-                if (freq.SYSCLK_Frequency != freq.PCLK1_Frequency) {
+                if (freq.HCLK_Frequency != freq.PCLK1_Frequency) {
                         return freq.PCLK1_Frequency * 2;
                 } else {
                         return freq.PCLK1_Frequency;
                 }
         } else {
-                if (freq.SYSCLK_Frequency != freq.PCLK2_Frequency) {
+                if (freq.HCLK_Frequency != freq.PCLK2_Frequency) {
                         return freq.PCLK2_Frequency * 2;
                 } else {
                         return freq.PCLK2_Frequency;

@@ -260,6 +260,7 @@
         X(_MDMA_DDI_reserve) \
         X(_MDMA_DDI_release) \
         X(_MDMA_DDI_transfer) \
+        X(_MDMA_DDI_abort) \
         X(_MDMA_DDI_get_channel) \
         X(_MDMA_DDI_memcpy) \
         X(_IRQ_DDI_attach) \
@@ -308,6 +309,7 @@
         X(_MDMA_DDI_reserve, ZERO) \
         X(_MDMA_DDI_release, ZERO) \
         X(_MDMA_DDI_transfer, ENODEV) \
+        X(_MDMA_DDI_abort, ENODEV) \
         X(_MDMA_DDI_get_channel, ENODEV) \
         X(_MDMA_DDI_memcpy, ENODEV) \
         X(_IRQ_DDI_attach, ENODEV) \

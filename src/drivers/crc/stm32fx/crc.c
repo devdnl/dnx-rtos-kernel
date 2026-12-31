@@ -28,12 +28,15 @@
 ==============================================================================*/
 #include "drivers/driver.h"
 #include "../crc_ioctl.h"
-#include "../stm32fx/crc_cfg.h"
 
 #if defined(ARCH_stm32f1)
 #include "stm32f1/stm32f10x.h"
 #elif defined(ARCH_stm32f4)
 #include "stm32f4/stm32f4xx.h"
+#elif defined(ARCH_stm32f7)
+#include "stm32f7/stm32f7xx.h"
+#elif defined(ARCH_stm32h7)
+#include "stm32h7/stm32h7xx.h"
 #endif
 
 /*==============================================================================
@@ -45,11 +48,30 @@
 #define CRCP              ((CRC_TypeDef *)CRC_BASE)
 #define AHBxENR           AHBENR
 #define RCC_AHBxENR_CRCEN RCC_AHBENR_CRCEN
-#elif defined(ARCH_stm32f4)
+#elif defined(ARCH_stm32f4) || defined(ARCH_stm32f7)
 #define CRCP              ((CRC_TypeDef *)CRC_BASE)
 #define AHBxENR           AHB1ENR
 #define RCC_AHBxENR_CRCEN RCC_AHB1ENR_CRCEN
+#elif defined(ARCH_stm32h7)
+#define CRCP              ((CRC_TypeDef *)CRC_BASE)
+#if defined(RCC_AHB4ENR_CRCEN)
+#define AHBxENR           AHB4ENR
+#define RCC_AHBxENR_CRCEN RCC_AHB4ENR_CRCEN
+#else /* STM32H7Ax, STM32H7Bx */
+#define AHBxENR           AHB1ENR
+#define RCC_AHBxENR_CRCEN RCC_AHB1ENR_CRCEN
 #endif
+#endif
+
+/* programmable polynomial, initial value and data size (stm32f7, stm32h7) */
+#if defined(CRC_POL_POL)
+#define CRC_PROGRAMMABLE 1
+#else
+#define CRC_PROGRAMMABLE 0
+#endif
+
+#define DEFAULT_POLYNOMIAL    0x04C11DB7
+#define DEFAULT_INITIAL_VALUE 0xFFFFFFFF
 
 /*==============================================================================
   Local object types
@@ -62,6 +84,8 @@ typedef struct CRCM {
   Local function prototypes
 ==============================================================================*/
 static inline void reset_CRC();
+static int set_initial_value(const u32_t *value);
+static int set_polynomial(const u32_t *polynomial);
 
 /*==============================================================================
   Local objects
@@ -103,6 +127,14 @@ API_MOD_INIT(CRC, void **device_handle, u8_t major, u8_t minor, const char *conf
         int err = sys_zalloc(sizeof(CRCM), device_handle);
         if (err == ESUCC) {
                 SET_BIT(RCC->AHBxENR, RCC_AHBxENR_CRCEN);
+                (void)READ_BIT(RCC->AHBxENR, RCC_AHBxENR_CRCEN); /* clock enable delay */
+
+#if CRC_PROGRAMMABLE
+                /* registers keep values after release of the driver */
+                CRCP->POL = DEFAULT_POLYNOMIAL;
+                CRCP->INIT = DEFAULT_INITIAL_VALUE;
+                reset_CRC();
+#endif
         }
 
         return err;
@@ -205,6 +237,15 @@ API_MOD_WRITE(CRC, void *device_handle, const u8_t *src, size_t count, fpos_t *f
                 }
 
                 *wrcnt = len * sizeof(u32_t);
+
+#if CRC_PROGRAMMABLE
+                /* bytes which do not fill the whole word */
+                for (size_t i = *wrcnt; i < count; i++) {
+                        *cast(__IO u8_t *, &CRCP->DR) = src[i];
+                }
+
+                *wrcnt = count;
+#endif
         }
 
         return err;
@@ -265,19 +306,17 @@ API_MOD_READ(CRC, void *device_handle, u8_t *dst, size_t count, fpos_t *fpos, si
 //==============================================================================
 API_MOD_IOCTL(CRC, void *device_handle, int request, void *arg)
 {
-        UNUSED_ARG1(arg);
-
         CRCM *hdl = device_handle;
 
         int err = drv_check_access(&hdl->file_lock);
         if (err == ESUCC) {
                 switch (request) {
                 case IOCTL_CRC__SET_INITIAL_VALUE:
-                        err = ENOTSUP;
+                        err = set_initial_value(arg);
                         break;
 
                 case IOCTL_CRC__SET_POLYNOMIAL:
-                        err = ENOTSUP;
+                        err = set_polynomial(arg);
                         break;
 
                 default:
@@ -333,6 +372,54 @@ API_MOD_STAT(CRC, void *device_handle, struct vfs_dev_stat *device_stat)
 static inline void reset_CRC()
 {
         CRCP->CR = CRC_CR_RESET;
+}
+
+//==============================================================================
+/**
+ * @brief  Set initial CRC value (used from the next write).
+ *
+ * @param  value        initial value
+ *
+ * @return One of errno value (errno.h)
+ */
+//==============================================================================
+static int set_initial_value(const u32_t *value)
+{
+#if CRC_PROGRAMMABLE
+        if (value) {
+                CRCP->INIT = *value;
+                return ESUCC;
+        }
+
+        return EINVAL;
+#else
+        UNUSED_ARG1(value);
+        return ENOTSUP;
+#endif
+}
+
+//==============================================================================
+/**
+ * @brief  Set 32-bit CRC polynomial (used from the next write).
+ *
+ * @param  polynomial   polynomial (even polynomials are not supported by hardware)
+ *
+ * @return One of errno value (errno.h)
+ */
+//==============================================================================
+static int set_polynomial(const u32_t *polynomial)
+{
+#if CRC_PROGRAMMABLE
+        if (polynomial and (*polynomial & 1)) {
+                CRCP->POL = *polynomial;
+                return ESUCC;
+        }
+
+        return EINVAL;
+#else
+        UNUSED_ARG1(polynomial);
+        return ENOTSUP;
+#endif
 }
 
 /*==============================================================================

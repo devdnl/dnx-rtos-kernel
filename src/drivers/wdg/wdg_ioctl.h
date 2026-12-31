@@ -33,6 +33,7 @@ Driver handles watchdog peripheral.
 \li stm32f1
 \li stm32f4
 \li stm32f7
+\li stm32h7 (IWDG1, watchdog of the Cortex-M7 core)
 \li posix
 
 \section drv-wdg-ddesc Details

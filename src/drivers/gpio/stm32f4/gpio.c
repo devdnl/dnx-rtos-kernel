@@ -38,6 +38,15 @@
 /*==============================================================================
   Local symbolic constants/macros
 ==============================================================================*/
+/* CMSIS headers of STM32F413 and STM32F423 have only older names of bits */
+#ifndef GPIO_ODR_OD0
+#define GPIO_ODR_OD0             GPIO_ODR_ODR_0
+#define GPIO_ODR_OD0_Msk         GPIO_ODR_ODR_0
+#define GPIO_OTYPER_OT0_Msk      GPIO_OTYPER_OT_0
+#define GPIO_OSPEEDR_OSPEED0_Msk GPIO_OSPEEDER_OSPEEDR0_Msk
+#define GPIO_PUPDR_PUPD0_Msk     GPIO_PUPDR_PUPDR0_Msk
+#endif
+
 /** define number of pins per port */
 #define PINS_PER_PORT 16
 
