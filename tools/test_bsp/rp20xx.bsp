@@ -16,7 +16,7 @@
 		["__ENABLE_FBRIDGE__"]="_YES_";
 		["__ENABLE_GPIO__"]="_YES_";
 		["__ENABLE_I2CEE__"]="_YES_";
-		["__ENABLE_I2C__"]="_NO_";
+		["__ENABLE_I2C__"]="_YES_";
 		["__ENABLE_IRQ__"]="_NO_";
 		["__ENABLE_LOOP__"]="_YES_";
 		["__ENABLE_LTDC__"]="_NO_";
@@ -33,7 +33,7 @@
 		["__ENABLE_SDSPI__"]="_YES_";
 		["__ENABLE_SND__"]="_NO_";
 		["__ENABLE_SPIEE__"]="_YES_";
-		["__ENABLE_SPI__"]="_NO_";
+		["__ENABLE_SPI__"]="_YES_";
 		["__ENABLE_TIMENC__"]="_NO_";
 		["__ENABLE_TTY__"]="_YES_";
 		["__ENABLE_UART__"]="_YES_";
@@ -41,7 +41,7 @@
 		["__ENABLE_USBD__"]="_NO_";
 		["__ENABLE_USBH__"]="_YES_";
 		["__ENABLE_W5500__"]="_YES_";
-		["__ENABLE_WDG__"]="_NO_";
+		["__ENABLE_WDG__"]="_YES_";
 		["__ENABLE_ZERO__"]="_YES_";
 	};
 	["config/arch/common/usbh_flags.h"]={
@@ -333,6 +333,17 @@
 		["__GPIO_QSPI_PIN_5_STATE__"]="0";
 		["__GPIO_QSPI_PIN_5_STRENGTH__"]="_GPIO_STRENGTH_12mA_SLEW_RATE_FAST";
 	};
+	["config/arch/rp20xx/i2c_flags.h"]={
+		["__I2C0_IRQ_PRIORITY__"]="__CPU_DEFAULT_IRQ_PRIORITY__";
+		["__I2C0_SCL_FREQ__"]="100000";
+		["__I2C1_IRQ_PRIORITY__"]="__CPU_DEFAULT_IRQ_PRIORITY__";
+		["__I2C1_SCL_FREQ__"]="100000";
+	};
+	["config/arch/rp20xx/spi_flags.h"]={
+		["__SPI_DEFAULT_CLK_DIV__"]="SPI_CLK_DIV__4";
+		["__SPI_DEFAULT_MODE__"]="SPI_MODE__0";
+		["__SPI_DEFAULT_MSB_FIRST__"]="_YES_";
+	};
 	["config/arch/rp20xx/uart_flags.h"]={
 		["__UART_DEFAULT_BAUD__"]="115200";
 		["__UART_DEFAULT_PARITY__"]="UART_PARITY__OFF";
@@ -345,6 +356,11 @@
 		["__UART_MAJOR1_TX_BUFFER_LEN__"]="128";
 		["__UART_UART0_IRQ_PRIORITY__"]="__CPU_DEFAULT_IRQ_PRIORITY__";
 		["__UART_UART1_IRQ_PRIORITY__"]="__CPU_DEFAULT_IRQ_PRIORITY__";
+	};
+	["config/arch/rp20xx/wdg_flags.h"]={
+		["__WDG_DEVICE_LOCK_AT_OPEN__"]="_YES_";
+		["__WDG_DISABLE_ON_DEBUG__"]="_YES_";
+		["__WDG_TIMEOUT_MS__"]="5000";
 	};
 	["config/filesystems/eefs_flags.h"]={
 		["__EEFS_CACHE_SIZE__"]="8";

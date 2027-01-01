@@ -32,11 +32,14 @@
 #include "lib/cast.h"
 #include "lib/misc.h"
 #include "cpu/cpuctl.h"
+#include "kernel/errno.h"
 #include "hardware/regs/clocks.h"
 #include "hardware/regs/pll.h"
 #include "hardware/regs/addressmap.h"
 #include "hardware/structs/clocks.h"
 #include "hardware/structs/pll.h"
+#include "hardware/regs/watchdog.h"
+#include "hardware/structs/watchdog.h"
 #include "hardware/regs/xosc.h"
 #include "hardware/structs/xosc.h"
 #include "lib/CMSIS/core_cm0plus.h"
@@ -527,6 +530,32 @@ u32_t clocks__get_clk_ref_frequency(void)
         }
 
         return freq / div;
+}
+
+//==============================================================================
+/**
+ * @brief  Start tick generator (1 us) of the system timer and the watchdog. The
+ *         generator is clocked by clk_ref, so function must be called after change
+ *         of this clock. After reset the generator is enabled without divider.
+ *
+ * @return One of errno value (errno.h).
+ */
+//==============================================================================
+int clocks__start_us_tick(void)
+{
+        u32_t cycles = clocks__get_clk_ref_frequency() / 1000000;
+
+        if ((cycles == 0) || (cycles > WATCHDOG_TICK_CYCLES_BITS)) {
+                return ENODEV;
+        }
+
+        const u32_t tick = cycles | WATCHDOG_TICK_ENABLE_BITS;
+
+        if ((watchdog_hw->tick & (WATCHDOG_TICK_CYCLES_BITS | WATCHDOG_TICK_ENABLE_BITS)) != tick) {
+                watchdog_hw->tick = tick;
+        }
+
+        return ESUCC;
 }
 
 //==============================================================================

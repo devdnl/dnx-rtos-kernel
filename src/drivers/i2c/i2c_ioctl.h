@@ -35,6 +35,8 @@ Driver handles I2C peripheral.
 \li stm32f4
 \li stm32f7
 \li stm32h7
+\li rp20xx (RP2040: I2C0, I2C1; slave mode: selection is reported after the
+    first received byte, transfers without data are not reported)
 \li posix (simulator: master mode only, devices are described by the board
     model, simulator option --board)
 

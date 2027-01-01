@@ -623,7 +623,7 @@
 #         end
 #     end
 #
-#     uC.PERIPH["RP2040"]={"GPIO", "CLK", "UART", "ADC", "USBH"}
+#     uC.PERIPH["RP2040"]={"GPIO", "CLK", "UART", "ADC", "SPI", "I2C", "WDG", "USBH"}
 # end
 #
 # if uC.ARCH == "posix" then
@@ -709,6 +709,9 @@ include $(CONFIG_DIR)/arch/$(__CPU_ARCH__)/cpu_flags.h
 #include "rp20xx/clk_flags.h"
 #include "rp20xx/gpio_flags.h"
 #include "rp20xx/uart_flags.h"
+#include "rp20xx/spi_flags.h"
+#include "rp20xx/i2c_flags.h"
+#include "rp20xx/wdg_flags.h"
 #elif (__CPU_ARCH__ == posix)
 #include "posix/cpu_flags.h"
 #include "posix/gpio_flags.h"

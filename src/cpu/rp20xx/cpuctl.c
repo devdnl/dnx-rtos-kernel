@@ -193,16 +193,25 @@ void _cpuctl_init(void)
 
         printk("Reset source:");
 
-        if (reset_flags & VREG_AND_CHIP_RESET_CHIP_RESET_HAD_PSM_RESTART_BITS) {
-                printk("  Debug port");
-        }
+        /* set only by the watchdog, other flags keep the previous chip reset then */
+        if (watchdog_hw->reason & WATCHDOG_REASON_TIMER_BITS) {
+                printk("  Watchdog reset");
 
-        if (reset_flags & VREG_AND_CHIP_RESET_CHIP_RESET_HAD_RUN_BITS) {
-                printk("  Pin reset");
-        }
+        } else if (watchdog_hw->reason & WATCHDOG_REASON_FORCE_BITS) {
+                printk("  Software reset");
 
-        if (reset_flags & VREG_AND_CHIP_RESET_CHIP_RESET_HAD_POR_BITS) {
-                printk("  POR or BOR reset");
+        } else {
+                if (reset_flags & VREG_AND_CHIP_RESET_CHIP_RESET_HAD_PSM_RESTART_BITS) {
+                        printk("  Debug port");
+                }
+
+                if (reset_flags & VREG_AND_CHIP_RESET_CHIP_RESET_HAD_RUN_BITS) {
+                        printk("  Pin reset");
+                }
+
+                if (reset_flags & VREG_AND_CHIP_RESET_CHIP_RESET_HAD_POR_BITS) {
+                        printk("  POR or BOR reset");
+                }
         }
 #endif
 }
@@ -253,8 +262,7 @@ void _cpuctl_shutdown_system(void)
 #if (__OS_MONITOR_CPU_LOAD__ > 0)
 void _cpuctl_init_CPU_load_counter(void)
 {
-        u32_t cycles = min(max(clocks__get_clk_ref_frequency() / 1000000, 1U), WATCHDOG_TICK_CYCLES_BITS);
-        watchdog_hw->tick = cycles | WATCHDOG_TICK_ENABLE_BITS;
+        (void)clocks__start_us_tick();
 
         // done only at the system start, the register is common for both cores
         if (resets_hw->reset & RESETS_RESET_TIMER_BITS) {
@@ -351,6 +359,9 @@ static void update_context_timers(u8_t cpuid)
 {
 #if (__OS_MONITOR_CPU_LOAD__ > 0)
         _cpuctl_init_CPU_load_counter();
+#else
+        /* clock of the watchdog */
+        (void)clocks__start_us_tick();
 #endif
 
         u32_t clk_sys = clocks__get_clk_sys_frequency();

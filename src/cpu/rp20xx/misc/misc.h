@@ -60,6 +60,7 @@ extern u32_t clocks__get_clk_peri_frequency(void);
 extern u32_t clocks__get_clk_sys_frequency(void);
 extern u32_t clocks__get_clk_ref_aux_frequency(void);
 extern u32_t clocks__get_clk_ref_frequency(void);
+extern int clocks__start_us_tick(void);
 extern u32_t clocks__get_frequency(clock_num_t clock);
 extern int clocks__configure_internal(clock_num_t clock, uint32_t src, uint32_t auxsrc, uint32_t div);
 

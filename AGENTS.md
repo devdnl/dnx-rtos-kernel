@@ -49,7 +49,7 @@ edit the version in source files.
   per-arch subdirectories (`noarch/`, `stm32f4/`, `stm32fx/`, …). Drivers with a
   common part (`uart`, `spi`, `i2c`, `sdmmc`: `<name>.c` + `<name>.h`) keep
   only the low level driver `<arch>/<name>_lld.c` per architecture (`posix/`
-  for the simulator).
+  for the simulator). Directory `rp2xxx/`: peripherals common for all RP2 chips.
   `src/drivers/adddriver.sh` is the build-time driver registration generator.
 - `src/fs/<name>/` — file systems (ramfs, procfs, romfs, fatfs, ext4fs, eefs,
   flatfs, appsetfs, hostfs, owfs: 1-Wire devices of ONEWIRE bus as directories)
@@ -576,7 +576,9 @@ both the C preprocessor and make**:
   entry `reserved` word uid | gid << 16, container header `FLAG_DIR_MODE`
   with mode of directories; directories are owned by root; images without
   the flags: 0444, option `exec` adds owner execute), written by
-  `tools/mkfpkg.py -u -g -m -d -p`. romfs takes the size of the image from
+  `tools/mkfpkg.py -u -g -m -d -p`. Files not added to the image: `-x`
+  (patterns, `!pattern` adds again, the last matching pattern decides;
+  `!pattern` without files is an error). romfs takes the size of the image from
   the FPKG header (u32 at offset 64), so the device can be the whole
   partition (e.g. MEMBLOCK of partition size, rest erased); `statfs` gives
   the partition size and free space after the image, a device without image

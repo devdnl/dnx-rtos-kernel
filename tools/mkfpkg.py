@@ -52,6 +52,7 @@ import binascii
 import os
 import secrets
 import sys
+from fnmatch import fnmatchcase
 from struct import pack
 from urllib.parse import unquote
 
@@ -334,8 +335,44 @@ def compress_content(data, block_size):
     return pack('<%uI' % len(offsets), *offsets) + b''.join(blocks)
 
 
-def collect_files(root, exclude):
+def parse_exclude_list(spec):
+    """Patterns separated by spaces -> [(pattern, True: excluded, False: included)].
+
+    Characters of pattern are encoded as in URL: %20 space, %25 '%', %21 '!'.
+    """
+    patterns = []
+    for item in spec.split():
+        include = item.startswith('!')
+        pattern = unquote(item[1:] if include else item, errors='strict')
+        if not pattern.strip('/'):
+            sys.exit('error: invalid pattern of excluded files: ' + item)
+        patterns.append((pattern, not include))
+    return patterns
+
+
+def is_excluded(name, patterns, used=None):
+    """Check path in the image (e.g. "init/net.driver"): the last matching pattern decides.
+
+    Pattern matches file or directory (with its content): name without '/' at any level, path with '/' from
+    the root of the image. Indexes of matching patterns are added to the set used.
+    """
+    excluded = False
+    parts = name.strip('/').split('/')
+    for n, (pattern, exclude) in enumerate(patterns):
+        if '/' in pattern:
+            items = ['/'.join(parts[:i + 1]) for i in range(len(parts))]
+        else:
+            items = parts
+        if any(fnmatchcase(item, pattern.strip('/')) for item in items):
+            excluded = exclude
+            if used is not None:
+                used.add(n)
+    return excluded
+
+
+def collect_files(root, exclude, patterns=()):
     files = []
+    used = set()
 
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames.sort()
@@ -350,12 +387,24 @@ def collect_files(root, exclude):
                 continue
 
             rel = os.path.relpath(path, root).replace(os.sep, '/')
+
+            if is_excluded(rel, patterns, used):
+                continue
+
             name = b'/' + os.fsencode(rel)
 
             if len(name) > MAX_NAME_LEN:
                 sys.exit('error: name too long ({} > {} bytes): {}'.format(len(name), MAX_NAME_LEN, path))
 
             files.append((name, path))
+
+    for n, (pattern, excluded) in enumerate(patterns):
+        if n not in used:
+            # misspelled '!' would silently remove needed files
+            text = 'pattern of excluded files does not match any file: ' + ('' if excluded else '!') + pattern
+            if not excluded:
+                sys.exit('error: ' + text)
+            print('warning: ' + text, file=sys.stderr)
 
     # byte order, the same as strcmp() in romfs
     files.sort(key=lambda f: f[0])
@@ -499,6 +548,10 @@ def main():
                         '32768, default {})'.format(BLOCK_SIZE_DEFAULT))
     parser.add_argument('-l', action='store_true', help='store identical files once, the next ones are links to '
                         'the first one (romfs and fpkg read them since Dec 2026)')
+    parser.add_argument('-x', default='', help='files and directories not added to the image: patterns separated by '
+                        'spaces (*, ?, [...]), "!pattern" adds again files excluded by previous patterns, the last '
+                        'matching pattern decides, e.g. "init-* !init-board1 README" (%%20: space, %%25: percent, '
+                        '%%21: exclamation mark)')
     parser.add_argument('-v', action='store_true', help='print compression and links of each file')
     parser.add_argument('search_path', help='directory with files')
     parser.add_argument('output_file', help='output container')
@@ -527,7 +580,8 @@ def main():
             sys.exit('error: invalid block size (power of 2, {} to {}): {}'.format(
                 1 << BLOCK_SHIFT_MIN, 1 << BLOCK_SHIFT_MAX, args.b))
 
-    files = collect_files(args.search_path, os.path.abspath(args.output_file))
+    files = collect_files(args.search_path, os.path.abspath(args.output_file),
+                          parse_exclude_list(args.x))
     stats = []
     img = make_image(files, args.e, args.u, args.g, file_mode, dir_mode, perms, block_size, stats, args.l)
 

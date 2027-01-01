@@ -51,6 +51,8 @@ extern "C" {
 #include "stm32h7/stm32h7xx.h"
 #include "stm32h7/lib/stm32h7xx_ll_rcc.h"
 #include "stm32h7/stm32h7xx_hal_spi.h"
+#elif defined(ARCH_rp20xx)
+#include "rp2xxx/spi_cfg.h"
 #elif defined(ARCH_posix)
 #include "posix/spi_cfg.h"
 #endif
@@ -142,6 +144,12 @@ enum {
 #endif
         _NUMBER_OF_SPI_PERIPHERALS
 };
+#elif defined(ARCH_rp20xx)
+enum {
+        _SPI0,
+        _SPI1,
+        _NUMBER_OF_SPI_PERIPHERALS
+};
 #elif defined(ARCH_posix)
 enum {
         _SPI1,
@@ -188,6 +196,12 @@ struct SPI {
 #if defined(ARCH_stm32h7)
         SPI_HandleTypeDef hspi;
         u8_t mode;
+#endif
+
+#if defined(ARCH_rp20xx)
+        size_t tx_count; //!< bytes not sent yet (count: bytes not received yet)
+        u8_t irq_core;   //!< core that handles interrupt
+        bool lsb_first;  //!< bits are reversed by software
 #endif
 };
 

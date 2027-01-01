@@ -36,13 +36,11 @@
 #include "hardware/irq.h"
 #include "hardware/resets.h"
 #include "hardware/timer.h"
-#include "hardware/structs/watchdog.h"
 
 /*==============================================================================
   Local macros
 ==============================================================================*/
 #define USB_CLOCK_HZ 48000000
-#define MHZ          1000000
 
 /* interrupt is handled by one core: each core has own interrupt controller */
 #define IRQ_CORE_MASK 0x1
@@ -110,15 +108,9 @@ void _USB_RP2040__release(void)
 //==============================================================================
 static int start_timer(void)
 {
-        if (!(watchdog_hw->tick & WATCHDOG_TICK_ENABLE_BITS)) {
-                const u32_t cycles = clocks__get_clk_ref_frequency() / MHZ;
-
-                if ((cycles == 0) || (cycles > WATCHDOG_TICK_CYCLES_BITS)) {
-                        dev_dbg2(0, 0, "incorrect reference clock");
-                        return ENODEV;
-                }
-
-                watchdog_hw->tick = cycles | WATCHDOG_TICK_ENABLE_BITS;
+        if (clocks__start_us_tick() != ESUCC) {
+                dev_dbg2(0, 0, "incorrect reference clock");
+                return ENODEV;
         }
 
         unreset_block_wait(RESETS_RESET_TIMER_BITS);

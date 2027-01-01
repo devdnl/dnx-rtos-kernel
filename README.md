@@ -80,7 +80,7 @@ syntax in `IOCTL_DEVICE__CONFIGURE_STR` (`src/include/drivers/class/device/ioctl
 | EMI      | external memory interface (SDRAM)    | stm32f4, stm32f7, stm32h7 |
 | ETH      | Ethernet MAC                         | stm32f1, stm32f4, stm32f7, stm32h7 |
 | GPIO     | general purpose I/O                  | all |
-| I2C      | I2C bus                              | stm32f1, stm32f3, stm32f4, stm32f7, stm32h7 |
+| I2C      | I2C bus                              | stm32f1, stm32f3, stm32f4, stm32f7, stm32h7, rp20xx |
 | IRQ      | external interrupts                  | stm32f1, stm32f3, stm32f4, stm32f7, stm32h7, posix |
 | LTDC     | LCD-TFT display controller           | stm32f7, stm32h7 |
 | NVM      | internal flash memory                | stm32f1, stm32f4, stm32f7, stm32h7 |
@@ -89,12 +89,12 @@ syntax in `IOCTL_DEVICE__CONFIGURE_STR` (`src/include/drivers/class/device/ioctl
 | RTC      | real time clock                      | stm32f1, stm32f4, stm32f7, stm32h7 |
 | SDMMC    | SD card interface (SDIO)             | stm32f4, stm32f7, stm32h7 |
 | SND      | sound interface (SAI)                | stm32f4 |
-| SPI      | SPI bus                              | stm32f1, stm32f4, stm32f7, stm32h7 |
+| SPI      | SPI bus                              | stm32f1, stm32f4, stm32f7, stm32h7, rp20xx |
 | TIMENC   | timer based encoder                  | stm32f7 |
 | UART     | serial port                          | all |
 | USBD     | USB device: serial port (CDC ACM), HID, disks (mass storage) | stm32f1, stm32f4, stm32f7, stm32h7, posix |
 | USBH     | USB host: disks, serial, HID         | stm32f1 (F105, F107), stm32f4, stm32f7, stm32h7, rp20xx, posix |
-| WDG      | watchdog                             | stm32f1, stm32f4, stm32f7, stm32h7, posix |
+| WDG      | watchdog                             | stm32f1, stm32f4, stm32f7, stm32h7, rp20xx, posix |
 | CRYPT    | block device encryption (LUKS1)      | noarch |
 | CRYPTO   | /dev/crypto (cryptodev API): AES, SHA, HMAC | noarch; CRYP/HASH of stm32f4, stm32f7, stm32h7 |
 | DHT11    | DHT11 humidity/temperature sensor    | noarch |
