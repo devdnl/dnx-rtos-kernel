@@ -1,0 +1,4 @@
+PackageName: Arm CMSIS Core 6
+PackageDownloadLocation: https://github.com/ARM-software/CMSIS_6
+PackageLicenseDeclared: Apache-2.0
+PackageCopyrightText: Copyright (c) 2009-2024 Arm Limited. All rights reserved.

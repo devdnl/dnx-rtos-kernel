@@ -30,8 +30,13 @@
 ==============================================================================*/
 #include "drivers/driver.h"
 #include "clk_ioctl.h"
+#if defined(ARCH_rp20xx)
 #include "rp20xx/misc/misc.h"
 #include "lib/CMSIS/core_cm0plus.h"
+#else
+#include "rp23xx/misc/misc.h"
+#include "lib/CMSIS6/core_cm33.h"
+#endif
 #include "hardware/regs/addressmap.h"
 #include "hardware/regs/clocks.h"
 #include "hardware/structs/clocks.h"
@@ -60,7 +65,11 @@ static int set_clk_ref_source(void);
 static int set_clk_usb_source(void);
 static int set_clk_sys_source(void);
 static int set_clk_adc_source(void);
+#if defined(ARCH_rp20xx)
 static int set_clk_rtc_source(void);
+#else
+static int set_clk_hstx_source(void);
+#endif
 static int set_clk_peri_source(void);
 static int set_clk_gpout_source(clock_num_t clock);
 
@@ -147,13 +156,21 @@ API_MOD_INIT(CLK, void **device_handle, u8_t major, u8_t minor, const char *conf
                 dev_dbg2(0, 0, "cannot set clk_adc source!");
         }
 
+#if defined(ARCH_rp20xx)
         if (set_clk_rtc_source() != 0) {
                 dev_dbg2(0, 0, "cannot set clk_rtc source!");
         }
+#endif
 
         if (set_clk_sys_source() != 0) {
                 dev_dbg2(0, 0, "cannot set clk_sys source!");
         }
+
+#if defined(ARCH_rp23xx)
+        if (set_clk_hstx_source() != 0) {
+                dev_dbg2(0, 0, "cannot set clk_hstx source!");
+        }
+#endif
 
         if (set_clk_peri_source() != 0) {
                 dev_dbg2(0, 0, "cannot set clk_peri source!");
@@ -365,8 +382,13 @@ API_MOD_IOCTL(CLK, void *device_handle, int request, void *arg)
                                 break;
 
                         case 9:
+#if defined(ARCH_rp20xx)
                                 clkinf->freq_Hz = clocks__get_clk_rtc_frequency();
                                 clkinf->name = "clk_rtc";
+#else
+                                clkinf->freq_Hz = clocks__get_clk_hstx_frequency();
+                                clkinf->name = "clk_hstx";
+#endif
                                 break;
 
                         case 10:
@@ -616,6 +638,7 @@ static int set_clk_adc_source(void)
  * @return One of errno value (errno.h)
  */
 //==============================================================================
+#if defined(ARCH_rp20xx)
 static int set_clk_rtc_source(void)
 {
         u32_t src = 0;
@@ -626,6 +649,27 @@ static int set_clk_rtc_source(void)
 
         return clocks__configure_internal(clk_rtc, src, auxsrc, div);
 }
+#endif
+
+//==============================================================================
+/**
+ * @brief  Set clk_hstx source.
+ *
+ * @return One of errno value (errno.h)
+ */
+//==============================================================================
+#if defined(ARCH_rp23xx)
+static int set_clk_hstx_source(void)
+{
+        u32_t src = 0;
+
+        u32_t auxsrc = (__CLK_HSTX_CLK_SRC__ & CLOCKS_CLK_HSTX_CTRL_AUXSRC_BITS) >> CLOCKS_CLK_HSTX_CTRL_AUXSRC_LSB;
+
+        u32_t div = (__CLK_HSTX_CLK_DIV__ << CLOCKS_CLK_HSTX_DIV_INT_LSB);
+
+        return clocks__configure_internal(clk_hstx, src, auxsrc, div);
+}
+#endif
 
 //==============================================================================
 /**
@@ -658,7 +702,11 @@ static int set_clk_peri_source(void)
 
         u32_t auxsrc = (__CLK_PERI_CLK_SRC__ & CLOCKS_CLK_PERI_CTRL_AUXSRC_BITS) >> CLOCKS_CLK_PERI_CTRL_AUXSRC_LSB;
 
-        u32_t div = 1;
+#if defined(ARCH_rp20xx)
+        u32_t div = 1; /* no divider */
+#else
+        u32_t div = (__CLK_PERI_CLK_DIV__ << CLOCKS_CLK_PERI_DIV_INT_LSB);
+#endif
 
         return clocks__configure_internal(clk_peri, src, auxsrc, div);
 }

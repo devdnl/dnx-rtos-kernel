@@ -76,6 +76,18 @@ HDRLOC_ARCH += cpu/lib/CMSIS
 GENERATOR   += $(SYS_CPU_LOC)/rp20xx/prepare.sh
 endif
 
+ifeq ($(TARGET), rp23xx)
+ASRC_ARCH   += cpu/rp23xx/cm33_startup.s
+CSRC_ARCH   += cpu/rp23xx/image_def.c
+CSRC_ARCH   += cpu/rp23xx/cpuctl.c
+CSRC_ARCH   += cpu/rp23xx/rp23xx_vectors.c
+CSRC_ARCH   += cpu/rp23xx/misc/misc.c
+HDRLOC_ARCH += cpu/rp23xx/hardware_regs/include
+HDRLOC_ARCH += cpu/rp23xx/hardware_structs/include
+HDRLOC_ARCH += cpu/rp23xx
+HDRLOC_ARCH += cpu/lib/CMSIS6
+endif
+
 ifeq ($(TARGET), posix)
 CSRC_ARCH   += cpu/posix/cpuctl.c
 CSRC_HOST   += cpu/posix/host/host.c

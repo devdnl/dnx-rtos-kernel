@@ -29,7 +29,7 @@
   Include files
 ==============================================================================*/
 #include "drivers/driver.h"
-#include "rp20xx/gpio_cfg.h"
+#include "rp2xxx/gpio_cfg.h"
 #include "hardware/regs/io_bank0.h"
 #include "hardware/regs/resets.h"
 #include "hardware/regs/addressmap.h"
@@ -53,6 +53,13 @@
         .drive_strength = __GPIO_##bank##_PIN_##pin_num##_STRENGTH__ & _GPOI_BIT_STRENGTH_MASK,                    \
         .schmitt_input = __GPIO_##bank##_PIN_##pin_num##_SCHMITT__ & 1,                                            \
         .state = __GPIO_##bank##_PIN_##pin_num##_STATE__ & 1,
+
+/* position of QSPI pins in the SIO registers (GPIO_HI_*) */
+#if defined(ARCH_rp23xx)
+#define QSPI_SIO_POS 26 // SIO_GPIO_HI_IN_QSPI_SCK, registers contain also GPIO32-47 and USB pins
+#else
+#define QSPI_SIO_POS 0
+#endif
 
 /*==============================================================================
   Local types, enums definitions
@@ -81,6 +88,7 @@ typedef struct {
   Local function prototypes
 ==============================================================================*/
 static void reset_port(u8_t port);
+static u32_t get_pin_mask(u8_t port, u8_t pin);
 static int get_instance(u8_t port, GPIO_hdl_t **hdl);
 static int pin_set(GPIO_hdl_t *hdl, u8_t port, u8_t pin);
 static int pin_clear(GPIO_hdl_t *hdl, u8_t port, u8_t pin);
@@ -343,7 +351,7 @@ API_MOD_READ(GPIO, void *device_handle, u8_t *dst, size_t count, fpos_t *fpos, s
         const io_rw_32 *gpio_in = (hdl->major == 0) ? &sio_hw->gpio_in : &sio_hw->gpio_hi_in;
 
         while (words) {
-                *in++ = *gpio_in;
+                *in++ = *gpio_in >> ((hdl->major == IOCTL_GPIO_QSPI_IDX) ? QSPI_SIO_POS : 0);
                 words--;
         }
 
@@ -521,6 +529,21 @@ static void reset_port(u8_t port)
 
 //==============================================================================
 /**
+ * @brief  Return mask of the pin in SIO registers.
+ *
+ * @param  port         port major number
+ * @param  pin          pin number
+ *
+ * @return Pin mask.
+ */
+//==============================================================================
+static u32_t get_pin_mask(u8_t port, u8_t pin)
+{
+        return 1UL << ((port == IOCTL_GPIO_QSPI_IDX) ? (pin + QSPI_SIO_POS) : pin);
+}
+
+//==============================================================================
+/**
  * @brief  Function returns instance of initialized port.
  *
  * @param  port         port index
@@ -564,7 +587,7 @@ static int pin_set(GPIO_hdl_t *hdl, u8_t port, u8_t pin)
                 return EINVAL;
         }
 
-        u32_t pin_mask = (1 << pin);
+        u32_t pin_mask = get_pin_mask(port, pin);
 
         if (hdl->OD & pin_mask) {
                 *GPIO_HW[port].gpio_oe_clr = pin_mask;
@@ -603,7 +626,7 @@ static int pin_clear(GPIO_hdl_t *hdl, u8_t port, u8_t pin)
                 return EINVAL;
         }
 
-        u32_t pin_mask = (1 << pin);
+        u32_t pin_mask = get_pin_mask(port, pin);
 
         *GPIO_HW[port].gpio_out_clr = pin_mask;
 
@@ -642,7 +665,7 @@ static int pin_toggle(GPIO_hdl_t *hdl, u8_t port, u8_t pin)
                 return EINVAL;
         }
 
-        u32_t pin_mask = (1 << pin);
+        u32_t pin_mask = get_pin_mask(port, pin);
 
         if (hdl->OD & pin_mask) {
                 if (*GPIO_HW[port].gpio_out & pin_mask) {
@@ -685,7 +708,7 @@ static int pin_get(GPIO_hdl_t *hdl, u8_t port, u8_t pin, int *state)
                 return EINVAL;
         }
 
-        u32_t pin_mask = (1 << pin);
+        u32_t pin_mask = get_pin_mask(port, pin);
 
         *state = (*GPIO_HW[port].gpio_in & pin_mask) ? 1 : 0;
 
@@ -737,7 +760,7 @@ static int pin_set_conf(GPIO_hdl_t *hdl, const GPIO_pin_in_port_conf_t *conf)
 
         sys_critical_section_begin();
 
-        u32_t pin_mask = (1 << conf->pin.pin_idx);
+        u32_t pin_mask = get_pin_mask(hdl->major, conf->pin.pin_idx);
 
         io_rw_32 *pad_io;
         io_rw_32 *gpio_ctrl;
@@ -825,6 +848,11 @@ static int pin_set_conf(GPIO_hdl_t *hdl, const GPIO_pin_in_port_conf_t *conf)
         *pad_io = pad;
         *gpio_ctrl = ctrl;
 
+#if defined(PADS_BANK0_GPIO0_ISO_BITS)
+        /* after reset the pad is isolated from the chip, it is connected when the pin is configured */
+        hw_clear_bits(pad_io, PADS_BANK0_GPIO0_ISO_BITS);
+#endif
+
         sys_critical_section_end();
 
         return 0;
@@ -859,7 +887,7 @@ static int pin_get_conf(GPIO_hdl_t *hdl, GPIO_pin_in_port_conf_t *conf)
 
         sys_critical_section_begin();
 
-        u32_t pin_mask = (1 << conf->pin.pin_idx);
+        u32_t pin_mask = get_pin_mask(hdl->major, conf->pin.pin_idx);
 
         io_rw_32 *pad_io;
         io_rw_32 *gpio_ctrl;

@@ -48,6 +48,8 @@ extern "C" {
 #include "stm32h7/cpuctl.h"
 #elif defined(ARCH_rp20xx)
 #include "rp20xx/cpuctl.h"
+#elif defined(ARCH_rp23xx)
+#include "rp23xx/cpuctl.h"
 #elif defined(ARCH_posix)
 #include "posix/cpuctl.h"
 #else

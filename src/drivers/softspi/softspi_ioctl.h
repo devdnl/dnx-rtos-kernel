@@ -55,7 +55,7 @@ must be configured by the GPIO driver (flags of pins in the kernel
 configuration):
 \li SCK, MOSI, CS: output push-pull, CS in inactive state,
 \li MISO: input (with pull-up when devices do not drive the line),
-\li alternate function: disabled (rp20xx: SIO).
+\li alternate function: disabled (rp20xx, rp23xx: SIO).
 
 GPIO ports of pins must be initialized before the SOFTSPI driver.
 

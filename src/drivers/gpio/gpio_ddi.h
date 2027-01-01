@@ -57,8 +57,8 @@
 #include "stm32f7/gpio_cfg.h"
 #elif defined(ARCH_stm32h7)
 #include "stm32h7/gpio_cfg.h"
-#elif defined(ARCH_rp20xx)
-#include "rp20xx/gpio_cfg.h"
+#elif defined(ARCH_rp20xx) || defined(ARCH_rp23xx)
+#include "rp2xxx/gpio_cfg.h"
 #elif defined(ARCH_posix)
 #include "posix/gpio_cfg.h"
 #endif

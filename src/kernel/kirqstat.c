@@ -30,7 +30,7 @@
  * (registers, stack, EXC_RETURN and IPSR are not changed). Exceptions of the CPU
  * and kernel entries of the main table (kernel/kvectors.h) are not changed.
  *
- * Each core of rp20xx (Cortex-M0+) has own counters. Core 1 uses the vector
+ * Each core of rp20xx (Cortex-M0+) and rp23xx (Cortex-M33) has own counters. Core 1 uses the vector
  * table selected by core 0 before its start.
  *
  * Values per second are calculated by programs from counters (/proc/interrupts).
@@ -46,7 +46,7 @@
 #include "kernel/errno.h"
 #include "build/irqtab.h" // generated from the vector table (tools/mkirqtab.py)
 #include <stddef.h>
-#ifdef ARCH_rp20xx
+#if defined(ARCH_rp20xx) || defined(ARCH_rp23xx)
 #include "hardware/regs/addressmap.h"
 #include "hardware/regs/sio.h"
 #endif
@@ -75,6 +75,9 @@ extern void SVC_Handler(void);
 extern void MemManage_Handler(void);
 extern void BusFault_Handler(void);
 extern void UsageFault_Handler(void);
+#ifdef ARCH_rp23xx
+extern void SecureFault_Handler(void);
+#endif
 extern void DebugMon_Handler(void);
 #endif
 extern void PendSV_Handler(void);
@@ -99,6 +102,9 @@ static void (*const stat_vectors[VECTOR_COUNT])(void) __attribute__((aligned(_IR
         MemManage_Handler,
         BusFault_Handler,
         UsageFault_Handler,
+#ifdef ARCH_rp23xx
+        SecureFault_Handler,
+#endif
         [12] = DebugMon_Handler,
 #endif
         [11] = SVC_Handler,
@@ -139,6 +145,19 @@ __attribute__((naked)) static void count_irq(void)
                        "ldr   r1, =vectors          \n"
                        "ldr   r1, [r1, r0]          \n"
                        "bx    r1                    \n"
+                       ".ltorg                      \n" ::"i"(irq_counter),
+                "i"(FIRST_VECTOR * sizeof(irq_counter[0])), "i"(SIO_BASE + SIO_CPUID_OFFSET));
+#elif _CPUCTL_CORE_NUM > 1
+        __asm volatile("mrs   r0, ipsr              \n"
+                       "ldr   r1, =%c2              \n" // core number
+                       "ldr   r1, [r1]              \n"
+                       "add   r1, r1, r0, lsl #1    \n"
+                       "ldr   r2, =%c0 - %c1        \n"
+                       "ldr   r3, [r2, r1, lsl #2]  \n"
+                       "adds  r3, r3, #1            \n"
+                       "str   r3, [r2, r1, lsl #2]  \n"
+                       "ldr   r1, =vectors          \n"
+                       "ldr   pc, [r1, r0, lsl #2]  \n"
                        ".ltorg                      \n" ::"i"(irq_counter),
                 "i"(FIRST_VECTOR * sizeof(irq_counter[0])), "i"(SIO_BASE + SIO_CPUID_OFFSET));
 #else

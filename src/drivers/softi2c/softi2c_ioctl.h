@@ -56,7 +56,7 @@ SDA must be configured by the GPIO driver (flags of pins in the kernel
 configuration):
 \li mode: output open drain, with pull-up or external pull-up resistors
     (stm32f1: external only),
-\li alternate function: disabled (rp20xx: SIO),
+\li alternate function: disabled (rp20xx, rp23xx: SIO),
 \li initial state: high.
 
 GPIO ports of pins must be initialized before the SOFTI2C driver.

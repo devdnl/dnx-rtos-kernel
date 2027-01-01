@@ -1,11 +1,11 @@
 /*==============================================================================
-@file    gpio_cfg.h
+@file    port_helper.h
 
 @author  Daniel Zorychta
 
-@brief   This driver support GPIO. Set here driver configuration.
+@brief   Port helper functions.
 
-@note    Copyright (C) 2026  Daniel Zorychta <daniel.zorychta@gmail.com>
+@note    Copyright (C) 2026 Daniel Zorychta <daniel.zorychta@gmail.com>
 
          This program is free software; you can redistribute it and/or modify
          it under the terms of the GNU General Public License version 2 as
@@ -23,43 +23,53 @@
 
 ==============================================================================*/
 
-#ifndef _GPIO_CFG_H_
-#define _GPIO_CFG_H_
+#ifndef _PORT_HELPER_H_
+#define _PORT_HELPER_H_
+
+/*==============================================================================
+  Include files
+==============================================================================*/
+#include <stdint.h>
+#include <stdbool.h>
+#include <stddef.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-#ifdef ARCH_rp20xx
-
 /*==============================================================================
-  Include files
+  Exported macros
 ==============================================================================*/
-#include <config.h>
+#define configTICK_CORE 0
 
 /*==============================================================================
-  Exported symbolic constants/macros
+  Exported object types
 ==============================================================================*/
 
 /*==============================================================================
-  Exported types, enums definitions
+  Exported objects
 ==============================================================================*/
 
 /*==============================================================================
-  Exported object declarations
+  Exported functions
 ==============================================================================*/
-
+extern uint8_t get_core_num(void);
+extern bool multicore_fifo_rvalid(void);
+extern void multicore_fifo_drain(void);
+extern void multicore_fifo_clear_irq(void);
+extern uint32_t multicore_fifo_pop_blocking(void);
+extern void multicore_fifo_push_blocking(uint32_t data);
+extern void multicore_fifo_push_nonblocking(uint32_t data);
+extern void multicore_launch_core1_with_stack(void (*entry)(void), uint32_t *stack_bottom, size_t stack_size_bytes);
 /*==============================================================================
-  Exported function prototypes
+  Exported inline functions
 ==============================================================================*/
-
-#endif
 
 #ifdef __cplusplus
 }
 #endif
 
-#endif /* _GPIO_CFG_H_ */
+#endif /* _PORT_HELPER_H_ */
 /*==============================================================================
   End of file
 ==============================================================================*/

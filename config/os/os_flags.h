@@ -110,7 +110,7 @@ this:AddItem("Enabled with names of interrupts", "2")
 this:SetToolTip("Counters of interrupts available in the /proc/interrupts file (PROCFS) and by the irqstat\n"..
                 "program. Each interrupt takes several CPU cycles more. Memory usage: 4 bytes of RAM for each\n"..
                 "interrupt of CPU, the second vector table in flash, names take additional 1-2 KiB of flash.\n"..
-                "RP2040: 8 bytes of RAM (separate counters of both cores). Ignored in the simulator.")
+                "RP2040, RP2350: 8 bytes of RAM (separate counters of both cores). Ignored in the simulator.")
 --*/
 #define __OS_MONITOR_IRQ__ 0
 

@@ -626,6 +626,20 @@
 #     uC.PERIPH["RP2040"]={"GPIO", "CLK", "UART", "ADC", "SPI", "I2C", "WDG", "USBH"}
 # end
 #
+# if uC.ARCH == "rp23xx" then
+#     uC.AddPriorityItems = function(this, no_default)
+#         this:AddItem("Priority 0 (the highest)", "0")
+#         for i = 1, 14 do this:AddItem("Priority "..i, tostring(i)) end
+#         this:AddItem("Priority 15 (the lowest, safe for kernel API)", "15")
+#         if no_default ~= true then
+#             this:AddItem("Default priority", "__CPU_DEFAULT_IRQ_PRIORITY__")
+#         end
+#     end
+#
+#     uC.PERIPH["RP2350A"]={"GPIO", "CLK", "UART"}
+#     uC.PERIPH["RP2354A"]={"GPIO", "CLK", "UART"}
+# end
+#
 # if uC.ARCH == "posix" then
 #     uC.AddPriorityItems = function(this, no_default)
 #         this:AddItem("Priority 0", "0")
@@ -712,6 +726,11 @@ include $(CONFIG_DIR)/arch/$(__CPU_ARCH__)/cpu_flags.h
 #include "rp20xx/spi_flags.h"
 #include "rp20xx/i2c_flags.h"
 #include "rp20xx/wdg_flags.h"
+#elif (__CPU_ARCH__ == rp23xx)
+#include "rp23xx/cpu_flags.h"
+#include "rp23xx/clk_flags.h"
+#include "rp23xx/gpio_flags.h"
+#include "rp23xx/uart_flags.h"
 #elif (__CPU_ARCH__ == posix)
 #include "posix/cpu_flags.h"
 #include "posix/gpio_flags.h"

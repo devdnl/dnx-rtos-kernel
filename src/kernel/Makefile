@@ -61,3 +61,9 @@ CSRC_ARCH   += kernel/dnx-ports/GCC/RP2040/port.c
 CSRC_ARCH   += kernel/dnx-ports/GCC/RP2040/port_helper.c
 HDRLOC_CORE += kernel/dnx-ports/GCC/RP2040
 endif
+
+ifeq ($(TARGET), rp23xx)
+CSRC_ARCH   += kernel/dnx-ports/GCC/RP2350/port.c
+CSRC_ARCH   += kernel/dnx-ports/GCC/RP2350/port_helper.c
+HDRLOC_CORE += kernel/dnx-ports/GCC/RP2350
+endif

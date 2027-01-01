@@ -49,9 +49,14 @@
 #elif defined(ARCH_stm32h7)
 #include "stm32h7/stm32h7xx.h"
 #include "stm32h7/lib/stm32h7xx_ll_rcc.h"
-#elif defined(ARCH_rp20xx)
+#elif defined(ARCH_rp20xx) || defined(ARCH_rp23xx)
+#if defined(ARCH_rp20xx)
 #include "rp20xx/misc/misc.h"
 #include "lib/CMSIS/core_cm0plus.h"
+#else
+#include "rp23xx/misc/misc.h"
+#include "lib/CMSIS6/core_cm33.h"
+#endif
 #include "hardware/regs/uart.h"
 #include "hardware/regs/resets.h"
 #include "hardware/regs/addressmap.h"
@@ -222,7 +227,7 @@ enum {
 #endif
         _UART_COUNT
 };
-#elif defined(ARCH_rp20xx)
+#elif defined(ARCH_rp20xx) || defined(ARCH_rp23xx)
 enum {
         _UART0,
         _UART1,
