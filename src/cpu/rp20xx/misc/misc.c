@@ -473,7 +473,7 @@ u32_t clocks__get_clk_sys_frequency(void)
 
 //==============================================================================
 /**
- * @brief  Return Watchdog/Timers clock frequency (clk_ref_aux).
+ * @brief  Return frequency of the auxiliary source of clk_ref (before divider).
  *
  * @return Frequency in Hz.
  */
@@ -482,7 +482,6 @@ u32_t clocks__get_clk_ref_aux_frequency(void)
 {
         u32_t auxsrc = (clocks_hw->clk[clk_ref].ctrl & CLOCKS_CLK_REF_CTRL_AUXSRC_BITS) >>
                 CLOCKS_CLK_REF_CTRL_AUXSRC_LSB;
-        u32_t div = (clocks_hw->clk[clk_ref].div & CLOCKS_CLK_REF_DIV_INT_BITS) >> CLOCKS_CLK_REF_DIV_INT_LSB;
         u32_t freq = 0;
 
         switch (auxsrc) {
@@ -499,7 +498,7 @@ u32_t clocks__get_clk_ref_aux_frequency(void)
                 freq = 0;
         }
 
-        return freq / div;
+        return freq;
 }
 
 //==============================================================================
@@ -643,8 +642,10 @@ int clocks__configure_internal(clock_num_t clock, uint32_t src, uint32_t auxsrc,
                 }
         }
 
-        // Set aux mux first, and then glitchless mux if this clock has one
-        hw_write_masked(&clock_hw->ctrl, (auxsrc << CLOCKS_CLK_SYS_CTRL_AUXSRC_LSB), CLOCKS_CLK_SYS_CTRL_AUXSRC_BITS);
+        // Set aux mux first, and then glitchless mux if this clock has one. The field
+        // of clk_gpout0-3 is the widest one (4 bits), the 4th bit of other clocks is not used.
+        hw_write_masked(&clock_hw->ctrl, (auxsrc << CLOCKS_CLK_GPOUT0_CTRL_AUXSRC_LSB),
+                CLOCKS_CLK_GPOUT0_CTRL_AUXSRC_BITS);
 
         if (has_glitchless_mux) {
                 hw_write_masked(&clock_hw->ctrl, src << CLOCKS_CLK_REF_CTRL_SRC_LSB, CLOCKS_CLK_REF_CTRL_SRC_BITS);

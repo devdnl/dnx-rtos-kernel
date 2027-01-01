@@ -365,7 +365,7 @@ static void update_context_timers(u8_t cpuid)
 #endif
 
         u32_t clk_sys = clocks__get_clk_sys_frequency();
-        SysTick_Config((clk_sys / (u32_t)__OS_TASK_SCHED_FREQ__) - 1);
+        SysTick_Config(clk_sys / (u32_t)__OS_TASK_SCHED_FREQ__);
 
         if (cpuid != 0) {
                 CLEAR_BIT(SysTick->CTRL, SysTick_CTRL_TICKINT_Msk);

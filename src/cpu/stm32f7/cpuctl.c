@@ -574,7 +574,7 @@ void _cpuctl_update_system_clocks(void)
         _critical_section_begin();
         LL_RCC_ClocksTypeDef freq;
         LL_RCC_GetSystemClocksFreq(&freq);
-        SysTick_Config((freq.HCLK_Frequency / (u32_t)__OS_TASK_SCHED_FREQ__) - 1);
+        SysTick_Config(freq.HCLK_Frequency / (u32_t)__OS_TASK_SCHED_FREQ__);
         _critical_section_end();
 }
 
