@@ -96,9 +96,11 @@ edit the version in source files.
   `tinyusb_update.sh`, revision in `tinyusb/LICENSE.spdx`), `tusb_config.h`,
   OS abstraction `tusb_os.c`, `stm32fx/usb_otg.c` (OTG peripherals of STM32:
   clocks, ULPI PHY, interrupts passed to the driver which uses the port),
-  `rp2xxx/usb_rp2xxx.c` (RP2040, RP2350, only USBH: clock, timer, interrupt handled by
-  core 0) and `rp2xxx/compat/` (functions of Pico SDK needed by the TinyUSB
-  port, the SDK is not used).
+  `rp2xxx/usb_rp2xxx.c` (RP2040, RP2350: the controller is used by USBD or USBH, clock, timer,
+  interrupt handled by core 0) and `rp2xxx/compat/` (functions of Pico SDK needed by the TinyUSB
+  port, the SDK is not used). TinyUSB excludes the interrupt handler by disabled interrupts of one
+  core, threads of dnx RTOS can work on the other one: `save_and_disable_interrupts()` of `compat`
+  also takes a lock that the device interrupt handler takes.
 - `src/mm/` — heap, memory manager, shared memory.
 - `src/lib/`, `src/include/lib/` — kernel-internal libraries (printf family,
   llist, crc32, stropt, …). These are not the user-space libc.

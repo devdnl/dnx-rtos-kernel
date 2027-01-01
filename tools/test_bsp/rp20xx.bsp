@@ -40,13 +40,20 @@
 		["__ENABLE_TTY__"]="_YES_";
 		["__ENABLE_UART__"]="_YES_";
 		["__ENABLE_URANDOM__"]="_YES_";
-		["__ENABLE_USBD__"]="_NO_";
+		["__ENABLE_USBD__"]="_YES_";
 		["__ENABLE_USBH__"]="_YES_";
 		["__ENABLE_W5500__"]="_YES_";
 		["__ENABLE_WDG__"]="_YES_";
 		["__ENABLE_ZERO__"]="_YES_";
 	};
 	["config/arch/common/usbh_flags.h"]={
+		["__USBD_CDC_PORTS__"]="2";
+		["__USBD_CDC_RX_BUF_SIZE__"]="1024";
+		["__USBD_CDC_TX_BUF_SIZE__"]="1024";
+		["__USBD_HID_INTERFACES__"]="2";
+		["__USBD_HIGH_SPEED__"]="_NO_";
+		["__USBD_MSC_BUF_SIZE__"]="0";
+		["__USBD_MSC_LUNS__"]="2";
 		["__USBH_DEVICES__"]="4";
 		["__USBH_DISK_ID__"]="_YES_";
 		["__USBH_HID_INTERFACES__"]="3";

@@ -57,6 +57,25 @@ extern "C" {
 
 #define panic(...) _USB_RP2XXX__panic(__FILE__, __LINE__)
 
+#define hard_assert(x)             \
+        do {                       \
+                if (!(x)) {        \
+                        panic(#x); \
+                }                  \
+        } while (0)
+
+#define remove_volatile_cast(type, x) ((type)(uintptr_t)(x))
+
+/* functions are not moved to RAM */
+#define __no_inline_not_in_flash_func(name) __attribute__((noinline)) name
+
+#if defined(PICO_RP2040)
+/* errata RP2040-E15: packets of bulk IN endpoints are not prepared at the end of USB frame (bus errors could
+ * hang the device controller). Workaround of errata RP2040-E5 (revisions B0 and B1 connected to a hub with other
+ * active devices) is not used: it takes the pin GPIO15. */
+#define PICO_RP2040_USB_DEVICE_UFRAME_FIX 1
+#endif
+
 /*==============================================================================
   Exported object types
 ==============================================================================*/
@@ -70,14 +89,16 @@ extern void _USB_RP2XXX__panic(const char *file, int line);
 /*==============================================================================
   Exported inline functions
 ==============================================================================*/
-#if defined(PICO_RP2040)
-/* revision of the microcontroller: 1 (B0, B1), 2 (B2) */
+/* revision of the microcontroller: 1 (B0, B1), 2 (B2), RP2350: errata of RP2040 do not exist */
 static inline uint8_t rp2040_chip_version(void)
 {
+#if defined(PICO_RP2040)
         const uint32_t id = *(io_ro_32 *)(SYSINFO_BASE + SYSINFO_CHIP_ID_OFFSET);
         return (id & SYSINFO_CHIP_ID_REVISION_BITS) >> SYSINFO_CHIP_ID_REVISION_LSB;
-}
+#else
+        return 2;
 #endif
+}
 
 /* loop: at least 3 cycles */
 static inline void busy_wait_at_least_cycles(uint32_t cycles)

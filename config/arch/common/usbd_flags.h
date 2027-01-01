@@ -46,7 +46,7 @@ this:SetTitle("Home > Microcontroller > USBD", "The USBD module configuration.")
 ++*/
 
 /*--
-if uC.ARCH ~= "stm32f1" and uC.ARCH ~= "rp20xx" then
+if uC.ARCH ~= "stm32f1" and uC.ARCH ~= "rp20xx" and uC.ARCH ~= "rp23xx" then
     this:AddWidget("Combobox", "High speed")
     this:AddItem("Yes", "_YES_")
     this:AddItem("No", "_NO_")
@@ -92,7 +92,8 @@ this:SetToolTip("Mass storage: block devices of the system (e.g. partition of SD
 this:AddWidget("Spinbox", 0, 32768, "Buffer of mass storage")
 this:SetToolTip("Data of one read or write of block device, multiple of 512 bytes.\n"..
                 "Bigger buffer gives faster transfer.\n"..
-                "0: size selected for the microcontroller (STM32F1: 512, STM32F4: 16384, STM32F7/H7: 32768).")
+                "0: size selected for the microcontroller (STM32F1: 512, RP2040/RP2350: 4096,\n"..
+                "STM32F4: 16384, STM32F7/H7: 32768).")
 --*/
 #define __USBD_MSC_BUF_SIZE__ 0
 

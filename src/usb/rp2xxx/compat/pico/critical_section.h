@@ -32,7 +32,6 @@
 ==============================================================================*/
 #include "pico.h"
 #include "hardware/sync.h"
-#include "hardware/regs/sio.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -41,9 +40,8 @@ extern "C" {
 /*==============================================================================
   Exported macros
 ==============================================================================*/
-#if defined(PICO_RP2040)
-/* spinlocks 14 and 15 are used by the kernel (port_helper.h) */
-#define USB_SPINLOCK (*(io_rw_32 *)(SIO_BASE + SIO_SPINLOCK13_OFFSET))
+#if defined(PICO_RP2350)
+#define USB_SPINLOCK_HOST 0 /* not used */
 #endif
 
 /*==============================================================================
@@ -51,9 +49,7 @@ extern "C" {
 ==============================================================================*/
 typedef struct {
         uint32_t primask;
-#if defined(PICO_RP2350)
-        uint32_t lock; /* hardware spinlocks are not used (errata RP2350-E2), 0: released */
-#endif
+        uint32_t lock;
 } critical_section_t;
 
 /*==============================================================================
@@ -66,11 +62,8 @@ typedef struct {
 static inline void critical_section_init(critical_section_t *section)
 {
         section->primask = 0;
-#if defined(PICO_RP2040)
-        USB_SPINLOCK = 1; /* released */
-#else
         section->lock = 0;
-#endif
+        usb_spin_unlock(USB_SPINLOCK_HOST, &section->lock);
 }
 
 static inline void critical_section_deinit(critical_section_t *section)
@@ -80,42 +73,16 @@ static inline void critical_section_deinit(critical_section_t *section)
 
 static inline void critical_section_enter_blocking(critical_section_t *section)
 {
-        const uint32_t primask = save_and_disable_interrupts();
-
-#if defined(PICO_RP2040)
-        /* the lock is owned when value different than 0 is read */
-        while (USB_SPINLOCK == 0) {
-        }
-
-        __asm volatile("dmb" ::: "memory");
-#else
-        uint32_t tmp;
-
-        /* exclusive access works between cores (EXTEXCLALL, _cpuctl_init_core()) */
-        __asm volatile("1:  ldaex  %0, [%1]     \n"
-                       "    cmp    %0, #0       \n"
-                       "    bne    1b           \n"
-                       "    strex  %0, %2, [%1] \n"
-                       "    cmp    %0, #0       \n"
-                       "    bne    1b           \n"
-                       "    dmb                 \n"
-                       : "=&r"(tmp)
-                       : "r"(&section->lock), "r"(1)
-                       : "memory", "cc");
-#endif
+        const uint32_t primask = irq_save();
+        usb_spin_lock(USB_SPINLOCK_HOST, &section->lock);
         section->primask = primask;
 }
 
 static inline void critical_section_exit(critical_section_t *section)
 {
         const uint32_t primask = section->primask;
-#if defined(PICO_RP2040)
-        __asm volatile("dmb" ::: "memory");
-        USB_SPINLOCK = 1;
-#else
-        __asm volatile("stl %0, [%1]" ::"r"(0), "r"(&section->lock) : "memory");
-#endif
-        restore_interrupts(primask);
+        usb_spin_unlock(USB_SPINLOCK_HOST, &section->lock);
+        irq_restore(primask);
 }
 
 #ifdef __cplusplus

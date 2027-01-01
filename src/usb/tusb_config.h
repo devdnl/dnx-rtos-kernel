@@ -113,6 +113,8 @@ extern unsigned long _USB__get_core_clock(void);
 #define CFG_TUD_MSC_EP_BUFSIZE 512
 #elif (__CPU_ARCH__ == stm32f7) || (__CPU_ARCH__ == stm32h7)
 #define CFG_TUD_MSC_EP_BUFSIZE 32768
+#elif (__CPU_ARCH__ == rp20xx) || (__CPU_ARCH__ == rp23xx)
+#define CFG_TUD_MSC_EP_BUFSIZE 4096
 #else
 #define CFG_TUD_MSC_EP_BUFSIZE 16384
 #endif

@@ -68,6 +68,11 @@ static inline void busy_wait_us_32(uint32_t us)
         }
 }
 
+static inline void busy_wait_us(uint32_t us)
+{
+        busy_wait_us_32(us);
+}
+
 #ifdef __cplusplus
 }
 #endif

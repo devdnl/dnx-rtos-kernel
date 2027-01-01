@@ -41,7 +41,9 @@
 #endif
 #include "hardware/irq.h"
 #include "hardware/resets.h"
+#include "hardware/sync.h"
 #include "hardware/timer.h"
+#include "hardware/structs/usb.h"
 
 /*==============================================================================
   Local macros
@@ -54,8 +56,11 @@
 #if (__CPU_ARCH__ == rp20xx)
 #define RESET_TIMER RESETS_RESET_TIMER_BITS
 #else
-#define RESET_TIMER RESETS_RESET_TIMER0_BITS
+#define RESET_TIMER         RESETS_RESET_TIMER0_BITS
+#define USB_SPINLOCK_DEVICE 0 /* not used */
 #endif
+
+#define NO_OWNER 0xFF
 
 /*==============================================================================
   Local object types
@@ -64,12 +69,23 @@
 /*==============================================================================
   Local function prototypes
 ==============================================================================*/
+static int check_clocks(void);
 static int start_timer(void);
 
 /*==============================================================================
   Local objects
 ==============================================================================*/
 MODULE_NAME(USB);
+
+static volatile USB_RP2XXX_role_t controller_role;
+
+#if CFG_TUD_ENABLED
+static struct {
+        uint32_t lock;
+        volatile u8_t owner; //!< core
+        u8_t depth;
+} device_lock = {.owner = NO_OWNER};
+#endif
 
 /*==============================================================================
   Exported objects
@@ -81,13 +97,50 @@ MODULE_NAME(USB);
 
 //==============================================================================
 /**
- * @brief  Function checks clock of the controller and starts microsecond timer
+ * @brief  Function reserves the controller, checks its clock and starts microsecond timer
  *         used by USB stack.
+ *
+ * @param  role         driver that uses the controller
  *
  * @return One of errno value (errno.h).
  */
 //==============================================================================
-int _USB_RP2XXX__init(void)
+int _USB_RP2XXX__init(USB_RP2XXX_role_t role)
+{
+        sys_critical_section_begin();
+        const bool used = controller_role != USB_RP2XXX_ROLE__NONE;
+        if (!used) {
+                controller_role = role;
+        }
+        sys_critical_section_end();
+
+        if (used) {
+                dev_dbg2(0, 0, "controller is used by the other USB driver (device or host)");
+                return EADDRINUSE;
+        }
+
+#if CFG_TUD_ENABLED
+        device_lock.depth = 0;
+        device_lock.owner = NO_OWNER;
+        usb_spin_unlock(USB_SPINLOCK_DEVICE, &device_lock.lock);
+#endif
+
+        const int err = check_clocks();
+        if (err) {
+                controller_role = USB_RP2XXX_ROLE__NONE;
+        }
+
+        return err;
+}
+
+//==============================================================================
+/**
+ * @brief  Function checks clock of the controller and starts the timer.
+ *
+ * @return One of errno value (errno.h).
+ */
+//==============================================================================
+static int check_clocks(void)
 {
         const u32_t clock = clocks__get_clk_usb_frequency();
 
@@ -108,6 +161,7 @@ void _USB_RP2XXX__release(void)
 {
         irq_set_enabled(USBCTRL_IRQ, false);
         reset_block(RESETS_RESET_USBCTRL_BITS);
+        controller_role = USB_RP2XXX_ROLE__NONE;
 }
 
 //==============================================================================
@@ -185,6 +239,62 @@ void _USB_RP2XXX__panic(const char *file, int line)
         sys_assert_msg(false, "USB stack: incorrect state");
 }
 
+#if CFG_TUD_ENABLED
+//==============================================================================
+/**
+ * @brief  Function locks the device controller driver: between the interrupt handler
+ *         (core 0) and threads of both cores. Called with disabled interrupts or from
+ *         the handler, calls can be nested.
+ */
+//==============================================================================
+void _USB_RP2XXX__device_lock(void)
+{
+        const u8_t core = _cpuctl_get_cpu_id();
+
+        if (device_lock.owner != core) {
+                usb_spin_lock(USB_SPINLOCK_DEVICE, &device_lock.lock);
+                device_lock.owner = core;
+        }
+
+        device_lock.depth++;
+}
+
+//==============================================================================
+/**
+ * @brief  Function unlocks the device controller driver.
+ */
+//==============================================================================
+void _USB_RP2XXX__device_unlock(void)
+{
+        if (--device_lock.depth == 0) {
+                device_lock.owner = NO_OWNER;
+                usb_spin_unlock(USB_SPINLOCK_DEVICE, &device_lock.lock);
+        }
+}
+
+//==============================================================================
+/**
+ * @brief  Interrupt of USB controller in device mode.
+ */
+//==============================================================================
+static void handle_device_IRQ(void)
+{
+        _USB_RP2XXX__device_lock();
+
+        tud_int_handler(0);
+
+#if defined(PICO_RP2040_USB_DEVICE_UFRAME_FIX)
+        /*
+         * Errata RP2040-E15: USB stack disables SOF interrupt when bulk IN endpoints are idle. A thread of the other
+         * core can start transfer at the same time and wait for SOF, so SOF interrupt is always enabled.
+         */
+        hw_set_bits(&usb_hw->inte, USB_INTS_DEV_SOF_BITS);
+#endif
+
+        _USB_RP2XXX__device_unlock();
+}
+#endif
+
 //==============================================================================
 /**
  * @brief  Interrupt of USB controller.
@@ -192,8 +302,16 @@ void _USB_RP2XXX__panic(const char *file, int line)
 //==============================================================================
 void USBCTRL_IRQ_IRQHandler(void)
 {
+#if CFG_TUD_ENABLED
+        if (controller_role == USB_RP2XXX_ROLE__DEVICE) {
+                handle_device_IRQ();
+        }
+#endif
+
 #if CFG_TUH_ENABLED
-        tuh_int_handler(0);
+        if (controller_role == USB_RP2XXX_ROLE__HOST) {
+                tuh_int_handler(0);
+        }
 #endif
 }
 

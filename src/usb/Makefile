@@ -2,7 +2,7 @@
 # USB stack (TinyUSB) of USB device (USBD) and USB host (USBH) drivers
 
 ifeq ($(__ENABLE_USBD__), _YES_)
-   USB_DEVICE := $(filter $(TARGET), stm32f1 stm32f4 stm32f7 stm32h7 posix)
+   USB_DEVICE := $(filter $(TARGET), stm32f1 stm32f4 stm32f7 stm32h7 rp20xx rp23xx posix)
 endif
 
 ifeq ($(__ENABLE_USBH__), _YES_)
@@ -50,6 +50,10 @@ ifneq ($(USB_DEVICE),)
    ifeq ($(TARGET), stm32f1)
       CSRC_ARCH += usb/tinyusb/portable/st/stm32_fsdev/dcd_stm32_fsdev.c
       CSRC_ARCH += usb/tinyusb/portable/st/stm32_fsdev/fsdev_common.c
+   endif
+
+   ifneq ($(filter $(TARGET), rp20xx rp23xx),)
+      CSRC_ARCH += usb/tinyusb/portable/raspberrypi/rp2040/dcd_rp2040.c
    endif
 endif
 

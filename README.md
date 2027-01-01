@@ -93,7 +93,7 @@ syntax in `IOCTL_DEVICE__CONFIGURE_STR` (`src/include/drivers/class/device/ioctl
 | SPI      | SPI bus                              | stm32f1, stm32f4, stm32f7, stm32h7, rp20xx, rp23xx |
 | TIMENC   | timer based encoder                  | stm32f7 |
 | UART     | serial port                          | all |
-| USBD     | USB device: serial port (CDC ACM), HID, disks (mass storage) | stm32f1, stm32f4, stm32f7, stm32h7, posix |
+| USBD     | USB device: serial port (CDC ACM), HID, disks (mass storage) | stm32f1, stm32f4, stm32f7, stm32h7, rp20xx, rp23xx, posix |
 | USBH     | USB host: disks, serial, HID         | stm32f1 (F105, F107), stm32f4, stm32f7, stm32h7, rp20xx, rp23xx, posix |
 | WDG      | watchdog                             | stm32f1, stm32f4, stm32f7, stm32h7, rp20xx, rp23xx, posix |
 | CRYPT    | block device encryption (LUKS1)      | noarch |

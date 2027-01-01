@@ -42,11 +42,17 @@ extern "C" {
 /*==============================================================================
   Exported object types
 ==============================================================================*/
+/* driver that uses the controller: device and host cannot work at the same time */
+typedef enum {
+        USB_RP2XXX_ROLE__NONE,
+        USB_RP2XXX_ROLE__DEVICE,
+        USB_RP2XXX_ROLE__HOST,
+} USB_RP2XXX_role_t;
 
 /*==============================================================================
   Exported functions
 ==============================================================================*/
-extern int _USB_RP2XXX__init(void);
+extern int _USB_RP2XXX__init(USB_RP2XXX_role_t role);
 extern void _USB_RP2XXX__release(void);
 
 /*==============================================================================

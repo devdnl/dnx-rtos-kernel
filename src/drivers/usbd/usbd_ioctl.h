@@ -40,6 +40,7 @@ All selected functions create one composite device.
 \section drv-usbd-sup-arch Supported architectures
 \li stm32f1 (STM32F102, STM32F103: USB FS; STM32F105, STM32F107: OTG FS)
 \li stm32f4, stm32f7, stm32h7 (OTG FS, OTG HS)
+\li rp20xx, rp23xx (full speed, dedicated USB pins)
 \li posix (simulator, USB/IP protocol, option --usbip)
 
 \section drv-usbd-ddesc Details
@@ -94,7 +95,7 @@ USB:
 Number of functions is limited by endpoints of the peripheral: a serial port
 uses 2 endpoint numbers, HID interface and mass storage (all disks) use 1. Available are: 7 (STM32F102,
 F103), 3 (OTG FS of STM32F105, F107 and stm32f4), 5 (OTG FS of stm32f7, OTG HS
-of stm32f4), 8 (OTG HS of stm32f7, stm32h7). A port used by the
+of stm32f4), 8 (OTG HS of stm32f7, stm32h7), 15 (rp20xx, rp23xx). A port used by the
 USBH driver cannot be used (EADDRINUSE). USB of STM32F102/F103 cannot be used with CAN1
 (shared memory), OTG FS of STM32F105/F107 has own memory.
 
@@ -106,6 +107,13 @@ OTG FS of STM32F105/F107 requires `vbus_sense=1` and VBUS (5 V of the cable) on
 PA9: the peripheral has no override of the session without VBUS, with
 `vbus_sense=0` the device is not connected. Boards without VBUS on PA9 need a
 wire from VBUS of the connector to PA9 (5 V tolerant pin).
+
+RP2040 and RP2350 have one controller (port `fs`): it works as the device or as the
+host (USBH driver). The driver requires 48 MHz clock `clk_usb` (CLK configuration).
+RP2040 does not have a unique identifier, so default serial number is the same in
+each device: key `serial` should be set when more devices are connected to one host.
+RP2040 revisions B0 and B1 (errata RP2040-E5) can be not detected when they are
+connected by a hub with other active devices.
 
 \subsection drv-usbd-ddesc-cfgstr Configuration string
 Configuration string (@ref IOCTL_USBD__CONFIGURE_STR, program `modprobe -c`) is
@@ -126,7 +134,7 @@ value of column Omitted).
 | `release`      | number | 0x0100     | Release of device (BCD) |
 | `manufacturer` | text   | dnx RTOS   | Manufacturer name (ASCII, max. 31 characters) |
 | `product`      | text   | USB device | Product name (ASCII, max. 31 characters) |
-| `serial`       | text   | CPU ID     | Serial number (ASCII, max. 31 characters) |
+| `serial`       | text   | CPU ID, RP2040: 0 | Serial number (ASCII, max. 31 characters) |
 | `power_ma`     | number | 100        | Maximal current taken from the bus [mA] |
 | `self_powered` | bool   | 0          | Device has own power supply |
 | `vbus_sense`   | bool   | 0          | OTG peripherals: detection of connection by VBUS pin (STM32F105/F107: required) |

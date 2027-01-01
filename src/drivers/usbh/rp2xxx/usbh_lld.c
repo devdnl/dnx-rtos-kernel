@@ -78,7 +78,7 @@ int _USBH_LLD__init(const USBH_config_t *cfg, u8_t *rhport)
         config = *cfg;
         *rhport = RHPORT;
 
-        int err = _USB_RP2XXX__init();
+        int err = _USB_RP2XXX__init(USB_RP2XXX_ROLE__HOST);
         if (!err) {
                 set_vbus(false);
         }

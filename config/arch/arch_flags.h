@@ -623,7 +623,7 @@
 #         end
 #     end
 #
-#     uC.PERIPH["RP2040"]={"GPIO", "CLK", "UART", "ADC", "SPI", "I2C", "WDG", "USBH"}
+#     uC.PERIPH["RP2040"]={"GPIO", "CLK", "UART", "ADC", "SPI", "I2C", "WDG", "USBD", "USBH"}
 # end
 #
 # if uC.ARCH == "rp23xx" then
@@ -636,8 +636,8 @@
 #         end
 #     end
 #
-#     uC.PERIPH["RP2350A"]={"GPIO", "CLK", "UART", "ADC", "SPI", "I2C", "WDG", "USBH"}
-#     uC.PERIPH["RP2354A"]={"GPIO", "CLK", "UART", "ADC", "SPI", "I2C", "WDG", "USBH"}
+#     uC.PERIPH["RP2350A"]={"GPIO", "CLK", "UART", "ADC", "SPI", "I2C", "WDG", "USBD", "USBH"}
+#     uC.PERIPH["RP2354A"]={"GPIO", "CLK", "UART", "ADC", "SPI", "I2C", "WDG", "USBD", "USBH"}
 # end
 #
 # if uC.ARCH == "posix" then
