@@ -102,6 +102,9 @@ edit the version in source files.
 - `src/mm/` — heap, memory manager, shared memory.
 - `src/lib/`, `src/include/lib/` — kernel-internal libraries (printf family,
   llist, crc32, stropt, …). These are not the user-space libc.
+  `memcpy.c`: `memcpy()`, `memmove()`, `memset()` of ARM targets instead of the
+  newlib-nano versions that copy single bytes (only aligned accesses, works on
+  Device memory; the same code is in libc, change both files).
 - `src/include/` — kernel headers (`drivers/driver.h`, `fs/fs.h`,
   `kernel/sysapi.h`, `kernel/sysfunc.h`, `kernel/errno.h`, …).
 - `config/` — default kernel configuration (used only for standalone builds).
