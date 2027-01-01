@@ -108,7 +108,7 @@ typedef enum {
 /*==============================================================================
   Local function prototypes
 ==============================================================================*/
-static void calculate_ticks_per_us(void);
+static void init_system_timer(void);
 void get_registers_from_stack(uint32_t *stack_address, int cause);
 
 /*==============================================================================
@@ -118,8 +118,6 @@ extern void *__heap_start;
 extern void *__heap_size;
 
 static _mm_region_t sram;
-
-static u32_t ticks_per_us;
 
 static _cpuctl_xip_stat_t xip_stat;
 
@@ -182,9 +180,7 @@ void _cpuctl_init(void)
         /* enable sleep on idle debug */
         // SET_BIT(DBGMCU->CR, DBGMCU_CR_DBG_SLEEP);
 
-#if (__OS_MONITOR_CPU_LOAD__ > 0)
-        _cpuctl_init_CPU_load_counter();
-#endif
+        init_system_timer();
 
         _mm_register_region(&sram, SRAM_HEAP_START, SRAM_HEAP_SIZE, _MM_FLAG__DMA, __CPU_SRAM_NAME__);
 
@@ -254,13 +250,12 @@ void _cpuctl_shutdown_system(void)
 
 //==============================================================================
 /**
- * @brief  Start counter used for CPU load measurement: system timer (1 us)
- *         common for both cores. The timer is clocked by the tick generator of
+ * @brief  Start system timer (1 us) common for both cores, used for delays and
+ *         CPU load measurement. The timer is clocked by the tick generator of
  *         the watchdog, so function must be called after change of clk_ref.
  */
 //==============================================================================
-#if (__OS_MONITOR_CPU_LOAD__ > 0)
-void _cpuctl_init_CPU_load_counter(void)
+static void init_system_timer(void)
 {
         (void)clocks__start_us_tick();
 
@@ -270,6 +265,17 @@ void _cpuctl_init_CPU_load_counter(void)
                 while (not(resets_hw->reset_done & RESETS_RESET_TIMER_BITS)) {
                 }
         }
+}
+
+//==============================================================================
+/**
+ * @brief  Start counter used for CPU load measurement (system timer).
+ */
+//==============================================================================
+#if (__OS_MONITOR_CPU_LOAD__ > 0)
+void _cpuctl_init_CPU_load_counter(void)
+{
+        init_system_timer();
 }
 #endif
 
@@ -357,12 +363,7 @@ u8_t _cpuctl_get_cpu_id(void)
 //==============================================================================
 static void update_context_timers(u8_t cpuid)
 {
-#if (__OS_MONITOR_CPU_LOAD__ > 0)
-        _cpuctl_init_CPU_load_counter();
-#else
-        /* clock of the watchdog */
-        (void)clocks__start_us_tick();
-#endif
+        init_system_timer();
 
         u32_t clk_sys = clocks__get_clk_sys_frequency();
         SysTick_Config(clk_sys / (u32_t)__OS_TASK_SCHED_FREQ__);
@@ -371,8 +372,6 @@ static void update_context_timers(u8_t cpuid)
                 CLEAR_BIT(SysTick->CTRL, SysTick_CTRL_TICKINT_Msk);
                 NVIC_ClearPendingIRQ(SysTick_IRQn);
         }
-
-        calculate_ticks_per_us();
 }
 
 //==============================================================================
@@ -445,50 +444,21 @@ void _cpuctl_update_system_clocks(void)
  *
  * @note   Function should block CPU for specified amount of time.
  * @note   Function should work in critical section and interrupts.
+ * @note   Delay is measured by the system timer (1 us) common for both cores:
+ *         it does not depend on clk_sys and the thread can be moved to other core.
  *
  * @param  microseconds         microsecond delay
  */
 //==============================================================================
 void _cpuctl_delay_us(u16_t microseconds)
 {
-        while (microseconds > 0) {
+        if (microseconds > 0) {
+                /* the first period of the timer is not complete: one more is needed */
+                u32_t start = timer_hw->timerawl;
 
-                u32_t ticks = ticks_per_us;
-
-                while (ticks > 0) {
-                        __asm volatile("nop");
-                        ticks--;
+                while ((timer_hw->timerawl - start) <= microseconds) {
+                        ;
                 }
-
-                microseconds--;
-        }
-}
-
-//==============================================================================
-/**
- * @brief  Function calculate number of loop needed to generate 1us delay.
- */
-//==============================================================================
-static void calculate_ticks_per_us(void)
-{
-        ticks_per_us = 0;
-
-        u32_t ticks = ((u64_t)250 * SysTick->LOAD * __OS_TASK_SCHED_FREQ__) / 1000000;
-
-        while (SysTick->VAL >= (SysTick->LOAD / 2)) {
-                ;
-        }
-
-        u32_t target = SysTick->VAL - ticks;
-
-        while (SysTick->VAL > target) {
-                ticks_per_us++;
-        }
-
-        ticks_per_us /= 185;
-
-        if (ticks_per_us == 0) {
-                ticks_per_us = 1;
         }
 }
 

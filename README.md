@@ -108,6 +108,8 @@ syntax in `IOCTL_DEVICE__CONFIGURE_STR` (`src/include/drivers/class/device/ioctl
 | ONEWIRE  | 1-Wire bus master on UART, DS2482-100/-800 | noarch |
 | PART     | partitions (MBR) of block device     | noarch |
 | SDSPI    | SD card over SPI                     | noarch |
+| SOFTI2C  | software I2C master on GPIO pins     | noarch |
+| SOFTSPI  | software SPI master on GPIO pins     | noarch |
 | SPIEE    | SPI EEPROM                           | noarch |
 | TTY      | terminal (virtual terminals)         | noarch |
 | URANDOM  | pseudo random number source          | noarch |

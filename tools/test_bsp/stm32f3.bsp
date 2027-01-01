@@ -34,6 +34,8 @@
 		["__ENABLE_SDMMC__"]="_NO_";
 		["__ENABLE_SDSPI__"]="_YES_";
 		["__ENABLE_SND__"]="_NO_";
+		["__ENABLE_SOFTI2C__"]="_YES_";
+		["__ENABLE_SOFTSPI__"]="_YES_";
 		["__ENABLE_SPIEE__"]="_YES_";
 		["__ENABLE_SPI__"]="_NO_";
 		["__ENABLE_TIMENC__"]="_NO_";

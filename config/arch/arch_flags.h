@@ -1141,6 +1141,24 @@ __ENABLE_SND__=_NO_
 #*/
 
 #/*--
+# this:PutWidgets("SOFTI2C")
+# this:SetToolTip("Software I2C master on GPIO pins.")
+#--*/
+#define __ENABLE_SOFTI2C__ _NO_
+#/*
+__ENABLE_SOFTI2C__=_NO_
+#*/
+
+#/*--
+# this:PutWidgets("SOFTSPI")
+# this:SetToolTip("Software SPI master on GPIO pins.")
+#--*/
+#define __ENABLE_SOFTSPI__ _NO_
+#/*
+__ENABLE_SOFTSPI__=_NO_
+#*/
+
+#/*--
 # if this:PeripheralExist("SPI") then
 #     this:PutWidgets("SPI", uC.ARCH ~= "posix" and "arch/"..uC.ARCH.."/spi_flags.h" or nil)
 #     this:SetToolTip("SPI driver.")

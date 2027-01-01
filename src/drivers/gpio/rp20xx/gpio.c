@@ -81,6 +81,7 @@ typedef struct {
   Local function prototypes
 ==============================================================================*/
 static void reset_port(u8_t port);
+static int get_instance(u8_t port, GPIO_hdl_t **hdl);
 static int pin_set(GPIO_hdl_t *hdl, u8_t port, u8_t pin);
 static int pin_clear(GPIO_hdl_t *hdl, u8_t port, u8_t pin);
 static int pin_toggle(GPIO_hdl_t *hdl, u8_t port, u8_t pin);
@@ -164,6 +165,9 @@ static const GPIO_HW_t GPIO_HW[] = {
         },
 };
 
+/* initialized ports: direct access, pins are often used by other drivers (_GPIO_DDI_*) */
+static GPIO_hdl_t *instance[ARRAY_SIZE(GPIO_HW)];
+
 /* pad register of QSPI pin: IO registers order: SCLK, SS, SD0-SD3, pad registers: SCLK, SD0-SD3, SS */
 static const u8_t QSPI_PAD_IDX[] = {0, 5, 1, 2, 3, 4};
 
@@ -210,6 +214,8 @@ API_MOD_INIT(GPIO, void **device_handle, u8_t major, u8_t minor, const char *con
                 pin_set_conf(hdl, &GPIO_HW[hdl->major].conf[i]);
         }
 
+        instance[hdl->major] = hdl;
+
         return err;
 }
 
@@ -225,6 +231,8 @@ API_MOD_INIT(GPIO, void **device_handle, u8_t major, u8_t minor, const char *con
 API_MOD_RELEASE(GPIO, void *device_handle)
 {
         GPIO_hdl_t *hdl = device_handle;
+
+        instance[hdl->major] = NULL;
 
         reset_port(hdl->major);
 
@@ -513,6 +521,23 @@ static void reset_port(u8_t port)
 
 //==============================================================================
 /**
+ * @brief  Function returns instance of initialized port.
+ *
+ * @param  port         port index
+ * @param  hdl          port instance
+ *
+ * @return One of errno value, ENODEV when port is not initialized.
+ */
+//==============================================================================
+static int get_instance(u8_t port, GPIO_hdl_t **hdl)
+{
+        *hdl = (port < ARRAY_SIZE(instance)) ? instance[port] : NULL;
+
+        return *hdl ? ESUCC : ENODEV;
+}
+
+//==============================================================================
+/**
  * @brief  Set pin.
  *
  * @param  hdl          driver handle (can be NULL, load hdl automatically)
@@ -525,7 +550,7 @@ static void reset_port(u8_t port)
 static int pin_set(GPIO_hdl_t *hdl, u8_t port, u8_t pin)
 {
         if (hdl == NULL) {
-                int err = drv_get_instance(port, 0, cast(void **, &hdl));
+                int err = get_instance(port, &hdl);
                 if (err) {
                         return err;
                 }
@@ -564,7 +589,7 @@ static int pin_set(GPIO_hdl_t *hdl, u8_t port, u8_t pin)
 static int pin_clear(GPIO_hdl_t *hdl, u8_t port, u8_t pin)
 {
         if (hdl == NULL) {
-                int err = drv_get_instance(port, 0, cast(void **, &hdl));
+                int err = get_instance(port, &hdl);
                 if (err) {
                         return err;
                 }
@@ -603,7 +628,7 @@ static int pin_clear(GPIO_hdl_t *hdl, u8_t port, u8_t pin)
 static int pin_toggle(GPIO_hdl_t *hdl, u8_t port, u8_t pin)
 {
         if (hdl == NULL) {
-                int err = drv_get_instance(port, 0, cast(void **, &hdl));
+                int err = get_instance(port, &hdl);
                 if (err) {
                         return err;
                 }
@@ -646,7 +671,7 @@ static int pin_toggle(GPIO_hdl_t *hdl, u8_t port, u8_t pin)
 static int pin_get(GPIO_hdl_t *hdl, u8_t port, u8_t pin, int *state)
 {
         if (hdl == NULL) {
-                int err = drv_get_instance(port, 0, cast(void **, &hdl));
+                int err = get_instance(port, &hdl);
                 if (err) {
                         return err;
                 }
@@ -680,7 +705,7 @@ static int pin_get(GPIO_hdl_t *hdl, u8_t port, u8_t pin, int *state)
 static int pin_set_conf(GPIO_hdl_t *hdl, const GPIO_pin_in_port_conf_t *conf)
 {
         if (hdl == NULL) {
-                int err = drv_get_instance(conf->pin.port_idx, 0, cast(void **, &hdl));
+                int err = get_instance(conf->pin.port_idx, &hdl);
                 if (err) {
                         return err;
                 }
@@ -818,7 +843,7 @@ static int pin_set_conf(GPIO_hdl_t *hdl, const GPIO_pin_in_port_conf_t *conf)
 static int pin_get_conf(GPIO_hdl_t *hdl, GPIO_pin_in_port_conf_t *conf)
 {
         if (hdl == NULL) {
-                int err = drv_get_instance(conf->pin.port_idx, 0, cast(void **, &hdl));
+                int err = get_instance(conf->pin.port_idx, &hdl);
                 if (err) {
                         return err;
                 }
