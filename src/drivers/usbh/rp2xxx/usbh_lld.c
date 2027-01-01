@@ -3,8 +3,8 @@
 
 @author  Daniel Zorychta
 
-@brief   USB host driver: hardware layer for RP2040. Transfers are handled by USB
-         stack (hcd_rp2040.c), clock and interrupt by usb_rp2040.c.
+@brief   USB host driver: hardware layer for RP2xxx. Transfers are handled by USB
+         stack (hcd_rp2040.c), clock and interrupt by usb_rp2xxx.c.
 
 @note    Copyright (C) 2026 Daniel Zorychta <daniel.zorychta@gmail.com>
 
@@ -28,7 +28,7 @@
   Include files
 ==============================================================================*/
 #include "../usbh_lld.h"
-#include "usb/rp20xx/usb_rp2040.h"
+#include "usb/rp2xxx/usb_rp2xxx.h"
 #include "gpio/gpio_ddi.h"
 
 /*==============================================================================
@@ -78,7 +78,7 @@ int _USBH_LLD__init(const USBH_config_t *cfg, u8_t *rhport)
         config = *cfg;
         *rhport = RHPORT;
 
-        int err = _USB_RP2040__init();
+        int err = _USB_RP2XXX__init();
         if (!err) {
                 set_vbus(false);
         }
@@ -94,7 +94,7 @@ int _USBH_LLD__init(const USBH_config_t *cfg, u8_t *rhport)
 void _USBH_LLD__release(void)
 {
         set_vbus(false);
-        _USB_RP2040__release();
+        _USB_RP2XXX__release();
 }
 
 //==============================================================================

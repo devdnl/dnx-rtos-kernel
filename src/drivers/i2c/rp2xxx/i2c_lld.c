@@ -33,6 +33,9 @@
 #if defined(ARCH_rp20xx)
 #include "lib/CMSIS/core_cm0plus.h"
 #include "rp20xx/misc/misc.h"
+#elif defined(ARCH_rp23xx)
+#include "lib/CMSIS6/core_cm33.h"
+#include "rp23xx/misc/misc.h"
 #endif
 
 #include "hardware/regs/i2c.h"
@@ -469,6 +472,8 @@ static bool handle_slave_wait_IRQ(u8_t major)
 /**
  * @brief  Function handles interrupt of slave-transmitter: the master requests
  *         each byte separately (SCL is held low until the byte is written).
+ *         The operation is finished by STOP, not by NACK of the last byte,
+ *         otherwise this STOP would finish the next received transfer.
  *
  * @param  major        peripheral number
  *
@@ -486,12 +491,18 @@ static bool handle_slave_write_IRQ(u8_t major)
         }
 
         if (status & INT_RX_DONE) {
-                /* the last byte: NACK received */
+                /* the last byte: NACK received, STOP or repeated START is next */
                 (void)i2c_hw->clr_rx_done;
-                return finish_operation(major, EVENT_FINISHED);
+                i2c->nack_received = true;
+        }
 
-        } else if (status & INT_RD_REQ) {
+        if ((status & INT_RD_REQ) && !i2c->nack_received) {
                 u8_t byte = 0;
+
+                if (status & INT_STOP_DET) {
+                        /* STOP of the previous transfer */
+                        (void)i2c_hw->clr_stop_det;
+                }
 
                 if (i2c->count > 0) {
                         byte = *i2c->tx_buf++;
@@ -503,6 +514,10 @@ static bool handle_slave_write_IRQ(u8_t major)
 
         } else if (status & INT_STOP_DET) {
                 (void)i2c_hw->clr_stop_det;
+                return finish_operation(major, EVENT_FINISHED);
+
+        } else if (i2c->nack_received && ((status & INT_RD_REQ) || (i2c_hw->rxflr > 0))) {
+                /* repeated START: the next transfer */
                 return finish_operation(major, EVENT_FINISHED);
         }
 
@@ -935,12 +950,13 @@ int _I2C_LLD__slave_transmit(I2C_dev_t *hdl, const u8_t *src, size_t count, size
 
         i2c->tx_buf = src;
         i2c->count = count;
+        i2c->nack_received = false;
 
         (void)I2C_HW[hdl->major].i2c_hw->clr_rx_done;
 
         u32_t event;
         int err = wait_for_event(hdl->major, OPERATION_SLAVE_WRITE,
-                INT_RD_REQ | INT_RX_DONE | INT_TX_ABRT | INT_STOP_DET, TRANSFER_TIMEOUT, &event);
+                INT_RD_REQ | INT_RX_DONE | INT_RX_FULL | INT_TX_ABRT | INT_STOP_DET, TRANSFER_TIMEOUT, &event);
 
         *wrctr = err ? 0 : (count - i2c->count);
 

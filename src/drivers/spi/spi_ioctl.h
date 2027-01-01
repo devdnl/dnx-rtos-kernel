@@ -33,7 +33,7 @@ Driver handles SPI peripheral.
 \li stm32f4
 \li stm32f7
 \li stm32h7
-\li rp20xx (RP2040: SPI0, SPI1; peripheral clock is `clk_peri`, LSb first is done
+\li rp20xx, rp23xx (SPI0, SPI1; peripheral clock is `clk_peri`, LSb first is done
     by software; fast (divider up to 8) and short transfers are done by polling,
     other ones by interrupts)
 \li posix (simulator: devices are described by the board model, simulator

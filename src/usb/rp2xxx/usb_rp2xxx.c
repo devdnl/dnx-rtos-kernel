@@ -1,9 +1,9 @@
 /*=========================================================================*//**
-@file    usb_rp2040.c
+@file    usb_rp2xxx.c
 
 @author  Daniel Zorychta
 
-@brief   USB controller of RP2040: clock, timer and interrupt. Transfers are handled
+@brief   USB controller of RP2040 and RP2350: clock, timer and interrupt. Transfers are handled
          by USB stack (hcd_rp2040.c), functions of Pico SDK used by the stack: compat.
 
 @note    Copyright (C) 2026 Daniel Zorychta <daniel.zorychta@gmail.com>
@@ -27,12 +27,18 @@
 /*==============================================================================
   Include files
 ==============================================================================*/
-#include "usb_rp2040.h"
+#include "usb_rp2xxx.h"
 #include "tusb.h"
 #include "kernel/kwrapper.h"
+#if (__CPU_ARCH__ == rp20xx)
 #include "rp20xx/misc/misc.h"
 #include "rp20xx/cpuctl.h"
 #include "core_cm0plus.h"
+#else
+#include "rp23xx/misc/misc.h"
+#include "rp23xx/cpuctl.h"
+#include "core_cm33.h"
+#endif
 #include "hardware/irq.h"
 #include "hardware/resets.h"
 #include "hardware/timer.h"
@@ -44,6 +50,12 @@
 
 /* interrupt is handled by one core: each core has own interrupt controller */
 #define IRQ_CORE_MASK 0x1
+
+#if (__CPU_ARCH__ == rp20xx)
+#define RESET_TIMER RESETS_RESET_TIMER_BITS
+#else
+#define RESET_TIMER RESETS_RESET_TIMER0_BITS
+#endif
 
 /*==============================================================================
   Local object types
@@ -75,7 +87,7 @@ MODULE_NAME(USB);
  * @return One of errno value (errno.h).
  */
 //==============================================================================
-int _USB_RP2040__init(void)
+int _USB_RP2XXX__init(void)
 {
         const u32_t clock = clocks__get_clk_usb_frequency();
 
@@ -92,7 +104,7 @@ int _USB_RP2040__init(void)
  * @brief  Function disables the controller.
  */
 //==============================================================================
-void _USB_RP2040__release(void)
+void _USB_RP2XXX__release(void)
 {
         irq_set_enabled(USBCTRL_IRQ, false);
         reset_block(RESETS_RESET_USBCTRL_BITS);
@@ -100,7 +112,7 @@ void _USB_RP2040__release(void)
 
 //==============================================================================
 /**
- * @brief  Function starts the timer (1 MHz clock from the watchdog tick generator)
+ * @brief  Function starts the timer (1 MHz clock from the tick generator)
  *         if it is not started.
  *
  * @return One of errno value (errno.h).
@@ -113,7 +125,7 @@ static int start_timer(void)
                 return ENODEV;
         }
 
-        unreset_block_wait(RESETS_RESET_TIMER_BITS);
+        unreset_block_wait(RESET_TIMER);
 
         /* USB stack waits in loops for this timer */
         const u32_t start = time_us_32();
@@ -167,7 +179,7 @@ void irq_set_enabled(uint num, bool enabled)
  * @param  line         line number
  */
 //==============================================================================
-void _USB_RP2040__panic(const char *file, int line)
+void _USB_RP2XXX__panic(const char *file, int line)
 {
         UNUSED_ARG2(file, line);
         sys_assert_msg(false, "USB stack: incorrect state");

@@ -82,6 +82,7 @@ CSRC_ARCH   += cpu/rp23xx/image_def.c
 CSRC_ARCH   += cpu/rp23xx/cpuctl.c
 CSRC_ARCH   += cpu/rp23xx/rp23xx_vectors.c
 CSRC_ARCH   += cpu/rp23xx/misc/misc.c
+CSRC_ARCH   += cpu/lib/armv8m/stackguard.c
 HDRLOC_ARCH += cpu/rp23xx/hardware_regs/include
 HDRLOC_ARCH += cpu/rp23xx/hardware_structs/include
 HDRLOC_ARCH += cpu/rp23xx

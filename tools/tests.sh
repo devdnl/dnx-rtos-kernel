@@ -42,8 +42,8 @@ if command -v python3 >/dev/null; then
     python3 ./tools/cfgstr_check.py
 fi
 
-for bsp in stm32f1 stm32f3 stm32f4 stm32f7 stm32h7 rp20xx stm32h7+stm32h7-drvset rp20xx+drvset \
-    stm32f4+inethw rp20xx+inethw; do
+for bsp in stm32f1 stm32f3 stm32f4 stm32f7 stm32h7 rp20xx rp23xx stm32h7+stm32h7-drvset \
+    rp20xx+drvset rp23xx+drvset stm32f4+inethw rp20xx+inethw; do
     switch_to_bsp "$bsp"
     make all
 done

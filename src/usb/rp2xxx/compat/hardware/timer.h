@@ -1,9 +1,10 @@
 /*=========================================================================*//**
-@file    irq.h
+@file    timer.h
 
 @author  Daniel Zorychta
 
-@brief   Part of Pico SDK interface used by TinyUSB port of RP2040: interrupts.
+@brief   Part of Pico SDK interface used by TinyUSB port of RP2xxx: time. The timer
+         is started by usb_rp2xxx.c.
 
 @note    Copyright (C) 2026 Daniel Zorychta <daniel.zorychta@gmail.com>
 
@@ -23,13 +24,17 @@
 
 *//*==========================================================================*/
 
-#ifndef _USB_COMPAT_HARDWARE_IRQ_H_
-#define _USB_COMPAT_HARDWARE_IRQ_H_
+#ifndef _USB_COMPAT_HARDWARE_TIMER_H_
+#define _USB_COMPAT_HARDWARE_TIMER_H_
 
 /*==============================================================================
   Include files
 ==============================================================================*/
 #include "pico.h"
+#include "hardware/structs/timer.h"
+#if defined(PICO_RP2350)
+#define timer_hw timer0_hw
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -38,12 +43,6 @@ extern "C" {
 /*==============================================================================
   Exported macros
 ==============================================================================*/
-#define USBCTRL_IRQ 5
-
-/* handler is called by the vector (usb_rp2040.c), it is not registered */
-#define PICO_SHARED_IRQ_HANDLER_HIGHEST_ORDER_PRIORITY 0xFF
-#define irq_add_shared_handler(num, handler, priority) ((void)(handler))
-#define irq_remove_handler(num, handler)               ((void)(handler))
 
 /*==============================================================================
   Exported object types
@@ -52,17 +51,28 @@ extern "C" {
 /*==============================================================================
   Exported functions
 ==============================================================================*/
-extern void irq_set_enabled(uint num, bool enabled);
 
 /*==============================================================================
   Exported inline functions
 ==============================================================================*/
+static inline uint32_t time_us_32(void)
+{
+        return timer_hw->timerawl;
+}
+
+static inline void busy_wait_us_32(uint32_t us)
+{
+        const uint32_t start = time_us_32();
+
+        while ((time_us_32() - start) < us) {
+        }
+}
 
 #ifdef __cplusplus
 }
 #endif
 
-#endif /* _USB_COMPAT_HARDWARE_IRQ_H_ */
+#endif /* _USB_COMPAT_HARDWARE_TIMER_H_ */
 
 /*==============================================================================
   End of file

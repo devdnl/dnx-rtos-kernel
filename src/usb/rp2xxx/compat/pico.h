@@ -1,10 +1,9 @@
 /*=========================================================================*//**
-@file    timer.h
+@file    pico.h
 
 @author  Daniel Zorychta
 
-@brief   Part of Pico SDK interface used by TinyUSB port of RP2040: time. The timer
-         is started by usb_rp2040.c.
+@brief   Part of Pico SDK interface used by TinyUSB port of RP2xxx.
 
 @note    Copyright (C) 2026 Daniel Zorychta <daniel.zorychta@gmail.com>
 
@@ -24,14 +23,20 @@
 
 *//*==========================================================================*/
 
-#ifndef _USB_COMPAT_HARDWARE_TIMER_H_
-#define _USB_COMPAT_HARDWARE_TIMER_H_
+#ifndef _USB_COMPAT_PICO_H_
+#define _USB_COMPAT_PICO_H_
 
 /*==============================================================================
   Include files
 ==============================================================================*/
-#include "pico.h"
-#include "hardware/structs/timer.h"
+#include <stdint.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <string.h>
+#include "config.h"
+#include "hardware/address_mapped.h"
+#include "hardware/regs/addressmap.h"
+#include "hardware/regs/sysinfo.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -40,28 +45,44 @@ extern "C" {
 /*==============================================================================
   Exported macros
 ==============================================================================*/
+#if (__CPU_ARCH__ == rp20xx)
+#define PICO_RP2040 1
+#else
+#define PICO_RP2350 1
+#endif
+
+/* checks of debug build of Pico SDK */
+#undef assert
+#define assert(x) ((void)sizeof(x))
+
+#define panic(...) _USB_RP2XXX__panic(__FILE__, __LINE__)
 
 /*==============================================================================
   Exported object types
 ==============================================================================*/
+typedef unsigned int uint;
 
 /*==============================================================================
   Exported functions
 ==============================================================================*/
+extern void _USB_RP2XXX__panic(const char *file, int line);
 
 /*==============================================================================
   Exported inline functions
 ==============================================================================*/
-static inline uint32_t time_us_32(void)
+#if defined(PICO_RP2040)
+/* revision of the microcontroller: 1 (B0, B1), 2 (B2) */
+static inline uint8_t rp2040_chip_version(void)
 {
-        return timer_hw->timerawl;
+        const uint32_t id = *(io_ro_32 *)(SYSINFO_BASE + SYSINFO_CHIP_ID_OFFSET);
+        return (id & SYSINFO_CHIP_ID_REVISION_BITS) >> SYSINFO_CHIP_ID_REVISION_LSB;
 }
+#endif
 
-static inline void busy_wait_us_32(uint32_t us)
+/* loop: at least 3 cycles */
+static inline void busy_wait_at_least_cycles(uint32_t cycles)
 {
-        const uint32_t start = time_us_32();
-
-        while ((time_us_32() - start) < us) {
+        for (volatile uint32_t i = 0; i < (cycles + 2) / 3; i++) {
         }
 }
 
@@ -69,7 +90,7 @@ static inline void busy_wait_us_32(uint32_t us)
 }
 #endif
 
-#endif /* _USB_COMPAT_HARDWARE_TIMER_H_ */
+#endif /* _USB_COMPAT_PICO_H_ */
 
 /*==============================================================================
   End of file

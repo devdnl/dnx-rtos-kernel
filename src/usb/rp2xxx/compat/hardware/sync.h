@@ -1,9 +1,10 @@
 /*=========================================================================*//**
-@file    usb_rp2040.h
+@file    sync.h
 
 @author  Daniel Zorychta
 
-@brief   USB controller of RP2040: clock, timer and interrupt.
+@brief   Part of Pico SDK interface used by TinyUSB port of RP2xxx: masking of
+         interrupts of the current core.
 
 @note    Copyright (C) 2026 Daniel Zorychta <daniel.zorychta@gmail.com>
 
@@ -23,13 +24,13 @@
 
 *//*==========================================================================*/
 
-#ifndef _USB_RP2040_H_
-#define _USB_RP2040_H_
+#ifndef _USB_COMPAT_HARDWARE_SYNC_H_
+#define _USB_COMPAT_HARDWARE_SYNC_H_
 
 /*==============================================================================
   Include files
 ==============================================================================*/
-#include "drivers/driver.h"
+#include "pico.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -46,18 +47,29 @@ extern "C" {
 /*==============================================================================
   Exported functions
 ==============================================================================*/
-extern int _USB_RP2040__init(void);
-extern void _USB_RP2040__release(void);
 
 /*==============================================================================
   Exported inline functions
 ==============================================================================*/
+static inline uint32_t save_and_disable_interrupts(void)
+{
+        uint32_t primask;
+        __asm volatile("mrs %0, PRIMASK\n"
+                       "cpsid i"
+                       : "=r"(primask)::"memory");
+        return primask;
+}
+
+static inline void restore_interrupts(uint32_t primask)
+{
+        __asm volatile("msr PRIMASK, %0" ::"r"(primask) : "memory");
+}
 
 #ifdef __cplusplus
 }
 #endif
 
-#endif /* _USB_RP2040_H_ */
+#endif /* _USB_COMPAT_HARDWARE_SYNC_H_ */
 
 /*==============================================================================
   End of file

@@ -45,7 +45,7 @@ this:SetTitle("Home > Microcontroller > USBH", "The USBH module configuration.")
 ++*/
 
 /*--
-if uC.ARCH ~= "stm32f1" and uC.ARCH ~= "rp20xx" then
+if uC.ARCH ~= "stm32f1" and uC.ARCH ~= "rp20xx" and uC.ARCH ~= "rp23xx" then
     this:AddWidget("Combobox", "High speed")
     this:AddItem("Yes", "_YES_")
     this:AddItem("No", "_NO_")

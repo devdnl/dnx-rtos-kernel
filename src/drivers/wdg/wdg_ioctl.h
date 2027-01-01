@@ -35,6 +35,7 @@ Driver handles watchdog peripheral.
 \li stm32f7
 \li stm32h7 (IWDG1, watchdog of the Cortex-M7 core)
 \li rp20xx (RP2040: timeout up to 8388 ms, both cores are reset)
+\li rp23xx (RP2350: timeout up to 16777 ms, both cores are reset)
 \li posix
 
 \section drv-wdg-ddesc Details

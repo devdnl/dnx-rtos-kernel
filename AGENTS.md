@@ -6,8 +6,8 @@ changing code, configuration or build scripts.
 ## What this repository is
 
 `dnx-rtos-kernel` is the kernel of **dnx RTOS**, a Unix-like OS layer on top
-of FreeRTOS for 32-bit microcontrollers (STM32 F1/F3/F4/F7/H7 and RP2040, which
-is `rp20xx`). The repository contains only the kernel: CPU ports, drivers, file
+of FreeRTOS for 32-bit microcontrollers (STM32 F1/F3/F4/F7/H7, RP2040, which
+is `rp20xx`, and RP2350, which is `rp23xx`). The repository contains only the kernel: CPU ports, drivers, file
 systems, network, memory management, process management and syscalls.
 
 Programs and user-space libraries (including the dnx libc) are **not** here.
@@ -96,8 +96,8 @@ edit the version in source files.
   `tinyusb_update.sh`, revision in `tinyusb/LICENSE.spdx`), `tusb_config.h`,
   OS abstraction `tusb_os.c`, `stm32fx/usb_otg.c` (OTG peripherals of STM32:
   clocks, ULPI PHY, interrupts passed to the driver which uses the port),
-  `rp20xx/usb_rp2040.c` (RP2040, only USBH: clock, timer, interrupt handled by
-  core 0) and `rp20xx/compat/` (functions of Pico SDK needed by the TinyUSB
+  `rp2xxx/usb_rp2xxx.c` (RP2040, RP2350, only USBH: clock, timer, interrupt handled by
+  core 0) and `rp2xxx/compat/` (functions of Pico SDK needed by the TinyUSB
   port, the SDK is not used).
 - `src/mm/` — heap, memory manager, shared memory.
 - `src/lib/`, `src/include/lib/` — kernel-internal libraries (printf family,
@@ -170,8 +170,8 @@ string (pointers to commands, e.g. QSPI) are set only by
 `IOCTL_<DRV>__CONFIGURE`.
 
 `tools/tests.sh` builds the kernel for every configuration in
-`tools/test_bsp/` (stm32f1, stm32f3, stm32f4, stm32f7, stm32h7, rp20xx and
-drvset variants `stm32h7+stm32h7-drvset`, `rp20xx+drvset`, hardware sockets
+`tools/test_bsp/` (stm32f1, stm32f3, stm32f4, stm32f7, stm32h7, rp20xx, rp23xx and
+drvset variants `stm32h7+stm32h7-drvset`, `rp20xx+drvset`, `rp23xx+drvset`, hardware sockets
 instead of lwIP `stm32f4+inethw`, `rp20xx+inethw`: test configuration
 with overlay BSP imported after it) and restores the current `config/` at the
 end. Use it to check changes in shared
@@ -360,6 +360,11 @@ both the C preprocessor and make**:
   (`pvPortMallocStack()`), the guard is added by `_CPUCTL_CONTEXT_STACK_DEPTH`. `MPU->RNR` is changed
   by each context switch: configure other MPU regions in the critical section. The frame of an exception
   with FPU has 104 B, a smaller guard is stepped over (seen on STM32H7: system restarts), so at least 128 B.
+- Stack guard of `rp23xx` (`src/cpu/lib/armv8m/stackguard.c`, the same flag, each size > 0 enables it):
+  stack limit registers of ARMv8-M instead of MPU, no memory is used. `portTASK_SWITCH_HOOK()` sets
+  `PSPLIM` above the space for registers saved by PendSV (written by address, so not checked by CPU).
+  `MSPLIM` protects main stacks of both cores (overflow in an interrupt restarts the system). A write below
+  the stack by other pointer than SP is not detected.
 - System log buffer (`printk.c`): static (`__OS_SYSTEM_LOG_SIZE__`) or, when
   `__OS_SYSTEM_LOG_REGION__` is not empty, allocated from the heap at
   registration of the first memory region and moved to the selected region
@@ -652,8 +657,8 @@ repositories, so the interface between them must stay consistent:
   sizes (`__NETWORK_*_THREAD_STACKSIZE__`) are bytes too.
 - **Main stack (MSP)**: `__main_stack_size` in `src/cpu/<arch>/ld/common.ld`
   (1536 B) is used by `main()` until the scheduler is started and then only by
-  interrupts (threads use PSP); it is never given to the heap. On `rp20xx` core
-  0 uses this stack and core 1 has its own (`__core1_stack_size`, 1024 B).
+  interrupts (threads use PSP); it is never given to the heap. On `rp20xx` and
+  `rp23xx` core 0 uses this stack and core 1 has its own (`__core1_stack_size`).
 - **Context of threads**: `_CPUCTL_CONTEXT_STACK_DEPTH` (`src/cpu/<arch>/cpuctl.h`)
   is the space for the context of the interrupted thread, saved on the stack of
   the thread (exception frame and registers saved by PendSV). It depends only

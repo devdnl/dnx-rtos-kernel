@@ -8,6 +8,9 @@ ifeq ($(__ENABLE_URANDOM__), _YES_)
    else ifeq ($(TARGET), rp20xx)
       CSRC_ARCH   += drivers/urandom/urandom.c
       CSRC_ARCH   += drivers/urandom/rp20xx/urandom_lld.c
+   else ifeq ($(TARGET), rp23xx)
+      CSRC_ARCH   += drivers/urandom/urandom.c
+      CSRC_ARCH   += drivers/urandom/rp23xx/urandom_lld.c
    else ifeq ($(TARGET), posix)
       CSRC_ARCH   += drivers/urandom/urandom.c
       CSRC_ARCH   += drivers/urandom/posix/urandom_lld.c

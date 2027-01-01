@@ -129,6 +129,11 @@ void get_registers_from_stack(uint32_t *stack_address, int cause);
 extern void *__heap_start;
 extern void *__heap_size;
 
+#if _CPUCTL_STACK_GUARD_SIZE > 0
+extern u32_t __main_stack_start;
+extern u32_t __core1_stack_start;
+#endif
+
 static _mm_region_t sram;
 
 static _cpuctl_xip_stat_t xip_stat;
@@ -187,6 +192,10 @@ void _cpuctl_init_core(void)
          */
         SCnSCB->ACTLR |= M33_ACTLR_EXTEXCLALL_BITS;
 
+#if _CPUCTL_STACK_GUARD_SIZE > 0
+        _stack_guard_init_core((_cpuctl_get_cpu_id() == 0) ? &__main_stack_start : &__core1_stack_start);
+#endif
+
         __DSB();
         __ISB();
 }
@@ -218,6 +227,10 @@ void _cpuctl_init(void)
 #endif
 
         _mm_register_region(&sram, SRAM_HEAP_START, SRAM_HEAP_SIZE, _MM_FLAG__DMA, __CPU_SRAM_NAME__);
+
+#if _CPUCTL_STACK_GUARD_SIZE > 0
+        printk("CPU: stack guard (stack limit registers)");
+#endif
 
 #if __CPU_SHOW_AND_CLEAR_RESET_SOURCE__
         u32_t reset_flags = powman_hw->chip_reset;
@@ -524,6 +537,7 @@ void _task_infinite_loop(void)
 //==============================================================================
 __attribute__((naked)) void HardFault_Handler(void)
 {
+        _STACK_GUARD_EXCEPTION_ENTRY();
         EXCEPTION_ENTRY(0); // _KERNEL_PANIC_DESC_CAUSE_SEGFAULT
 }
 
@@ -554,6 +568,7 @@ __attribute__((naked)) void BusFault_Handler(void)
 //==============================================================================
 __attribute__((naked)) void UsageFault_Handler(void)
 {
+        _STACK_GUARD_EXCEPTION_ENTRY();
         EXCEPTION_ENTRY(4); // _KERNEL_PANIC_DESC_CAUSE_CPUFAULT_3
 }
 

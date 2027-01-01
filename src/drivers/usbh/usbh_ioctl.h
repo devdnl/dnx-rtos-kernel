@@ -43,6 +43,7 @@ can use all of them at the same time.
 \li stm32f1 (only STM32F105, STM32F107: OTG FS)
 \li stm32f4, stm32f7, stm32h7 (OTG FS, OTG HS)
 \li rp20xx (RP2040, port `fs`)
+\li rp23xx (RP2350, port `fs`)
 \li posix (simulator, USB/IP protocol, option --usbip-attach)
 
 \section drv-usbh-ddesc Details
@@ -107,7 +108,7 @@ requires 48 MHz clock. Pins of USB:
     USB3320); STM32F723, F730, F733: PHY of the microcontroller,
 \li port `hs`, high speed disabled in driver configuration: PB14 (DM), PB15
     (DP), full speed PHY of the microcontroller,
-\li RP2040: dedicated pins of USB.
+\li RP2040, RP2350: dedicated pins of USB.
 
 The host supplies the device (VBUS). Switch controlled by ULPI PHY (output
 CPEN) does not need configuration, switch controlled by GPIO is selected by

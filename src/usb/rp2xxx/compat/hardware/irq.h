@@ -1,10 +1,9 @@
 /*=========================================================================*//**
-@file    critical_section.h
+@file    irq.h
 
 @author  Daniel Zorychta
 
-@brief   Part of Pico SDK interface used by TinyUSB port of RP2040: critical
-         section of both cores (hardware spinlock).
+@brief   Part of Pico SDK interface used by TinyUSB port of RP2xxx: interrupts.
 
 @note    Copyright (C) 2026 Daniel Zorychta <daniel.zorychta@gmail.com>
 
@@ -24,15 +23,13 @@
 
 *//*==========================================================================*/
 
-#ifndef _USB_COMPAT_PICO_CRITICAL_SECTION_H_
-#define _USB_COMPAT_PICO_CRITICAL_SECTION_H_
+#ifndef _USB_COMPAT_HARDWARE_IRQ_H_
+#define _USB_COMPAT_HARDWARE_IRQ_H_
 
 /*==============================================================================
   Include files
 ==============================================================================*/
 #include "pico.h"
-#include "hardware/sync.h"
-#include "hardware/regs/sio.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -41,59 +38,35 @@ extern "C" {
 /*==============================================================================
   Exported macros
 ==============================================================================*/
-/* spinlocks 14 and 15 are used by the kernel (port_helper.h) */
-#define USB_SPINLOCK (*(io_rw_32 *)(SIO_BASE + SIO_SPINLOCK13_OFFSET))
+#if defined(PICO_RP2040)
+#define USBCTRL_IRQ 5
+#else
+#define USBCTRL_IRQ 14
+#endif
+
+/* handler is called by the vector (usb_rp2xxx.c), it is not registered */
+#define PICO_SHARED_IRQ_HANDLER_HIGHEST_ORDER_PRIORITY 0xFF
+#define irq_add_shared_handler(num, handler, priority) ((void)(handler))
+#define irq_remove_handler(num, handler)               ((void)(handler))
 
 /*==============================================================================
   Exported object types
 ==============================================================================*/
-typedef struct {
-        uint32_t primask;
-} critical_section_t;
 
 /*==============================================================================
   Exported functions
 ==============================================================================*/
+extern void irq_set_enabled(uint num, bool enabled);
 
 /*==============================================================================
   Exported inline functions
 ==============================================================================*/
-static inline void critical_section_init(critical_section_t *section)
-{
-        section->primask = 0;
-        USB_SPINLOCK = 1; /* released */
-}
-
-static inline void critical_section_deinit(critical_section_t *section)
-{
-        (void)section;
-}
-
-static inline void critical_section_enter_blocking(critical_section_t *section)
-{
-        const uint32_t primask = save_and_disable_interrupts();
-
-        /* the lock is owned when value different than 0 is read */
-        while (USB_SPINLOCK == 0) {
-        }
-
-        __asm volatile("dmb" ::: "memory");
-        section->primask = primask;
-}
-
-static inline void critical_section_exit(critical_section_t *section)
-{
-        const uint32_t primask = section->primask;
-        __asm volatile("dmb" ::: "memory");
-        USB_SPINLOCK = 1;
-        restore_interrupts(primask);
-}
 
 #ifdef __cplusplus
 }
 #endif
 
-#endif /* _USB_COMPAT_PICO_CRITICAL_SECTION_H_ */
+#endif /* _USB_COMPAT_HARDWARE_IRQ_H_ */
 
 /*==============================================================================
   End of file

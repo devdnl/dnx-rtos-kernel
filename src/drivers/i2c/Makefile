@@ -18,7 +18,7 @@ ifeq ($(__ENABLE_I2C__), _YES_)
     else ifeq ($(TARGET), stm32h7)
         CSRC_ARCH   += drivers/i2c/drv/STM32F3F7H7/i2c_lld.c
         CXXSRC_ARCH += 
-    else ifeq ($(TARGET), rp20xx)
+    else ifneq ($(filter $(TARGET), rp20xx rp23xx),)
         CSRC_ARCH   += drivers/i2c/rp2xxx/i2c_lld.c
         CXXSRC_ARCH +=
     else ifeq ($(TARGET), posix)

@@ -36,6 +36,9 @@ extern "C" {
 #include "config.h"
 #include "lib/sys/types.h"
 
+#define _CPUCTL_IS_CODE_ADDRESS(a) (((a) & 1) && ((a) >= 0x10000000) && ((a) < 0x11000000)) /* flash (XIP) */
+#include "cpu/lib/armv8m/stackguard.h"
+
 /*==============================================================================
   Exported symbolic constants/macros
 ==============================================================================*/
@@ -70,7 +73,7 @@ extern "C" {
 /* Space [levels] added to the stack of each thread for its context saved when the thread is
  * interrupted: 26 levels of exception frame with FPU registers, 16 of s16-s31, 9 of r4-r11 and
  * EXC_RETURN, 1 of alignment; the rest is a reserve (the 4 lowest levels of stack are checked by
- * FreeRTOS). Interrupt handlers use the main stack. */
+ * FreeRTOS). The stack guard does not take memory. Interrupt handlers use the main stack. */
 #define _CPUCTL_CONTEXT_STACK_DEPTH 64
 
 /* Number of cores used by the system */

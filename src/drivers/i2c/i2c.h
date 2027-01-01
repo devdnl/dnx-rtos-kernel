@@ -135,7 +135,7 @@ enum _I2C_major {
 #endif
         _I2C_NUMBER_OF_PERIPHERALS
 };
-#elif defined(ARCH_rp20xx)
+#elif defined(ARCH_rp20xx) || defined(ARCH_rp23xx)
 enum _I2C_major {
         _I2C0,
         _I2C1,
@@ -191,7 +191,7 @@ typedef struct {
         size_t buf_len;
         bool restart_receive;
         bool nack; //!< NACK received (reported with STOP event)
-#elif defined(ARCH_rp20xx)
+#elif defined(ARCH_rp20xx) || defined(ARCH_rp23xx)
         const u8_t *tx_buf;
         u8_t *rx_buf;
         size_t count;     //!< master: bytes not received yet, slave: bytes left in buffer
@@ -201,6 +201,7 @@ typedef struct {
         u8_t subaddr_len;
         bool restart;       //!< master: repeated START before the first read command
         bool data_received; //!< slave: at least one byte of transfer is received
+        bool nack_received; //!< slave: the last byte of transfer is sent
         u8_t operation;     //!< operation handled by interrupt
         u8_t irq_core;      //!< core that handles interrupt
         u16_t held_byte;    //!< slave: the first byte of the next transfer (with flags)

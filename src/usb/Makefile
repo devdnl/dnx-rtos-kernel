@@ -6,7 +6,7 @@ ifeq ($(__ENABLE_USBD__), _YES_)
 endif
 
 ifeq ($(__ENABLE_USBH__), _YES_)
-   USB_HOST := $(filter $(TARGET), stm32f1 stm32f4 stm32f7 stm32h7 rp20xx posix)
+   USB_HOST := $(filter $(TARGET), stm32f1 stm32f4 stm32f7 stm32h7 rp20xx rp23xx posix)
 endif
 
 # STM32: OTG peripherals (dwc2), STM32F102/F103: USB FS (fsdev, only device)
@@ -26,9 +26,9 @@ ifneq ($(USB_DEVICE)$(USB_HOST),)
    endif
 
    # Pico SDK is not used: functions needed by the stack are in directory compat
-   ifeq ($(TARGET), rp20xx)
-      HDRLOC_ARCH += usb/rp20xx/compat
-      CSRC_ARCH   += usb/rp20xx/usb_rp2040.c
+   ifneq ($(filter $(TARGET), rp20xx rp23xx),)
+      HDRLOC_ARCH += usb/rp2xxx/compat
+      CSRC_ARCH   += usb/rp2xxx/usb_rp2xxx.c
       CSRC_ARCH   += usb/tinyusb/portable/raspberrypi/rp2040/rp2040_usb.c
    endif
 
@@ -64,7 +64,7 @@ ifneq ($(USB_HOST),)
       CSRC_ARCH += usb/tinyusb/portable/synopsys/dwc2/hcd_dwc2.c
    endif
 
-   ifeq ($(TARGET), rp20xx)
+   ifneq ($(filter $(TARGET), rp20xx rp23xx),)
       CSRC_ARCH += usb/tinyusb/portable/raspberrypi/rp2040/hcd_rp2040.c
    endif
 endif

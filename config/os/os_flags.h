@@ -59,7 +59,7 @@ this:SetToolTip("This value determines the size of stack that is used by the fil
 #define __OS_IO_STACK_DEPTH__ 240
 
 /*--
-this:AddWidget("Combobox", "Stack guard (MPU)")
+this:AddWidget("Combobox", "Stack guard")
 this:AddItem("Disabled", "0")
 this:AddItem("128 bytes", "128")
 this:AddItem("256 bytes", "256")
@@ -68,7 +68,9 @@ this:SetToolTip("Size of read only area at the end of stack of the running threa
                 "program is terminated. The guard is added to each stack (stacks are aligned to its\n"..
                 "size). Guard is larger than registers saved by exception (104 bytes with FPU), which\n"..
                 "would step over a smaller guard. Supported by STM32F3 (with MPU), STM32F4,\n"..
-                "STM32F7 and STM32H7, ignored on other microcontrollers.")
+                "STM32F7 and STM32H7, ignored on other microcontrollers.\n"..
+                "RP2350: stack limit registers of CPU are used instead of MPU. Each size enables the\n"..
+                "guard, it does not take memory and it cannot be stepped over by a stack frame.")
 --*/
 #define __OS_STACK_GUARD_SIZE__ 128
 

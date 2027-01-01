@@ -18,7 +18,7 @@ ifeq ($(__ENABLE_SPI__), _YES_)
       CSRC_ARCH   += drivers/spi/stm32h7/stm32h7xx_hal_spi.c
       CSRC_ARCH   += drivers/spi/stm32h7/stm32h7xx_ll_spi.c
       CXXSRC_ARCH += 
-  else ifeq ($(TARGET), rp20xx)
+  else ifneq ($(filter $(TARGET), rp20xx rp23xx),)
       CSRC_ARCH   += drivers/spi/rp2xxx/spi_lld.c
       CXXSRC_ARCH +=
   else ifeq ($(TARGET), posix)

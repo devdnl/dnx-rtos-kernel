@@ -3,7 +3,7 @@ File    adc_lld.c
 
 Author  Daniel Zorychta
 
-Brief   Analog-digital converter, RP2040 (channels 0..3: GPIO26..29,
+Brief   Analog-digital converter, RP2040 and RP2350A (channels 0..3: GPIO26..29,
         channel 4: temperature sensor)
 
         Copyright (C) 2026 Daniel Zorychta <daniel.zorychta@gmail.com>
@@ -27,7 +27,11 @@ Brief   Analog-digital converter, RP2040 (channels 0..3: GPIO26..29,
   Include files
 ==============================================================================*/
 #include "../adc.h"
+#if defined(ARCH_rp20xx)
 #include "rp20xx/misc/misc.h"
+#else
+#include "rp23xx/misc/misc.h"
+#endif
 #include "hardware/regs/addressmap.h"
 #include "hardware/regs/adc.h"
 #include "hardware/regs/resets.h"

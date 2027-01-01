@@ -1,10 +1,10 @@
 /*=========================================================================*//**
-@file    sync.h
+@file    resets.h
 
 @author  Daniel Zorychta
 
-@brief   Part of Pico SDK interface used by TinyUSB port of RP2040: masking of
-         interrupts of the current core.
+@brief   Part of Pico SDK interface used by TinyUSB port of RP2xxx: reset of
+         peripherals.
 
 @note    Copyright (C) 2026 Daniel Zorychta <daniel.zorychta@gmail.com>
 
@@ -24,13 +24,14 @@
 
 *//*==========================================================================*/
 
-#ifndef _USB_COMPAT_HARDWARE_SYNC_H_
-#define _USB_COMPAT_HARDWARE_SYNC_H_
+#ifndef _USB_COMPAT_HARDWARE_RESETS_H_
+#define _USB_COMPAT_HARDWARE_RESETS_H_
 
 /*==============================================================================
   Include files
 ==============================================================================*/
 #include "pico.h"
+#include "hardware/structs/resets.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -51,25 +52,24 @@ extern "C" {
 /*==============================================================================
   Exported inline functions
 ==============================================================================*/
-static inline uint32_t save_and_disable_interrupts(void)
+static inline void reset_block(uint32_t bits)
 {
-        uint32_t primask;
-        __asm volatile("mrs %0, PRIMASK\n"
-                       "cpsid i"
-                       : "=r"(primask)::"memory");
-        return primask;
+        hw_set_bits(&resets_hw->reset, bits);
 }
 
-static inline void restore_interrupts(uint32_t primask)
+static inline void unreset_block_wait(uint32_t bits)
 {
-        __asm volatile("msr PRIMASK, %0" ::"r"(primask) : "memory");
+        hw_clear_bits(&resets_hw->reset, bits);
+
+        while ((resets_hw->reset_done & bits) != bits) {
+        }
 }
 
 #ifdef __cplusplus
 }
 #endif
 
-#endif /* _USB_COMPAT_HARDWARE_SYNC_H_ */
+#endif /* _USB_COMPAT_HARDWARE_RESETS_H_ */
 
 /*==============================================================================
   End of file

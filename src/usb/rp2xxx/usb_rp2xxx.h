@@ -1,10 +1,9 @@
 /*=========================================================================*//**
-@file    resets.h
+@file    usb_rp2xxx.h
 
 @author  Daniel Zorychta
 
-@brief   Part of Pico SDK interface used by TinyUSB port of RP2040: reset of
-         peripherals.
+@brief   USB controller of RP2040 and RP2350: clock, timer and interrupt.
 
 @note    Copyright (C) 2026 Daniel Zorychta <daniel.zorychta@gmail.com>
 
@@ -24,14 +23,13 @@
 
 *//*==========================================================================*/
 
-#ifndef _USB_COMPAT_HARDWARE_RESETS_H_
-#define _USB_COMPAT_HARDWARE_RESETS_H_
+#ifndef _USB_RP2XXX_H_
+#define _USB_RP2XXX_H_
 
 /*==============================================================================
   Include files
 ==============================================================================*/
-#include "pico.h"
-#include "hardware/structs/resets.h"
+#include "drivers/driver.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -48,28 +46,18 @@ extern "C" {
 /*==============================================================================
   Exported functions
 ==============================================================================*/
+extern int _USB_RP2XXX__init(void);
+extern void _USB_RP2XXX__release(void);
 
 /*==============================================================================
   Exported inline functions
 ==============================================================================*/
-static inline void reset_block(uint32_t bits)
-{
-        hw_set_bits(&resets_hw->reset, bits);
-}
-
-static inline void unreset_block_wait(uint32_t bits)
-{
-        hw_clear_bits(&resets_hw->reset, bits);
-
-        while ((resets_hw->reset_done & bits) != bits) {
-        }
-}
 
 #ifdef __cplusplus
 }
 #endif
 
-#endif /* _USB_COMPAT_HARDWARE_RESETS_H_ */
+#endif /* _USB_RP2XXX_H_ */
 
 /*==============================================================================
   End of file

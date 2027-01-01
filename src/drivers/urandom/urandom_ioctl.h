@@ -35,6 +35,7 @@ microcontroller:
     RNG needs 48 MHz clock (F4/F7: PLLQ or PLLSAI configured by CLK driver,
     H7: HSI48 is enabled by the driver when it is RNG clock source),
 \li RP2040: ring oscillator random bit (oversampled),
+\li RP2350: hardware true random generator (TRNG),
 \li POSIX simulator: host random generator (getrandom()),
 \li STM32F1/F3 and STM32F4 without RNG: weak source only (unique device ID,
     timers). Output is unpredictable only after writing secret random data
@@ -45,6 +46,7 @@ Read never blocks. Output is suitable for keys, salts, nonces and passwords.
 \section drv-urandom-sup-arch Supported architectures
 \li stm32f1, stm32f3, stm32f4, stm32f7, stm32h7 (hardware source if RNG exists)
 \li rp20xx
+\li rp23xx
 \li posix
 
 \section drv-urandom-ddesc Details

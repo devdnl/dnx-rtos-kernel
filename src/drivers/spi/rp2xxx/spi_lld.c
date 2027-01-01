@@ -32,6 +32,8 @@
 
 #if defined(ARCH_rp20xx)
 #include "lib/CMSIS/core_cm0plus.h"
+#elif defined(ARCH_rp23xx)
+#include "lib/CMSIS6/core_cm33.h"
 #endif
 
 #include "hardware/regs/clocks.h"

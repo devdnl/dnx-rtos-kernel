@@ -263,6 +263,8 @@ PROVIDE(__bss_size   = __bss_end   - __bss_start);
 PROVIDE(__stack_size = __stack_end - __stack_start);
 PROVIDE(__heap_size  = __heap_end  - __heap_start);
 
+ASSERT(__core1_stack_size == __main_stack_size, "sizes of main stacks shall be equal (stackguard.h)")
+
 /*******************************************************************************
 END OF FILE
 *******************************************************************************/

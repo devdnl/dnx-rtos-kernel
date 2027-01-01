@@ -32,6 +32,8 @@ Brief    Watchdog driver of RP2xxx. The watchdog is clocked by the tick
 
 #if defined(ARCH_rp20xx)
 #include "rp20xx/misc/misc.h"
+#elif defined(ARCH_rp23xx)
+#include "rp23xx/misc/misc.h"
 #endif
 
 #include "hardware/regs/psm.h"
@@ -45,6 +47,11 @@ Brief    Watchdog driver of RP2xxx. The watchdog is clocked by the tick
 #if defined(ARCH_rp20xx)
 /* errata RP2040-E1: the counter is decremented twice per tick */
 #define DECREMENTS_PER_US 2
+/* parts of the chip that are reset */
+#define RESET_MASK PSM_WDSEL_BITS
+#else
+#define DECREMENTS_PER_US 1
+#define RESET_MASK        (PSM_WDSEL_BITS & ~(PSM_WDSEL_ROSC_BITS | PSM_WDSEL_XOSC_BITS))
 #endif
 
 #define LOAD_VALUE (__WDG_TIMEOUT_MS__ * 1000 * DECREMENTS_PER_US)
@@ -82,15 +89,15 @@ MODULE_NAME(WDG);
 //==============================================================================
 /**
  * @brief  Function starts the watchdog. The same parts of the chip are reset as by
- *         restart of the system (_cpuctl_restart_system()): all, with both cores
- *         and oscillators.
+ *         restart of the system (_cpuctl_restart_system()): all with both cores
+ *         (RP2350: except oscillators).
  */
 //==============================================================================
 static void start_watchdog(void)
 {
         hw_clear_bits(&watchdog_hw->ctrl, WATCHDOG_CTRL_ENABLE_BITS);
 
-        psm_hw->wdsel = PSM_WDSEL_BITS;
+        psm_hw->wdsel = RESET_MASK;
 
         if (__WDG_DISABLE_ON_DEBUG__) {
                 hw_set_bits(&watchdog_hw->ctrl, PAUSE_BITS);
