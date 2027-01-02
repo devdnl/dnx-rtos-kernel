@@ -18,7 +18,7 @@ Brief   Analog-digital converter, STM32F1, STM32F3, STM32F4, STM32F7, STM32H7
 
         Programs using the kernel by system calls are not covered by the license,
         drivers and file systems of drvset partition: exception, see the license
-        file: doc/license.txt.
+        file: LICENSES/LicenseRef-dnx-RTOS.txt.
 
 ==============================================================================*/
 

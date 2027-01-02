@@ -19,7 +19,7 @@ Brief   Real-Time Clock Module (POSIX simulator). Time is taken from the host
 
         Programs using the kernel by system calls are not covered by the license,
         drivers and file systems of drvset partition: exception, see the license
-        file: doc/license.txt.
+        file: LICENSES/LicenseRef-dnx-RTOS.txt.
 
 ==============================================================================*/
 

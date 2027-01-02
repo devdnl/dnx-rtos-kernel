@@ -113,7 +113,7 @@ edit the version in source files.
 - `tools/` — `configtool-cli` (Lua TUI configurator), `configtool.sh`,
   `adddriver.sh` / `addfilesystem.sh` (templates for new modules), `mkfpkg.py`,
   `syncdir.py`, `rungens.sh`, `apply_git_hooks.sh`, `doxygen.sh`, `test_bsp/`.
-- `doc/` — `coding_style.txt`, `license.txt`, Doxygen configuration.
+- `doc/` — `coding_style.txt`, Doxygen configuration.
 - `build/` — output (git-ignored). Never edit or commit it.
 
 ## Build
@@ -248,7 +248,7 @@ both the C preprocessor and make**:
   (`@brief`, `@param[in]/[out]`, `@return`).
 - License: kernel files are GPL-2.0-only; programs using the kernel by system
   calls are not covered, drvset modules may use other licenses (exception,
-  `doc/license.txt`). Configuration files (`config/`, `*_flags.h` created by
+  `LICENSES/LicenseRef-dnx-RTOS.txt`). Configuration files (`config/`, `*_flags.h` created by
   `tools/adddriver.sh` and `tools/addfilesystem.sh`) are MIT. Keep the license of the file you edit. Ask before
   choosing a license for a new file if unclear.
 - Code, comments and commit messages are in English. Commit messages are short
